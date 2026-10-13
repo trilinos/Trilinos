@@ -86,6 +86,7 @@ APPEND_SET(
   Utilities.cpp
   VariableContainer.cpp
   VariableDofLaplacianFactory.cpp
+  Tuning/GPTuneParameterList.cpp
   MueLu_CoupledRBMFactory.cpp
   RigidBodyModeFactory.cpp
   ML2MueLuParameterTranslator.cpp
