@@ -24,7 +24,22 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
+      - name: Check if skippable
+        id: check_skipped_dirs
+        shell: bash
+        run: |
+          changed_files=$(git diff --name-only \
+            ${{ github.event.pull_request.base.sha }} \
+            ${{ github.event.pull_request.head.sha }})
+
+          if [ -n "$changed_files" ] && \
+             printf '%s\n' "$changed_files" | grep -qv '^.agents/'; then
+            echo "only_skipped_dirs_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "only_skipped_dirs_changed=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Spack build
+        if: steps.check_skipped_dirs.outputs.only_skipped_dirs_changed != 'true'
         shell: bash -l {0}
         run: |
           cd /home/runner/spack
