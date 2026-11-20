@@ -16,12 +16,6 @@
 
 namespace FROSch {
 
-    using namespace std;
-    using namespace Teuchos;
-    using namespace Xpetra;
-
-
-
     template <class SC,class LO,class GO,class NO>
     GeometricOneLevelPreconditioner<SC,LO,GO,NO>::GeometricOneLevelPreconditioner(
         ConstXMatrixPtr  k,
@@ -176,11 +170,11 @@ namespace FROSch {
     int 
     GeometricOneLevelPreconditioner<SC,LO,GO,NO>::communicateOverlappingTriangulation(
       XMultiVectorPtr                     nodeList,
-      XMultiVectorTemplatePtr<long long>  elementList,
-      XMultiVectorTemplatePtr<long long>  auxillaryList,
+      XMultiVectorTemplatePtr<GO>  elementList,
+      XMultiVectorTemplatePtr<GO>  auxillaryList,
       XMultiVectorPtr                    &nodeListOverlapping,
-      XMultiVectorTemplatePtr<long long> &elementListOverlapping,
-      XMultiVectorTemplatePtr<long long> &auxillaryListOverlapping)
+      XMultiVectorTemplatePtr<GO> &elementListOverlapping,
+      XMultiVectorTemplatePtr<GO> &auxillaryListOverlapping)
 
     {
         FROSCH_TIMER_START_LEVELID(computeTime, "GeometricOneLevelPreconditioner::compute");

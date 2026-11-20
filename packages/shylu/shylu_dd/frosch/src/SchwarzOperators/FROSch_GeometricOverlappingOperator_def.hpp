@@ -15,12 +15,6 @@
 
 namespace FROSch {
 
-    using namespace std;
-    using namespace Teuchos;
-    using namespace Xpetra;
-
-
-
     template <class SC,class LO,class GO,class NO>
     GeometricOverlappingOperator<SC,LO,GO,NO>::GeometricOverlappingOperator(
         ConstXMatrixPtr  k,
@@ -152,22 +146,22 @@ namespace FROSch {
     int
     GeometricOverlappingOperator<SC, LO, GO, NO>::communicateOverlappingTriangulation(
       XMultiVectorPtr                     nodeList,
-      XMultiVectorTemplatePtr<long long>  elementList,
-      XMultiVectorTemplatePtr<long long>  auxillaryList,
+      XMultiVectorTemplatePtr<GO>  elementList,
+      XMultiVectorTemplatePtr<GO>  auxillaryList,
       XMultiVectorPtr                    &nodeListOverlapping,
-      XMultiVectorTemplatePtr<long long> &elementListOverlapping,
-      XMultiVectorTemplatePtr<long long> &auxillaryListOverlapping)
+      XMultiVectorTemplatePtr<GO> &elementListOverlapping,
+      XMultiVectorTemplatePtr<GO> &auxillaryListOverlapping)
     {
         FROSCH_TIMER_START_LEVELID(initializeTime,"GeometricOverlappingOperator::communicateTriangulation");
 
         // get information about the system
-        long long nodesPerCell = elementList->getNumVectors();
+        GO nodesPerCell = elementList->getNumVectors();
 
         // Create the output lists:
         elementListOverlapping =
-          Xpetra::MultiVectorFactory<long long,LO,GO,NO>::Build(this->OverlappingElementMap_, elementList->getNumVectors());
+          Xpetra::MultiVectorFactory<GO,LO,GO,NO>::Build(this->OverlappingElementMap_, elementList->getNumVectors());
         auxillaryListOverlapping = 
-          Xpetra::MultiVectorFactory<long long,LO,GO,NO>::Build(this->OverlappingElementMap_, auxillaryList->getNumVectors());
+          Xpetra::MultiVectorFactory<GO,LO,GO,NO>::Build(this->OverlappingElementMap_, auxillaryList->getNumVectors());
 
         // Create the communication plan:
         Teuchos::RCP<Xpetra::Import<LO,GO,NO>> elementImporter 
@@ -177,10 +171,10 @@ namespace FROSch {
         elementListOverlapping->doImport(*elementList, *elementImporter, Xpetra::INSERT);
         auxillaryListOverlapping->doImport(*auxillaryList, *elementImporter, Xpetra::INSERT);
 
-        long long numLocalElemtents = elementListOverlapping->getLocalLength();
+        GO numLocalElemtents = elementListOverlapping->getLocalLength();
 
         // extract the new local to global vertex map from elementListOverlapping
-        Teuchos::Array<long long> array(numLocalElemtents * nodesPerCell);
+        Teuchos::Array<GO> array(numLocalElemtents * nodesPerCell);
         for (unsigned int i = 0; i < nodesPerCell; ++i ) {
             auto data = elementListOverlapping->getData(i);
             for (unsigned int j = 0; j < numLocalElemtents; ++j) {
@@ -270,7 +264,7 @@ namespace FROSch {
             FROSCH_DETAILTIMER_START_LEVELID(printStatisticsTime,"print statistics");
 
             global = this->OverlappingElementMap_->getMaxAllGlobalIndex();
-            if (this->OverlappingElementMap_->lib()==UseEpetra || this->OverlappingElementMap_->getGlobalNumElements()>0) {
+            if (this->OverlappingElementMap_->getGlobalNumElements()>0) {
                 global += 1;
             }
 

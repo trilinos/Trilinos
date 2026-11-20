@@ -3,6 +3,13 @@ TRIBITS_ADD_EXECUTABLE(
 	SOURCES main.cpp
 )
 
+TRIBITS_COPY_FILES_TO_BINARY_DIR(geometricpreconditionerCopyFiles
+    DEST_FILES ParameterList.xml
+    SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}
+    DEST_DIR ${CMAKE_CURRENT_BINARY_DIR}
+    EXEDEPS geometricpreconditioner
+)
+
 ###########################
 # GeometricPreconditioner #
 ###########################

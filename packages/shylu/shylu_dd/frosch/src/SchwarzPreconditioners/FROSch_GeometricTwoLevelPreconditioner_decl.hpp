@@ -16,10 +16,6 @@
 
 namespace FROSch {
 
-    using namespace std;
-    using namespace Teuchos;
-    using namespace Xpetra;
-
     /**
      * @class GeometricTwoLevelPreconditioner
      *
@@ -203,11 +199,11 @@ namespace FROSch {
         int 
         communicateOverlappingTriangulation(
             XMultiVectorPtr                     nodeList,
-            XMultiVectorTemplatePtr<long long>  elementList,
-            XMultiVectorTemplatePtr<long long>  auxillaryList,
+            XMultiVectorTemplatePtr<GO>  elementList,
+            XMultiVectorTemplatePtr<GO>  auxillaryList,
             XMultiVectorPtr                    &nodeListOverlapping,
-            XMultiVectorTemplatePtr<long long> &elementListOverlapping,
-            XMultiVectorTemplatePtr<long long> &auxillaryListOverlapping);
+            XMultiVectorTemplatePtr<GO> &elementListOverlapping,
+            XMultiVectorTemplatePtr<GO> &auxillaryListOverlapping);
 
         /**
          * @brief Prints the description of the GeometricTwoLevelPreconditioner to a stream.
