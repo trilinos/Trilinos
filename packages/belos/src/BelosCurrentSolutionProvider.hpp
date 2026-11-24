@@ -17,7 +17,6 @@
 #include "BelosConfigDefs.hpp"
 #include "BelosIteration.hpp"
 #include "BelosLinearProblem.hpp"
-#include "BelosMultiVecTraits.hpp"
 #include "BelosTypes.hpp"
 
 #include "Teuchos_RCP.hpp"
@@ -26,15 +25,18 @@ namespace Belos {
 
 template<class ScalarType, class MV, class OP, class DM = DefaultDenseMatrix<int,ScalarType>>
 class CurrentSolutionProvider : virtual public Iteration<ScalarType,MV,OP,DM> {
-private:
-  typedef MultiVecTraits<ScalarType,MV,DM> MVT;
-
 public:
   virtual ~CurrentSolutionProvider() {}
 
-  //! Whether this iteration can currently provide a solution estimate.
+  /// \brief Whether this iteration can currently provide a solution estimate.
+  ///
+  /// The default is false, so callers fall back to the standard
+  /// getCurrentUpdate() / LinearProblem::updateSolution() path, which
+  /// avoids copying the solution for iterations that update it in place.
+  /// Iterations that provide their own solution estimate should
+  /// override this method.
   virtual bool hasCurrentSolution() const {
-    return !this->getProblem().updateSolution(Teuchos::null).is_null();
+    return false;
   }
 
   //! Get the current update in solution space, if available separately.
@@ -42,13 +44,14 @@ public:
     return Teuchos::null;
   }
 
-  //! Get the current solution estimate in solution space.
+  /// \brief Get the current solution estimate in solution space.
+  ///
+  /// The default uses the standard getCurrentUpdate() /
+  /// LinearProblem::updateSolution() path, without updating the
+  /// LinearProblem.  If the iteration has no separate update, this returns
+  /// the LinearProblem's current solution vector rather than a copy.
   virtual Teuchos::RCP<MV> getCurrentSolution() const {
-    Teuchos::RCP<MV> curSoln = this->getProblem().updateSolution(Teuchos::null);
-    if (curSoln.is_null()) {
-      return Teuchos::null;
-    }
-    return MVT::CloneCopy(*curSoln);
+    return this->getProblem().updateSolution(this->getCurrentUpdate());
   }
 };
 
