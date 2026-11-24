@@ -68,7 +68,10 @@ public:
       for (LO lclRow = 0; lclRow < static_cast<LO>(X.getLocalLength()); ++lclRow) {
         const GO gblRow = map_->getGlobalElement(lclRow);
         const SC diag = (gblRow % 2 == 0) ? evenDiag_ : oddDiag_;
-        yView(lclRow, j) = beta * yView(lclRow, j) + alpha * diag * xView(lclRow, j);
+        // Y may be uninitialized when beta is zero, so overwrite it.
+        const SC yOld = (beta == Teuchos::ScalarTraits<SC>::zero()) ?
+          Teuchos::ScalarTraits<SC>::zero() : beta * yView(lclRow, j);
+        yView(lclRow, j) = yOld + alpha * diag * xView(lclRow, j);
       }
     }
     ++numApply_;
