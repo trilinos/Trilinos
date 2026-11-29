@@ -254,7 +254,7 @@ private:
     checkStatus(func, is_host ? "HostLapack" : "oneAPI(Lapack)");
 #elif defined(TACHO_HAVE_KOKKOS_KERNELS)
     constexpr bool is_host = std::is_same<exec_memory_space, Kokkos::HostSpace>::value;
-    checkStatus(func, is_host ? "HostLapack" : "KokkosKernels Lapack ?");
+    checkStatus(func, is_host ? "HostLapack" : "KokkosKernels(Lapack)");
 #else
     constexpr bool is_host = std::is_same<exec_memory_space, Kokkos::HostSpace>::value;
     checkStatus(func, is_host ? "HostLapack" : "Unknown Lapack");
@@ -270,6 +270,9 @@ private:
 #elif defined(KOKKOS_ENABLE_SYCL)
     constexpr bool is_host = std::is_same<exec_memory_space, Kokkos::HostSpace>::value;
     checkStatus(func, is_host ? "HostBlas" : "oneAPI(Blas)");
+#elif defined(TACHO_HAVE_KOKKOS_KERNELS)
+    constexpr bool is_host = std::is_same<exec_memory_space, Kokkos::HostSpace>::value;
+    checkStatus(func, is_host ? "HostBlas" : "KokkosKernels(Blas)");
 #else
     constexpr bool is_host = std::is_same<exec_memory_space, Kokkos::HostSpace>::value;
     checkStatus(func, is_host ? "HostBlas" : "Unknown Blas");
