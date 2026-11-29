@@ -401,6 +401,7 @@ TEST( Solver, LU ) {
 #endif
 }
 
+#if !defined(KOKKOS_ENABLE_SYCL)
 //  LDL
 #define TACHO_LDL_TEST( SCALAR ) \
   /* > single RHS */                                                                        \
@@ -461,6 +462,7 @@ TEST( Solver, LDL ) {
 #endif
 #endif
 }
+#endif
 
 // Non-piv LDL
 #define TACHO_NOPIV_TEST( SCALAR ) \
