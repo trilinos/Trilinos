@@ -70,27 +70,12 @@ The \trilinos{} testing dashboard is at \url{https://my.cdash.org/index.php?proj
 
 \subsection{Dependencies}
 
-\noindent{\bf Required Dependencies}
-
-\muelu{} requires that \teuchos{} and \tpetra/\ifpacktwo are enabled.
-
-\noindent{\bf Recommended Dependencies}
-
-We strongly recommend that you enable the following \trilinos libraries along with \muelu:
-
-\begin{itemize}
-  \item \epetra stack: \aztecoo, \epetra, \amesos, \ifpack, \isorropia, \galeri,
-    \zoltan;
-  \item \tpetra stack: \amesostwo, \belos, \galeri, \ifpacktwo, \tpetra,
-    \zoltantwo.
-\end{itemize}
-
 \noindent{\bf Tutorial Dependencies}
 
 In order to run the \muelu{} Tutorial \cite{MueLuTutorial} located in \verb!muelu/doc/Tutorial/!, \muelu{} must be configured with the following
 dependencies enabled:
 
-  \amesostwo, \belos, \ifpack, \ifpacktwo, \isorropia, \galeri, \tpetra, \xpetra, \zoltan, \zoltantwo.
+  \amesostwo, \belos, \ifpacktwo, \galeri, \tpetra, \xpetra, \zoltan, \zoltantwo.
 
 \begin{mycomment}
 Note that the \muelu{} tutorial \cite{MueLuTutorial} comes with a VirtualBox image with a pre-installed
@@ -102,31 +87,45 @@ having to install the \trilinos{} libraries. Therefore, it is an ideal starting 
 
 \begin{table}[ht]
   \centering
-  \begin{tabular}{p{3.5cm} c c c c}
+  \begin{tabular}{p{5.0cm} c c c c}
     \toprule
     \multirow{2}{*}{Dependency} & \multicolumn{2}{c}{Required} & \multicolumn{2}{c}{Optional} \\
     \cmidrule(r){2-3} \cmidrule(l){4-5}
                    & Library  & Testing  & Library  & Testing        \\
     \hline
-    \amesos        &          &          & $\times$ & $\times$  \\
-    \amesostwo     &          &          & $\times$ & $\times$  \\
-    \aztecoo       &          &          &          & $\times$  \\
-    \belos         &          &          &          & $\times$  \\
-    \epetra        &          &          & $\times$ & $\times$  \\
-    \ifpack        &          &          & $\times$ & $\times$  \\
-    \ifpacktwo     &          &          & $\times$ & $\times$  \\
-    \isorropia     &          &          & $\times$ & $\times$  \\
-    \galeri        &          &          &          & $\times$  \\
+    \amesostwo     & $\times$ & $\times$ &          & \\
+    \avatart       &          &          & $\times$ & $\times$  \\
+    \belos         &          &          & $\times$ & $\times$  \\
+    \galeri        &          & $\times$ &          & \\
+    \ifpacktwo     & $\times$ & $\times$ &          & \\
+    \intrepidtwo   &          &          & $\times$ & $\times$  \\
+    \kokkos        & $\times$ & $\times$ &          & \\
+    \kokkoskernels & $\times$ & $\times$ &          & \\
+    \pamgen        &          &          &          & $\times$  \\
+    \stratimikos   &          &          & $\times$ & $\times$  \\
+    \teko          &          &          & $\times$ & $\times$  \\
     \teuchos{}     & $\times$ & $\times$ &          & \\
-    \tpetra        &          &          & $\times$ & $\times$  \\
+    \thyra         &          &          & $\times$ & $\times$  \\
+    \textsc{ThyraTpetraAdapters} &   &   & $\times$ & $\times$  \\
+    \tpetra        & $\times$ & $\times$ &          & \\
     \xpetra        & $\times$ & $\times$ &          & \\
     \zoltan        &          &          & $\times$ & $\times$  \\
-    \zoltantwo     &          &          & $\times$ & $\times$  \\
+    \zoltantwo{} (Zoltan2Core) &   &     & $\times$ & $\times$  \\
     \midrule
-    Boost          &          &          & $\times$ & \\
     BLAS           & $\times$ & $\times$ &          & \\
     LAPACK         & $\times$ & $\times$ &          & \\
+    AmgX           &          &          & $\times$ & $\times$  \\
+    Avatar         &          &          & $\times$ & $\times$  \\
+    Boost          &          &          & $\times$ & $\times$  \\
+    CUSPARSE       &          &          & $\times$ & $\times$  \\
+    HYPRE          &          &          &          & $\times$  \\
+    MAGMASparse    &          &          & $\times$ & $\times$  \\
+    MATLAB         &          &          & $\times$ & $\times$  \\
+    MKL            &          &          & $\times$ & $\times$  \\
+    mlpack         &          &          & $\times$ & $\times$  \\
     MPI            &          &          & $\times$ & $\times$  \\
+    PETSc          &          &          &          & $\times$  \\
+    ViennaCL       &          &          & $\times$ & $\times$  \\
     \bottomrule
   \end{tabular}
   \caption{\label{tab:dependencies}\muelu's required and optional dependencies,
@@ -139,7 +138,6 @@ optional. If an optional dependency is not present, the tests requiring that
 dependency are not built.
 
 \begin{mycomment}
-\amesostwo{} is necessary if one wants to use a sparse direct solve on the coarsest level.
 \zoltan{}/\zoltantwo{} are necessary if one wants to use matrix rebalancing in parallel runs (see~\S\ref{sec:performance}).
 \belos{} is necessary if one wants to test \muelu{} as a preconditioner instead of a solver.
 \end{mycomment}
