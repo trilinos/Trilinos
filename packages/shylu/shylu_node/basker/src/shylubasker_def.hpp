@@ -2038,7 +2038,7 @@ namespace BaskerNS
         nthreads /= 2;
       }
       if(Options.verbose == BASKER_TRUE) {
-        printf("Basker SetThreads Assert: Number of thread not available (%d > %d). Resetting to %d.\n",
+        printf("Basker SetThreads: Number of thread not available (%d > %d). Resetting to %d.\n",
                 int(old_nthreads), int(check_value), int(nthreads));
       }
     }
