@@ -17,3 +17,9 @@
 
 /* Define if want to build with KokkosKernels enabled */
 #cmakedefine HAVE_INTREPID2_KOKKOSKERNELS
+
+/* Define if Basis and Cubature are required to use a single value type */
+#cmakedefine HAVE_INTREPID2_ENFORCE_SINGLE_VALUE_TYPE
+
+/* Deprecation macros (INTREPID2_DEPRECATED, INTREPID2_DEPRECATED_MSG, INTREPID2_HIDE_DEPRECATED_CODE) */
+@INTREPID2_DEPRECATED_DECLARATIONS@

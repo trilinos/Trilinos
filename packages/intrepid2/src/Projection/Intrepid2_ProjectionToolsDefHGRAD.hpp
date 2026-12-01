@@ -292,6 +292,7 @@ ProjectionTools<DeviceType>::getHGradBasisCoeffs(BasisCoeffsViewType basisCoeffs
                                           const BasisType* cellBasis,
                                           ProjectionStruct<DeviceType, typename BasisType::scalarType> * projStruct)
 {
+  INTREPID2_CHECK_SAME_VALUE_TYPE(typename BasisCoeffsViewType::value_type, typename TargetValueViewType::value_type, typename TargetGradViewType::value_type);
   using funValsValueType = typename TargetValueViewType::value_type;
   static_assert(std::is_same<funValsValueType,typename TargetGradViewType::value_type>::value,
                 "targetGradAtTargetGradEPoints and targetAtTargetEPoints must agree on their value type" );
