@@ -34,6 +34,7 @@ ProjectionTools<DeviceType>::getHVolBasisCoeffs(Kokkos::DynRankView<basisCoeffsV
     const Kokkos::DynRankView<ortValueType,   ortProperties...>  orts,
     const BasisType* cellBasis,
     ProjectionStruct<DeviceType, typename BasisType::scalarType> * projStruct){
+  INTREPID2_CHECK_SAME_VALUE_TYPE(basisCoeffsValueType, funValsValueType);
 
   typedef typename BasisType::scalarType scalarType;
   typedef Kokkos::DynRankView<scalarType,DeviceType> ScalarViewType;
