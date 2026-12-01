@@ -307,7 +307,9 @@ bool tBlockedTpetraOperator::test_vector_constr(int verbosity, std::ostream& os)
            << "Running on " << comm_tpetra->getSize() << " processors");
 
   // pick
-  GO nx = 5;  // * comm_epetra.NumProc();
+  // scale nx with the number of processes so that no process ends up with a sub-block whose
+  // local matrix has a single column: cuSPARSE SpMM (12.3.1) reads out of bounds in that case
+  GO nx = 5 * comm_tpetra->getSize();
   GO ny = 5;  // * comm_epetra.NumProc();
 
   // create a big matrix to play with
@@ -522,7 +524,9 @@ bool tBlockedTpetraOperator::test_noncontig(int verbosity, std::ostream& os) {
            << "Running on " << comm_tpetra->getSize() << " processors");
 
   // pick
-  GO nx = 15;  // * comm_epetra.NumProc();
+  // scale nx with the number of processes so that no process ends up with a sub-block whose
+  // local matrix has a single column: cuSPARSE SpMM (12.3.1) reads out of bounds in that case
+  GO nx = 15 * comm_tpetra->getSize();
   GO ny = 15;  // * comm_epetra.NumProc();
 
   // create a big matrix to play with
@@ -634,7 +638,9 @@ bool tBlockedTpetraOperator::test_reorder(int verbosity, std::ostream& os, int t
                                                        << " processors");
 
   // pick
-  GO nx = 5;  // 3 * 25 * comm_epetra.NumProc();
+  // scale nx with the number of processes so that no process ends up with a sub-block whose
+  // local matrix has a single column: cuSPARSE SpMM (12.3.1) reads out of bounds in that case
+  GO nx = 5 * comm_tpetra->getSize();
   GO ny = 5;  // 3 * 50 * comm_epetra.NumProc();
 
   // create a big matrix to play with
