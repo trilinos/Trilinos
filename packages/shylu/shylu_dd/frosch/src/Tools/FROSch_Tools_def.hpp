@@ -924,10 +924,12 @@ namespace FROSch {
         Array<LO> cols;
         auto getOrInsert = [&](const GO gid) {
             auto result = known.insert(gid,(LO) gidOf.size());
-            while (result.failed()) {
+            const int maxAttempts = 100;
+            for (int i = 0; i < maxAttempts && result.failed(); i++) {
                 known.rehash(std::max<uint32_t>(2*known.capacity(),128));
                 result = known.insert(gid,(LO) gidOf.size());
             }
+            FROSCH_ASSERT(!result.failed(),"FROSch::ExtendOverlapByLayers_Threaded: Insertion into the hash map failed.");
             if (result.success()) {
                 gidOf.push_back(gid);
                 rowOf.push_back(-1);
