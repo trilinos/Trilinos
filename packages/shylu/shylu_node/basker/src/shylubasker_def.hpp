@@ -2004,28 +2004,11 @@ namespace BaskerNS
   {
     //Need to test if power of nparts (e.g., called from symbolicFactorization_impl of  Amesos2's ShyLUBaskers interface)
     //TODO: hard-coded to be two. It is also hard-coded in shylubasker_structs.hpp
-    Int check_value = pow(2, log2(nthreads));
-    if (check_value != nthreads)
-    {
+    Int check_value = pow(2, Int(log2(nthreads)));
+    if (check_value != nthreads) {
       if(Options.verbose == BASKER_TRUE) {
-        printf("Basker SetThreads Assert: Number of thread error - not a power of 2. Re-setting from %d to %d.",
+        printf("Basker SetThreads: Specified number of threads is not a power of 2. Re-setting from %d to %d.\n",
                int(nthreads), int(check_value));
-      }
-      nthreads = check_value;
-    }
-
-    //Next test if Kokkos has that many threads!
-    //This is a common mistake in mpi-based apps
-    #ifdef KOKKOS_ENABLE_OPENMP
-    check_value = Kokkos::OpenMP().concurrency();
-    #else
-    check_value = 1;
-    #endif
-    if(Options.verbose == BASKER_TRUE) printf( "Basker SetThreads: Checking user-requested %d threads against availalbe %d cores\n", int(nthreads), int(check_value) );
-    if(nthreads > check_value) {
-      if(Options.verbose == BASKER_TRUE) {
-        printf("Basker SetThreads Assert: Number of thread not available (%d > %d). Resetting to %d.",
-                int(nthreads), int(check_value), int(check_value));
       }
       nthreads = check_value;
     }
@@ -2034,6 +2017,30 @@ namespace BaskerNS
         printf( " > Doubling number of threads (%d -> %d) for Partial Factorization\n",int(nthreads),2*int(nthreads));
       }
       nthreads *= 2;
+    }
+    //Next test if Kokkos has that many threads!
+    //This is a common mistake in mpi-based apps
+    #ifdef KOKKOS_ENABLE_OPENMP
+    check_value = Kokkos::OpenMP().concurrency();
+    #else
+    check_value = 1;
+    #endif
+    if(Options.verbose == BASKER_TRUE) printf( "Basker SetThreads: Checking user-requested %d threads against availalbe %d cores\n", int(nthreads), int(check_value) );
+    if (Options.partial_facto != 0 && check_value < 2) {
+      if(Options.verbose == BASKER_TRUE) {
+        printf( "Basker SetThreads: Not enough availalbe %d cores for Partial Factorization\n", int(check_value) );
+      }
+      return BASKER_ERROR;
+    }
+    if(nthreads > check_value) {
+      Int old_nthreads = nthreads;
+      while (nthreads > check_value) {
+        nthreads /= 2;
+      }
+      if(Options.verbose == BASKER_TRUE) {
+        printf("Basker SetThreads Assert: Number of thread not available (%d > %d). Resetting to %d.\n",
+                int(old_nthreads), int(check_value), int(nthreads));
+      }
     }
 
     // Finally, set the internal number of threads used by ShyLU-Basker.
