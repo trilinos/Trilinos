@@ -2,7 +2,7 @@ name: snapshot-rol
 on:
   workflow_dispatch:
   schedule:
-    - cron: 0 0 * * 0
+    - cron: 0 0 * * *
 
 permissions:
   contents: read
@@ -51,6 +51,7 @@ jobs:
           kokkos/scripts/snapshot.py --verbose rol Trilinos/packages/
 
       - name: Create/update PR
+        id: cpr
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
         with:
           path: Trilinos
@@ -63,6 +64,11 @@ jobs:
           branch: rol-snapshot
           base: develop
           delete-branch: true
-          draft: true
+          draft: false
           labels: |
             pkg: ROL
+
+      - uses: peter-evans/enable-pull-request-automerge@v3
+        with:
+          token: ${{ steps.generate-token.outputs.token }}
+          pull-request-number: ${{ steps.cpr.outputs.pull-request-number }}
