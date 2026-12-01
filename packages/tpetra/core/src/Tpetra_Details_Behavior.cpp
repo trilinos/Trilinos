@@ -556,7 +556,7 @@ bool Behavior::timeKokkosFunctions() {
 }
 
 bool Behavior::useNewCopyAndPermute() {
-  constexpr bool defaultValue(false);
+  constexpr bool defaultValue(true);
 
   static bool value_       = defaultValue;
   static bool initialized_ = false;
