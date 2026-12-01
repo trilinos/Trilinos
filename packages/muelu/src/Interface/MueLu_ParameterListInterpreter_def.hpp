@@ -632,9 +632,18 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   defaultManager->SetVerbLevel(this->verbosity_);
   defaultManager->SetKokkosRefactor(useKokkos_);
 
+  ParameterList defaultList;
+  // if "rap: triple product" has not been set and algorithm is "unsmoothed" switch triple product on
+  if (!paramList.isParameter("rap: triple product") &&
+      paramList.isType<std::string>("multigrid algorithm") &&
+      paramList.get<std::string>("multigrid algorithm") == "unsmoothed")
+    defaultList.set("rap: triple product", true);
+
   // We will ignore keeps0
   std::vector<keep_pair> keeps0;
-  UpdateFactoryManager(paramList, ParameterList(), *defaultManager, 0 /*levelID*/, keeps0);
+  // needLevelManagers will be set to true if levelID was used in any of the UpdateFactoryManager_* methods, meaning that the value of the levelID influences the level manager.
+  // If needLevelManagers is false, then we do not need to call UpdateFactoryManager for each level and rather just copy the defaultManager.
+  bool needLevelManagers = UpdateFactoryManager(paramList, defaultList, *defaultManager, 0 /*levelID*/, keeps0);
 
   //    std::cout<<"*** Default Manager ***"<<std::endl;
   //    defaultManager->Print();
@@ -655,7 +664,7 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
       ParameterList& levelList = paramList.sublist("level " + toString(levelID), true /*mustAlreadyExist*/);
       UpdateFactoryManager(levelList, paramList, *levelManager, levelID, keeps);
 
-    } else {
+    } else if (needLevelManagers) {
       ParameterList levelList;
       UpdateFactoryManager(levelList, paramList, *levelManager, levelID, keeps);
     }
@@ -718,13 +727,15 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
 // ==================================== UpdateFactoryManager ===========================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager(ParameterList& paramList, const ParameterList& defaultList, FactoryManager& manager,
                          int levelID, std::vector<keep_pair>& keeps) const {
   // NOTE: Factory::SetParameterList must be called prior to Factory::SetFactory, as
   // SetParameterList sets default values for non mentioned parameters, including factories
 
   using strings = std::unordered_set<std::string>;
+
+  bool needLevelManagers = false;
 
   // shortcut
   if (paramList.numParams() == 0 && defaultList.numParams() > 0)
@@ -771,26 +782,26 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     have_userP = true;
 
   // === Coarse solver ===
-  UpdateFactoryManager_CoarseSolvers(paramList, defaultList, manager, levelID, keeps);
+  needLevelManagers |= UpdateFactoryManager_CoarseSolvers(paramList, defaultList, manager, levelID, keeps);
 
   // == Smoothers ==
-  UpdateFactoryManager_Smoothers(paramList, defaultList, manager, levelID, keeps);
+  needLevelManagers |= UpdateFactoryManager_Smoothers(paramList, defaultList, manager, levelID, keeps);
 
   // === BlockNumber ===
   if (levelID == 0)
-    UpdateFactoryManager_BlockNumber(paramList, defaultList, manager, levelID, keeps);
+    needLevelManagers |= UpdateFactoryManager_BlockNumber(paramList, defaultList, manager, levelID, keeps);
 
   // === Aggregation ===
   if (multigridAlgo == "unsmoothed reitzinger" || multigridAlgo == "smoothed reitzinger")
-    UpdateFactoryManager_Reitzinger(paramList, defaultList, manager, levelID, keeps);
+    needLevelManagers |= UpdateFactoryManager_Reitzinger(paramList, defaultList, manager, levelID, keeps);
   else if (multigridAlgo == "emin reitzinger")
-    UpdateFactoryManager_EminReitzinger(paramList, defaultList, manager, levelID, keeps);
+    needLevelManagers |= UpdateFactoryManager_EminReitzinger(paramList, defaultList, manager, levelID, keeps);
   else
-    UpdateFactoryManager_Aggregation_TentativeP(paramList, defaultList, manager, levelID, keeps);
+    needLevelManagers |= UpdateFactoryManager_Aggregation_TentativeP(paramList, defaultList, manager, levelID, keeps);
 
   // === Nullspace ===
   RCP<Factory> nullSpaceFactory;  // Cache thcAN is guy for the combination of semi-coarsening & repartitioning
-  UpdateFactoryManager_Nullspace(paramList, defaultList, manager, levelID, keeps, nullSpaceFactory);
+  needLevelManagers |= UpdateFactoryManager_Nullspace(paramList, defaultList, manager, levelID, keeps, nullSpaceFactory);
 
   // === Prolongation ===
   // NOTE: None of the UpdateFactoryManager routines called here check the
@@ -811,59 +822,59 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
 
   } else if (multigridAlgo == "sa" || multigridAlgo == "smoothed reitzinger") {
     // Smoothed aggregation
-    UpdateFactoryManager_SA(multigridAlgo, paramList, defaultList, manager, levelID, keeps);
+    needLevelManagers |= UpdateFactoryManager_SA(multigridAlgo, paramList, defaultList, manager, levelID, keeps);
 
   } else if (multigridAlgo == "emin") {
     // Energy minimization
-    UpdateFactoryManager_Emin(paramList, defaultList, manager, levelID, keeps);
+    needLevelManagers |= UpdateFactoryManager_Emin(paramList, defaultList, manager, levelID, keeps);
 
   } else if (multigridAlgo == "emin reitzinger") {
     // pass
 
   } else if (multigridAlgo == "replicate") {
-    UpdateFactoryManager_Replicate(paramList, defaultList, manager, levelID, keeps);
+    needLevelManagers |= UpdateFactoryManager_Replicate(paramList, defaultList, manager, levelID, keeps);
 
   } else if (multigridAlgo == "combine") {
-    UpdateFactoryManager_Combine(paramList, defaultList, manager, levelID, keeps);
+    needLevelManagers |= UpdateFactoryManager_Combine(paramList, defaultList, manager, levelID, keeps);
 
   } else if (multigridAlgo == "pg") {
     // Petrov-Galerkin
-    UpdateFactoryManager_PG(paramList, defaultList, manager, levelID, keeps);
+    needLevelManagers |= UpdateFactoryManager_PG(paramList, defaultList, manager, levelID, keeps);
 
   } else if (multigridAlgo == "matlab") {
     // Matlab Coarsneing
-    UpdateFactoryManager_Matlab(paramList, defaultList, manager, levelID, keeps);
+    needLevelManagers |= UpdateFactoryManager_Matlab(paramList, defaultList, manager, levelID, keeps);
 
   } else if (multigridAlgo == "pcoarsen") {
     // P-Coarsening
-    UpdateFactoryManager_PCoarsen(paramList, defaultList, manager, levelID, keeps);
+    needLevelManagers |= UpdateFactoryManager_PCoarsen(paramList, defaultList, manager, levelID, keeps);
   }
 
   // === Semi-coarsening ===
-  UpdateFactoryManager_SemiCoarsen(paramList, defaultList, manager, levelID, keeps);
+  needLevelManagers |= UpdateFactoryManager_SemiCoarsen(paramList, defaultList, manager, levelID, keeps);
 
   // === Restriction ===
-  UpdateFactoryManager_Restriction(paramList, defaultList, manager, levelID, keeps);
+  needLevelManagers |= UpdateFactoryManager_Restriction(paramList, defaultList, manager, levelID, keeps);
 
   // === RAP ===
-  UpdateFactoryManager_RAP(paramList, defaultList, manager, levelID, keeps);
+  needLevelManagers |= UpdateFactoryManager_RAP(paramList, defaultList, manager, levelID, keeps);
 
   if (multigridAlgo == "smoothed reitzinger") {
     // === CurlCurl ===
     auto saDampingFactor           = set_var_2list<double>(paramList, defaultList, "sa: damping factor");
     auto useEdgeMatrixForSmoothing = set_var_2list<bool>(paramList, defaultList, "sa: use edge matrix for smoothing");
     if ((saDampingFactor != 0.0) && !useEdgeMatrixForSmoothing)
-      UpdateFactoryManager_MatrixTransfer("CurlCurl", paramList, defaultList, manager, levelID, keeps);
+      needLevelManagers |= UpdateFactoryManager_MatrixTransfer("CurlCurl", paramList, defaultList, manager, levelID, keeps);
   }
 
   // == BlockNumber Transfer ==
-  UpdateFactoryManager_LocalOrdinalTransfer("BlockNumber", multigridAlgo, paramList, defaultList, manager, levelID, keeps);
+  needLevelManagers |= UpdateFactoryManager_LocalOrdinalTransfer("BlockNumber", multigridAlgo, paramList, defaultList, manager, levelID, keeps);
 
   // === Coordinates ===
-  UpdateFactoryManager_Coordinates(paramList, defaultList, manager, levelID, keeps);
+  needLevelManagers |= UpdateFactoryManager_Coordinates(paramList, defaultList, manager, levelID, keeps);
 
   // === Material ===
-  UpdateFactoryManager_Material(paramList, defaultList, manager, levelID, keeps);
+  needLevelManagers |= UpdateFactoryManager_Material(paramList, defaultList, manager, levelID, keeps);
 
   // === Pre-Repartition Keeps for Reuse ===
   if ((reuseType == "RP" || reuseType == "RAP" || reuseType == "full") && levelID)
@@ -878,7 +889,7 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     keeps.push_back(keep_pair("Coordinates", manager.GetFactory("Coordinates").get()));
 
   // === Repartitioning ===
-  UpdateFactoryManager_Repartition(paramList, defaultList, manager, levelID, keeps, nullSpaceFactory);
+  needLevelManagers |= UpdateFactoryManager_Repartition(paramList, defaultList, manager, levelID, keeps, nullSpaceFactory);
 
   // === Auxiliary mass matrix for MinvA ===
   auto socMatrix = set_var_2list<std::string>(paramList, defaultList, "aggregation: strength-of-connection: matrix");
@@ -917,7 +928,9 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     // two possibilities for CoalesceDrop() to compute MinvA: a) get user M, invert it, and do mat-mat mult or b) get user Minv and do mat-mat mult. Since we
     // don't know what the user has supplied, it is safest to set the level 0 manager for both M and Minv to NoFactory.
 
-    if (projectM_) UpdateFactoryManager_MatrixTransfer("M", paramList, defaultList, manager, levelID, keeps);
+    if (projectM_) needLevelManagers |= UpdateFactoryManager_MatrixTransfer("M", paramList, defaultList, manager, levelID, keeps);
+    if (projectMinv_ || projectMinvA_)
+      needLevelManagers = true;
     if (!projectM_ && projectMinv_ && (MinvFactory == "CoalesceDrop") && (levelID == 0)) manager.SetFactory("M", NoFactory::getRCP());  // need to get M to created Minv
     if (!projectM_ && !projectMinv_ && (MinvAFactory == "CoalesceDrop") && projectMinvA_ && (levelID == 0)) {
       manager.SetFactory("M", NoFactory::getRCP());     // might need M    to compute MinvA
@@ -925,7 +938,7 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     }
     if (projectMinvA_) {
       if ((levelID > 0) || (MinvAFactory == "NoFactory"))
-        UpdateFactoryManager_MatrixTransfer("MinvA", paramList, defaultList, manager, levelID, keeps);
+        needLevelManagers |= UpdateFactoryManager_MatrixTransfer("MinvA", paramList, defaultList, manager, levelID, keeps);
       else {
         auto coalFact = rcp(new CoalesceDropFactory_kokkos());
         manager.SetFactory("MinvA", coalFact);
@@ -933,7 +946,7 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     }
     if (projectMinv_) {
       if ((levelID > 0) || (MinvFactory == "NoFactory"))
-        UpdateFactoryManager_MatrixTransfer("Minv", paramList, defaultList, manager, levelID, keeps);
+        needLevelManagers |= UpdateFactoryManager_MatrixTransfer("Minv", paramList, defaultList, manager, levelID, keeps);
       else {
         auto coalFact = rcp(new CoalesceDropFactory_kokkos());
         manager.SetFactory("Minv", coalFact);
@@ -942,7 +955,7 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   }
 
   // === Lower precision transfers ===
-  UpdateFactoryManager_LowPrecision(paramList, defaultList, manager, levelID, keeps);
+  needLevelManagers |= UpdateFactoryManager_LowPrecision(paramList, defaultList, manager, levelID, keeps);
 
   // === Final Keeps for Reuse ===
   if ((reuseType == "RAP" || reuseType == "full") && levelID) {
@@ -955,15 +968,19 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   // In case you ever want to inspect the FactoryManager as it is generated for each level
   /*std::cout<<"*** Factory Manager on level "<<levelID<<" ***"<<std::endl;
     manager.Print(); */
+
+  return needLevelManagers;
 }
 
 // =====================================================================================================
 // ========================================= Smoothers =================================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_Smoothers(ParameterList& paramList, const ParameterList& defaultList,
                                    FactoryManager& manager, int levelID, std::vector<keep_pair>& keeps) const {
+  bool needLevelManagers = false;
+
   auto multigridAlgo            = set_var_2list<std::string>(paramList, defaultList, "multigrid algorithm");
   auto reuseType                = set_var_2list<std::string>(paramList, defaultList, "reuse: type");
   auto useMaxAbsDiagonalScaling = set_var_2list<bool>(paramList, defaultList, "sa: use rowsumabs diagonal scaling");
@@ -1057,6 +1074,7 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
       // Propagate P-coarsening for Topo smoothing
       if (multigridAlgo == "pcoarsen" && preSmootherType == "TOPOLOGICAL" &&
           defaultList.isParameter("pcoarsen: schedule") && defaultList.isParameter("pcoarsen: element")) {
+        needLevelManagers = true;
         // P-Coarsening by schedule (new interface)
         // NOTE: levelID represents the *coarse* level in this case
         auto pcoarsen_schedule = Teuchos::getArrayFromStringParameter<int>(defaultList, "pcoarsen: schedule");
@@ -1111,6 +1129,7 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
         // Propagate P-coarsening for Topo smoothing
         if (multigridAlgo == "pcoarsen" && preSmootherType == "TOPOLOGICAL" &&
             defaultList.isParameter("pcoarsen: schedule") && defaultList.isParameter("pcoarsen: element")) {
+          needLevelManagers = true;
           // P-Coarsening by schedule (new interface)
           // NOTE: levelID represents the *coarse* level in this case
           auto pcoarsen_schedule = Teuchos::getArrayFromStringParameter<int>(defaultList, "pcoarsen: schedule");
@@ -1180,6 +1199,8 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     }
   }
 
+  if (reuseSmoothers)
+    needLevelManagers = true;
   if ((reuseType == "RAP" && levelID) || (reuseType == "full")) {
     // The difference between "RAP" and "full" is keeping smoothers. However,
     // as in both cases we keep coarse matrices, we do not need to update
@@ -1194,13 +1215,14 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     // only pieces of data it generates are PreSmoother and PostSmoother
     keeps.push_back(keep_pair("PreSmoother", manager.GetFactory("CoarseSolver").get()));
   }
+  return needLevelManagers;
 }
 
 // =====================================================================================================
 // ====================================== Coarse Solvers ===============================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_CoarseSolvers(ParameterList& paramList, const ParameterList& defaultList,
                                        FactoryManager& manager, int /* levelID */, std::vector<keep_pair>& /* keeps */) const {
   // FIXME: should custom coarse solver check default list too?
@@ -1257,13 +1279,14 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
 
     manager.SetFactory("CoarseSolver", rcp(new SmootherFactory(coarseSmoother)));
   }
+  return false;
 }
 
 // =====================================================================================================
 // ========================================= Reitzinger =================================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_Reitzinger(ParameterList& paramList, const ParameterList& defaultList,
                                     FactoryManager& manager, int levelID, std::vector<keep_pair>& /*keeps*/) const {
   ParameterList rParams;
@@ -1288,13 +1311,15 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   manager.SetFactory("Ptent", rFactory);
   manager.SetFactory("D0", rFactory);
   manager.SetFactory("InPlaceMap", rFactory);
+
+  return true;
 }
 
 // =====================================================================================================
 // =============================== Algorithm: Energy Minimization Reitzinger ===========================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_EminReitzinger(ParameterList& paramList, const ParameterList& defaultList, FactoryManager& manager,
                                         int levelID, std::vector<keep_pair>& /*keeps*/) const {
   ParameterList rParams;
@@ -1351,16 +1376,20 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   P->SetFactory("P", constraintFactory);
   P->SetFactory("Constraint", constraintFactory);
   manager.SetFactory("P", P);
+
+  return true;
 }
 
 // =====================================================================================================
 // ========================================= TentativeP=================================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_Aggregation_TentativeP(ParameterList& paramList, const ParameterList& defaultList,
                                                 FactoryManager& manager, int levelID, std::vector<keep_pair>& keeps) const {
   using strings = std::unordered_set<std::string>;
+
+  bool needLevelManagers = false;
 
   auto reuseType = set_var_2list<std::string>(paramList, defaultList, "reuse: type");
 
@@ -1469,6 +1498,7 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
         manager.SetFactory("Coloring Graph", dropFactory);
       if ((test_param_2list<bool>(dropParams, defaultList, "aggregation: use blocking", true)) ||
           (drop_scheme.find("block diagonal") != std::string::npos || drop_scheme == "signed classical")) {
+        needLevelManagers = true;
         if (levelID > 0)
           dropFactory->SetFactory("BlockNumber", this->GetFactoryManager(levelID - 1)->GetFactory("BlockNumber"));
         else
@@ -1551,6 +1581,7 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     manager.SetFactory("Graph", aggFactory);
     manager.SetFactory("DofsPerNode", aggFactory);
     manager.SetFactory("Filtering", aggFactory);
+    needLevelManagers = true;
     if (levelID > 1) {
       // We check for levelID > 0, as in the interpreter aggFactory for
       // levelID really corresponds to level 0. Managers are clunky, as they
@@ -1588,6 +1619,8 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     aggFactory->SetFactory("DofsPerNode", manager.GetFactory("Graph"));
     aggFactory->SetFactory("Graph", manager.GetFactory("Graph"));
 
+    needLevelManagers = true;
+
     if (drop_algo.find("block diagonal") != std::string::npos || drop_algo == "signed classical") {
       if (levelID > 0)
         aggFactory->SetFactory("BlockNumber", this->GetFactoryManager(levelID - 1)->GetFactory("BlockNumber"));
@@ -1603,7 +1636,7 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
       //        keeps.push_back(keep_pair("Nullspace", Ptent.get()));
       keeps.push_back(keep_pair("Ptent", aggFactory.get()));
     }
-    return;
+    return (reuseType == "tP");
   } else if (aggType == "notay") {
     aggFactory = rcp(new NotayAggregationFactory());
     ParameterList aggParams;
@@ -1649,19 +1682,24 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     keeps.push_back(keep_pair("Nullspace", Ptent.get()));
     keeps.push_back(keep_pair("P", Ptent.get()));
   }
+
+  if (reuseType == "tP")
+    needLevelManagers = true;
+
+  return needLevelManagers;
 }
 
 // =====================================================================================================
 // ============================================ RAP ====================================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_RAP(ParameterList& paramList, const ParameterList& defaultList, FactoryManager& manager,
                              int /*levelID*/, std::vector<keep_pair>& keeps) const {
   if (paramList.isParameter("A") && !paramList.get<RCP<Matrix>>("A").is_null()) {
     // We have user matrix A
     manager.SetFactory("A", NoFactory::getRCP());
-    return;
+    return false;
   }
 
   ParameterList RAPparams;
@@ -1693,14 +1731,7 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   test_and_set_param_2list<bool>(paramList, defaultList, "rap: fix zero diagonals", RAPparams);
   test_and_set_param_2list<double>(paramList, defaultList, "rap: fix zero diagonals threshold", RAPparams);
   test_and_set_param_2list<Scalar>(paramList, defaultList, "rap: fix zero diagonals replacement", RAPparams);
-
-  // if "rap: triple product" has not been set and algorithm is "unsmoothed" switch triple product on
-  if (!paramList.isParameter("rap: triple product") &&
-      paramList.isType<std::string>("multigrid algorithm") &&
-      paramList.get<std::string>("multigrid algorithm") == "unsmoothed")
-    paramList.set("rap: triple product", true);
-  else
-    test_and_set_param_2list<bool>(paramList, defaultList, "rap: triple product", RAPparams);
+  test_and_set_param_2list<bool>(paramList, defaultList, "rap: triple product", RAPparams);
 
   try {
     if (paramList.isParameter("aggregation: allow empty prolongator columns")) {
@@ -1806,13 +1837,14 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
       keeps.push_back(keep_pair("RAP reuse data", RAPs.get()));
     }
   }
+  return false;
 }
 
 // =====================================================================================================
 // ======================================= Coordinates =================================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_Coordinates(ParameterList& paramList, const ParameterList& /* defaultList */,
                                      FactoryManager& manager, int /* levelID */, std::vector<keep_pair>& /* keeps */) const {
   bool have_userCO = false;
@@ -1838,13 +1870,14 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
       }
     }
   }
+  return false;
 }
 
 // ======================================================================================================
 // ========================================  Material ==================================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_Material(ParameterList& paramList, const ParameterList& /* defaultList */,
                                   FactoryManager& manager, int /* levelID */, std::vector<keep_pair>& /* keeps */) const {
   bool have_userMaterial = false;
@@ -1874,13 +1907,14 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
       }
     }
   }
+  return false;
 }
 
 // =====================================================================================================
 // =================================  LocalOrdinalTransfer =============================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_LocalOrdinalTransfer(const std::string& VarName, const std::string& multigridAlgo, ParameterList& /*paramList*/, const ParameterList& /* defaultList */,
                                               FactoryManager& manager, int levelID, std::vector<keep_pair>& /* keeps */) const {
   // NOTE: You would think this would be levelID > 0, but you'd be wrong, since the FactoryManager is basically
@@ -1905,14 +1939,16 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
       else
         RAPs->AddTransferFactory(manager.GetFactory(VarName));
     }
-  }
+    return true;
+  } else
+    return false;
 }
 
 // =====================================================================================================
 // =================================  MatrixTransferFactory ============================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_MatrixTransfer(const std::string& VarName, ParameterList& paramList, const ParameterList& defaultList,
                                         FactoryManager& manager, int levelID, std::vector<keep_pair>& /* keeps */) const {
   // NOTE: You would think this would be levelID > 0, but you'd be wrong, since the FactoryManager is basically
@@ -1980,13 +2016,14 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
       }
     }
   }
+  return true;
 }
 
 // ======================================================================================================
 // ======================================  BlockNumber =================================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_BlockNumber(ParameterList& paramList, const ParameterList& defaultList,
                                      FactoryManager& manager, int /*levelID*/, std::vector<keep_pair>& /*keeps*/) const {
   if (useBlockNumber_) {
@@ -1996,13 +2033,14 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     fact->SetParameterList(myParams);
     manager.SetFactory("BlockNumber", fact);
   }
+  return false;
 }
 
 // =====================================================================================================
 // =========================================== Restriction =============================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_Restriction(ParameterList& paramList, const ParameterList& defaultList, FactoryManager& manager,
                                      int /*levelID*/, std::vector<keep_pair>& /* keeps */) const {
   auto multigridAlgo = set_var_2list<std::string>(paramList, defaultList, "multigrid algorithm");
@@ -2056,15 +2094,17 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     if (R.is_null()) R = rcp(new TransPFactory());
     R->SetFactory("P", tentPFactory);
   }
+  return false;
 }
 
 // =====================================================================================================
 // ========================================= Repartition ===============================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_Repartition(ParameterList& paramList, const ParameterList& defaultList, FactoryManager& manager,
                                      int levelID, std::vector<keep_pair>& keeps, RCP<Factory>& nullSpaceFactory) const {
+  bool needLevelManagers = false;
   // === Repartitioning ===
   auto reuseType    = set_var_2list<std::string>(paramList, defaultList, "reuse: type");
   auto enableRepart = set_var_2list<bool>(paramList, defaultList, "repartition: enable");
@@ -2137,6 +2177,8 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
 #endif  // HAVE_MUELU_ZOLTAN2
 
     auto nodeRepartitionLevel = set_var_2list<int>(paramList, defaultList, "repartition: node repartition level");
+    if (nodeRepartitionLevel >= 0)
+      needLevelManagers = true;
 
     // RepartitionHeuristic
     auto repartheurFactory = rcp(new RepartitionHeuristicFactory());
@@ -2204,6 +2246,8 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     manager.SetFactory("Importer", repartFactory);
     if (reuseType != "none" && reuseType != "S" && levelID)
       keeps.push_back(keep_pair("Importer", manager.GetFactory("Importer").get()));
+    if (reuseType != "none" && reuseType != "S")
+      needLevelManagers = true;
 
     if (enableInPlace) {
       // Rebalanced A (in place)
@@ -2253,6 +2297,8 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
         newP->SetFactory("Material", manager.GetFactory("Material"));
         manager.SetFactory("Material", newP);
       }
+      if (useBlockNumber_)
+        needLevelManagers = true;
       if (useBlockNumber_ && (levelID > 0)) {
         newP->SetFactory("BlockNumber", manager.GetFactory("BlockNumber"));
         manager.SetFactory("BlockNumber", newP);
@@ -2298,13 +2344,14 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
 #endif  // HAVE_MPI
 #endif  // defined(HAVE_MPI) && (defined(HAVE_MUELU_ZOLTAN) || defined(HAVE_MUELU_ZOLTAN2))
   }
+  return needLevelManagers;
 }
 
 // =====================================================================================================
 // ========================================= Low precision transfers ===================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_LowPrecision(ParameterList& paramList, const ParameterList& defaultList, FactoryManager& manager,
                                       int /*levelID*/, std::vector<keep_pair>& /*keeps*/) const {
   auto enableLowPrecision = set_var_2list<bool>(paramList, defaultList, "transfers: half precision");
@@ -2328,13 +2375,14 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
       manager.SetFactory("R", newR);
     }
   }
+  return false;
 }
 
 // =====================================================================================================
 // =========================================== Nullspace ===============================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_Nullspace(ParameterList& paramList, const ParameterList& defaultList, FactoryManager& manager,
                                    int /* levelID */, std::vector<keep_pair>& /* keeps */, RCP<Factory>& nullSpaceFactory) const {
   // Nullspace
@@ -2358,13 +2406,14 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     scaledNSfactory->SetFactory("Nullspace", nullSpaceFactory);
     manager.SetFactory("Scaled Nullspace", scaledNSfactory);
   }
+  return false;
 }
 
 // =====================================================================================================
 // ================================= Algorithm: SemiCoarsening =========================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_SemiCoarsen(ParameterList& paramList, const ParameterList& defaultList, FactoryManager& manager,
                                      int /* levelID */, std::vector<keep_pair>& /* keeps */) const {
   // === Semi-coarsening ===
@@ -2418,13 +2467,14 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     tf->AddCoordTransferFactory(coords);
     manager.SetFactory("Coordinates", tf);
   }
+  return false;
 }
 
 // =====================================================================================================
 // ================================== Algorithm: P-Coarsening ==========================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_PCoarsen(ParameterList& paramList, const ParameterList& defaultList, FactoryManager& manager,
                                   int levelID, std::vector<keep_pair>& keeps) const {
 #if defined(HAVE_MUELU_INTREPID2) && defined(HAVE_MUELU_EXPERIMENTAL)
@@ -2456,6 +2506,7 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
       rcp_dynamic_cast<Factory>(manager.GetFactoryNonConst("Nullspace"))->SetFactory("Nullspace", manager.GetFactory("P"));
     }
 
+    return true;
   } else {
     // P-Coarsening by manual specification (old interface)
     ParameterList Pparams;
@@ -2467,8 +2518,12 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
 
     // Add special nullspace handling
     rcp_dynamic_cast<Factory>(manager.GetFactoryNonConst("Nullspace"))->SetFactory("Nullspace", manager.GetFactory("P"));
+
+    return false;
   }
 
+#else
+  return false;
 #endif
 }
 
@@ -2476,8 +2531,10 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
 // ============================== Algorithm: Smoothed Aggregation ======================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_SA(std::string& multigridAlgo, ParameterList& paramList, const ParameterList& defaultList, FactoryManager& manager, int levelID, std::vector<keep_pair>& keeps) const {
+  bool needLevelManagers = false;
+
   // Smoothed aggregation
   RCP<Factory> P = rcp(new SaPFactory());
   ParameterList Pparams;
@@ -2499,6 +2556,8 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   // test_and_set_param_2list<std::string>(paramList, defaultList, "sa: eigen-analysis type", Pparams);
   test_and_set_param_2list<bool>(paramList, defaultList, "tentative: calculate qr", Pparams);
 
+  if (multigridAlgo == "smoothed reitzinger")
+    needLevelManagers = true;
   if ((multigridAlgo == "smoothed reitzinger") && (levelID > 0)) {
     Pparams.set("sa: maxwell1 smoothing", true);
     auto useEdgeMatrixForSmoothing = set_var_2list<bool>(paramList, defaultList, "sa: use edge matrix for smoothing");
@@ -2549,13 +2608,15 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   auto reuseType              = set_var_2list<std::string>(paramList, defaultList, "reuse: type");
   if (reuseType == "tP" && !filteringChangesMatrix)
     keeps.push_back(keep_pair("AP reuse data", P.get()));
+
+  return needLevelManagers;
 }
 
 // =====================================================================================================
 // =============================== Algorithm: Energy Minimization ======================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_Emin(ParameterList& paramList, const ParameterList& defaultList, FactoryManager& manager,
                               int /* levelID */, std::vector<keep_pair>& /* keeps */) const {
   auto patternType = set_var_2list<std::string>(paramList, defaultList, "emin: pattern");
@@ -2629,13 +2690,15 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   P->SetFactory("P", manager.GetFactory("Ptent"));
   P->SetFactory("Constraint", manager.GetFactory("Constraint"));
   manager.SetFactory("P", P);
+
+  return false;
 }
 
 // =====================================================================================================
 // ================================= Algorithm: Petrov-Galerkin ========================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_PG(ParameterList& /* paramList */, const ParameterList& /* defaultList */, FactoryManager& manager,
                             int /* levelID */, std::vector<keep_pair>& /* keeps */) const {
   TEUCHOS_TEST_FOR_EXCEPTION(this->implicitTranspose_, Exceptions::RuntimeError,
@@ -2647,13 +2710,15 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   auto P = rcp(new PgPFactory());
   P->SetFactory("P", manager.GetFactory("Ptent"));
   manager.SetFactory("P", P);
+
+  return false;
 }
 
 // =====================================================================================================
 // ================================= Algorithm: Replicate       ========================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_Replicate(ParameterList& paramList, const ParameterList& defaultList, FactoryManager& manager, int /* levelID */, std::vector<keep_pair>& /*keeps*/) const {
   auto P = rcp(new MueLu::ReplicatePFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>());
 
@@ -2662,13 +2727,15 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
 
   P->SetParameterList(Pparams);
   manager.SetFactory("P", P);
+
+  return false;
 }
 
 // =====================================================================================================
 // ====================================== Algorithm: Combine ============================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_Combine(ParameterList& paramList, const ParameterList& defaultList, FactoryManager& manager, int /* levelID */, std::vector<keep_pair>& /*keeps*/) const {
   auto P = rcp(new MueLu::CombinePFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>());
 
@@ -2678,13 +2745,15 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
 
   P->SetParameterList(Pparams);
   manager.SetFactory("P", P);
+
+  return false;
 }
 
 // =====================================================================================================
 // ====================================== Algorithm: Matlab ============================================
 // =====================================================================================================
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     UpdateFactoryManager_Matlab(ParameterList& paramList, const ParameterList& /* defaultList */, FactoryManager& manager,
                                 int /* levelID */, std::vector<keep_pair>& /* keeps */) const {
 #ifdef HAVE_MUELU_MATLAB
@@ -2697,6 +2766,7 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   (void)paramList;
   (void)manager;
 #endif
+  return false;
 }
 
 #undef MUELU_KOKKOS_FACTORY
