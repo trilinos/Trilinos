@@ -71,6 +71,7 @@ jobs:
           base: develop
           delete-branch: true
           draft: true
+          signoff: true
           labels: |
             pkg: seacas
             PA: Data Services
