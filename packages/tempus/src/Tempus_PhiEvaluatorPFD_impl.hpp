@@ -80,7 +80,16 @@ Thyra::SolveStatus<Scalar> PhiEvaluatorPFD<Scalar>::computePhi(
 {
   TEUCHOS_TEST_FOR_EXCEPTION(
       phi_order < 0, std::logic_error,
-      "Error - PhiEvaluator::computePhi() phi_order must be non-negative!\n");
+      "computePhi: phi_order must be non-negative!\n");
+
+  const double minVal = Teuchos::ScalarTraits<Scalar>::sfmin();
+  TEUCHOS_TEST_FOR_EXCEPTION(
+      Teuchos::ScalarTraits<Scalar>::magnitude(cdt) < minVal,
+      std::invalid_argument,
+      "computePhi:"
+          << " timestep: cdt = " << cdt
+          << " underflowed the normalization on Scalar datatype;"
+          << " increase timestep or rescale time.");
 
 #ifdef TEMPUS_TEUCHOS_TIME_MONITOR
   Teuchos::TimeMonitor phiTimer(*timerPhi_);
@@ -172,7 +181,16 @@ Thyra::SolveStatus<Scalar> PhiEvaluatorPFD<Scalar>::computePhis(
 
   TEUCHOS_TEST_FOR_EXCEPTION(
       Mrhs_B.size() < 1, std::logic_error,
-      "Error - PhiEvaluator::computePhi() Mrhs_B list must not be empty!\n");
+      "computePhis: Mrhs_B list must not be empty!\n");
+
+  const double minVal = Teuchos::ScalarTraits<Scalar>::sfmin();
+  TEUCHOS_TEST_FOR_EXCEPTION(
+      Teuchos::ScalarTraits<Scalar>::magnitude(cdt) < minVal,
+      std::invalid_argument,
+      "computePhis:"
+          << " timestep: cdt = " << cdt
+          << " underflowed the normalization on Scalar datatype;"
+          << " increase timestep or rescale time.");
 
 #ifdef TEMPUS_TEUCHOS_TIME_MONITOR
   Teuchos::TimeMonitor phiTimer(*timerPhi_);

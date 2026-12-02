@@ -103,6 +103,23 @@ TEUCHOS_UNIT_TEST(PhiEvaluator, Leja_SinCos)
   TEST_FLOATING_EQUALITY(lp_dd[2], 0.075829495185, 1e-8);
   TEST_FLOATING_EQUALITY(lp_dd[3], 0.01263699560, 1e-8);
 
+  bool caught_exception = true;
+  try {
+    phiEvaluator->setLejaEllipse(-1.0e-322, 0, 0);
+    caught_exception = false;
+  }
+  catch (const std::exception& e) {
+    out << "Caught exception setting small ellipse: " << e.what() << '\n';
+  }
+  try {
+    phiEvaluator->setLejaEllipse(0, 0, 1.0e-322);
+    caught_exception = false;
+  }
+  catch (const std::exception& e) {
+    out << "Caught exception setting small ellipse: " << e.what() << '\n';
+  }
+  TEST_ASSERT(caught_exception);
+
   // test large ellipse and runtime
   const int expansion_order_high = 300;
   leja_a                         = -600.0;
