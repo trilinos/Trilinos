@@ -115,7 +115,6 @@ int main(int argc, char *argv[]) {
   RCP<const Teuchos::Comm<int> > comm = Tpetra::getDefaultComm ();
   const int MyPID = comm->getRank ();
 
-  bool run_me = (MyPID == 0);
   bool testFailed = false;
 
   try {
