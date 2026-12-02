@@ -164,7 +164,7 @@ Thyra::SolveStatus<Scalar> PhiEvaluatorLeja<Scalar>::computeLinOpPhi(const int p
   TEUCHOS_TEST_FOR_EXCEPTION(
       phi_order != 0,
       std::invalid_argument,
-      "LinOpPhi: phi_order must be zero.");
+      "computeLinOpPhi: phi_order " << phi_order << " must be zero.");
 
 #ifdef TEMPUS_TEUCHOS_TIME_MONITOR
   Teuchos::TimeMonitor phitimer(*timerPhi_);
@@ -177,6 +177,15 @@ Thyra::SolveStatus<Scalar> PhiEvaluatorLeja<Scalar>::computeLinOpPhi(const int p
   std::tuple<double, double, double> transform_params = getScaleFromBase();
   // scale the Leja ellipse by the provided (fractional) timestep
   const Scalar scale = cdt * Scalar(std::get<0>(transform_params));
+
+  const double minVal = ST::sfmin();
+  TEUCHOS_TEST_FOR_EXCEPTION(
+      ST::magnitude(scale) < minVal,
+      std::invalid_argument,
+      "computePhiLinOp:"
+          << " scaled timestep: scale*cdt = " << std::get<0>(transform_params) << " * " << cdt
+          << " underflowed the normalization on Scalar datatype;"
+          << " increase timestep, rescale time, or increase Leja ellipse size.");
 
   // Get lejaOrder divided differences, we need one more than the expansion order (polynomial order)
   const int lejaOrder = this->getExpansionOrder() + 1;
@@ -411,8 +420,21 @@ void PhiEvaluatorLeja<Scalar>::setExpansionOrder(const int expansionOrder)
 template <class Scalar>
 void PhiEvaluatorLeja<Scalar>::setLejaEllipse(const double a, const double b, const double c)
 {
-  TEUCHOS_ASSERT(a <= b);
-  TEUCHOS_ASSERT(c >= 0.0);
+  // box for ellipse
+  const double scale_re = (b - a) / 2.0;
+  const double scale_im = c;
+  const double scale    = (scale_im + scale_re) / 2.0;
+
+  const double minVal = Teuchos::ScalarTraits<double>::rmin();
+  TEUCHOS_TEST_FOR_EXCEPTION(
+      scale_re < 0 || scale_im < 0 || std::abs(scale) < minVal,
+      std::invalid_argument,
+      "setLejaEllipse:"
+          << " ellipse bounded by [a=" << a
+          << ", b=" << b
+          << "] x [-c, c=" << c
+          << "] does not have sufficiently positive size.");
+
   leja_a_ = a;
   leja_b_ = b;
   leja_c_ = c;
@@ -427,10 +449,14 @@ Teuchos::Tuple<double, 3> PhiEvaluatorLeja<Scalar>::getLejaEllipse()
 template <class Scalar>
 void PhiEvaluatorLeja<Scalar>::adaptEvaluator()
 {
-  this->phiLinSolv_->computeJacobianSpectrumBounds(leja_a_, leja_b_, leja_c_);
-  // scale ellipse by safety factor
-  leja_a_ *= leja_sf_;
-  leja_c_ *= leja_sf_;
+  double a = leja_a_, b = leja_b_, c = leja_c_;
+  this->phiLinSolv_->computeJacobianSpectrumBounds(a, b, c);
+  // scale ellipse by safety factor and guard against small values
+  a = std::min(leja_sf_ * a, b - 10 * Teuchos::ScalarTraits<double>::rmin());
+  b = std::max(leja_sf_ * b, a + 10 * Teuchos::ScalarTraits<double>::rmin());
+  c = leja_sf_ * c;
+
+  setLejaEllipse(a, b, c);
 
   Teuchos::RCP<Teuchos::FancyOStream> out  = this->getOStream();
   const Teuchos::EVerbosityLevel verbLevel = this->getVerbLevel();
@@ -564,7 +590,7 @@ Teuchos::ArrayRCP<Scalar> PhiEvaluatorLeja<Scalar>::getDividedDiffsPhi(
   // get scale and transform parameters
   std::tuple<double, double, double> transform_params = getScaleFromBase();
   // scale the Leja ellipse by the provided (fractional) timestep
-  const double scale = (double)cdt * std::get<0>(transform_params);
+  const double scale = double(cdt) * std::get<0>(transform_params);
 
   // build z[0..n_total]
   //  in contrast to Zivcovich we only shift the Leja points, but not scale them.
