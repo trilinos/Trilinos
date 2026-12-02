@@ -13,6 +13,7 @@
 /// \file Tpetra_CrsMatrix_decl.hpp
 /// \brief Declaration of the Tpetra::CrsMatrix class
 
+#include "Tpetra_Access.hpp"
 #include "Tpetra_CrsMatrix_fwd.hpp"
 #include "TpetraExt_MatrixMatrix_fwd.hpp"
 #include "KokkosSparse_Utils.hpp"
@@ -1902,11 +1903,20 @@ class CrsMatrix : public RowMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>,
   /// \brief Get a device view of the CRS packed row pointers
   row_ptrs_device_view_type getLocalRowPtrsDevice() const { return getCrsGraph()->getLocalRowPtrsDevice(); }
 
+  /// \brief Get a device view of the CRS unpacked row pointers
+  row_ptrs_device_view_type getLocalRowPtrsUnpackedDevice() const { return getCrsGraph()->getRowPtrsUnpackedDevice(); }
+
+  /// \brief Get a host view of the unpacked number of entries per row
+  typename crs_graph_type::num_row_entries_type getLocalNumEntriesUnpackedHost() const { return getCrsGraph()->k_numRowEntries_; }
+
   /// \brief Get a host view of the CRS packed column indicies
   local_inds_host_view_type getLocalIndicesHost() const { return getCrsGraph()->getLocalIndicesHost(); }
 
   /// \brief Get a device_view of the CRS packed column indicies
   local_inds_device_view_type getLocalIndicesDevice() const { return getCrsGraph()->getLocalIndicesDevice(); }
+
+  /// \brief Get a device_view of the CRS packed column indicies
+  global_inds_device_view_type getGlobalIndicesDevice() const { return getCrsGraph()->gblInds_wdv.getDeviceView(Access::ReadOnly); }
 
   //@}
   //! @name Transformational methods
@@ -2986,6 +2996,14 @@ class CrsMatrix : public RowMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>,
       const size_t numPermutes);
 
   void
+  copyAndPermuteStorageOptimizedGraphNew(
+      const RowMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>& srcMat,
+      const size_t numSameIDs,
+      const Kokkos::DualView<const local_ordinal_type*, buffer_device_type>& permuteToLIDs_dv,
+      const Kokkos::DualView<const local_ordinal_type*, buffer_device_type>& permuteFromLIDs_dv,
+      const size_t numPermutes);
+
+  void
   copyAndPermuteNonStorageOptimizedGraph(
       const RowMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>& source,
       const size_t numSameIDs,
@@ -3344,6 +3362,24 @@ class CrsMatrix : public RowMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>,
   typename local_matrix_device_type::values_type
   getLocalValuesDevice(Access::OverwriteAllStruct s) {
     return valuesPacked_wdv.getDeviceView(s);
+  }
+
+  //! Get the Kokkos local values on device, read only
+  typename local_matrix_device_type::values_type::const_type
+  getLocalValuesUnpackedDevice(Access::ReadOnlyStruct s) const {
+    return valuesUnpacked_wdv.getDeviceView(s);
+  }
+
+  //! Get the Kokkos local values on device, read write
+  typename local_matrix_device_type::values_type
+  getLocalValuesUnpackedDevice(Access::ReadWriteStruct s) {
+    return valuesUnpacked_wdv.getDeviceView(s);
+  }
+
+  //! Get the Kokkos local values on device, overwrite all
+  typename local_matrix_device_type::values_type
+  getLocalValuesUnpackedDevice(Access::OverwriteAllStruct s) {
+    return valuesUnpacked_wdv.getDeviceView(s);
   }
 
  private:
