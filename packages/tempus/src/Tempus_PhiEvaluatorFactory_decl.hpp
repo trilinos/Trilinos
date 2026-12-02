@@ -44,13 +44,13 @@ class PhiEvaluatorFactory {
    * @return Teuchos::RCP owning the selected PhiEvaluator<Scalar>.
    */
   Teuchos::RCP<Tempus::PhiEvaluator<Scalar> > createPhiEvaluator(
-      std::string phiEvaluatorType = "PFD",
+      std::string phiEvaluatorType = "Leja",
       const Teuchos::RCP<const Thyra::ModelEvaluator<Scalar> >& model =
           Teuchos::null);
 
   /** \brief Creates an evaluator configured from a parameter list.
    *
-   * The "PhiEvaluator Type" entry selects "PFD" when absent or when
+   * The "PhiEvaluator Type" entry selects "Leja" when absent or when
    * @p phiEvaluatorPL is Teuchos::null.  The list is forwarded to the
    * selected evaluator when nonnull.
    *
