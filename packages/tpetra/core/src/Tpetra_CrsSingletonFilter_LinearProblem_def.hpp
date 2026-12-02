@@ -1021,12 +1021,12 @@ void CrsSingletonFilter_LinearProblem<Scalar, LocalOrdinal, GlobalOrdinal, Node>
     if (run_on_host_ && canRunOnHost) {
       // Count nnz per row in FullCrsMatrix, and use it as nnz bound for Reduced Matrix
       LocalOrdinal localNumRows_Reduced = ReducedMatrixRowMap()->getLocalNumElements();
-      const size_t INVALID = Teuchos::OrdinalTraits<size_t>::invalid();
+      const size_t INVALID              = Teuchos::OrdinalTraits<size_t>::invalid();
       Teuchos::Array<size_t> numEntPerRowToAlloc(localNumRows_Reduced, INVALID);
       for (LocalOrdinal i = 0; i < localNumRows; i++) {
         GlobalOrdinal curGRID = FullMatrixRowMap()->getGlobalElement(i);
         if (ReducedMatrixRowMap()->isNodeGlobalElement(curGRID)) {  // Check if this row should go into reduced matrix
-          LocalOrdinal curLRID = ReducedMatrixRowMap()->getLocalElement(curGRID);
+          LocalOrdinal curLRID         = ReducedMatrixRowMap()->getLocalElement(curGRID);
           numEntPerRowToAlloc[curLRID] = FullCrsMatrix()->getNumEntriesInLocalRow(i);
         }
       }
