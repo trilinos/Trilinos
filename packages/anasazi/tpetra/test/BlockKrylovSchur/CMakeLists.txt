@@ -8,6 +8,23 @@ TRIBITS_ADD_EXECUTABLE_AND_TEST(
   COMM serial mpi
   )
 
+IF(${PACKAGE_NAME}_ENABLE_Amesos2)
+
+TRIBITS_ADD_EXECUTABLE_AND_TEST(
+  Tpetra_BlockKrylovSchur_qevp_test
+  SOURCES cxx_qevp.cpp
+  ARGS
+    "--verbose"
+  COMM serial mpi
+  )
+
+  TRIBITS_COPY_FILES_TO_BINARY_DIR(Tpetra_BlockKrylovSchur_CopyFiles
+    SOURCE_DIR ${PACKAGE_SOURCE_DIR}/testmatrices
+    SOURCE_FILES linearized_qevp_A.hb linearized_qevp_B.hb
+    EXEDEPS Tpetra_BlockKrylovSchur_qevp_test
+    )
+
+ENDIF()
 
 IF (Tpetra_INST_COMPLEX_DOUBLE)
   TRIBITS_ADD_EXECUTABLE_AND_TEST(
