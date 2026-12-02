@@ -30,6 +30,7 @@
 #include "Ifpack2_Relaxation.hpp"
 #include "Ifpack2_UnitTestHelpers.hpp"
 #include "Ifpack2_AdditiveSchwarz.hpp"
+#include "Ifpack2_Parameters.hpp"
 #include "Tpetra_RowMatrix.hpp"
 #include "Teuchos_CommHelpers.hpp"
 #include "MatrixMarket_Tpetra.hpp"
@@ -364,6 +365,41 @@ TEUCHOS_UNIT_TEST_TEMPLATE_3_DECL(Ifpack2AdditiveSchwarz, RILUK, Scalar, LO, GO)
   Teuchos::ArrayRCP<const Scalar> zview = z.get1dView();
 
   TEST_COMPARE_FLOATING_ARRAYS(yview, zview, 4 * STS::eps());
+}
+
+// ///////////////////////////////////////////////////////////////////// //
+// Every spelling of the subdomain solver name that Ifpack2's list of valid parameters declares must
+// pass validation and select that solver (an ignored name silently falls back to the default ILUT).
+TEUCHOS_UNIT_TEST_TEMPLATE_3_DECL(Ifpack2AdditiveSchwarz, InnerSolverNameAliases, Scalar, LO, GO) {
+  typedef Tpetra::CrsMatrix<Scalar, LO, GO, Node> crs_matrix_type;
+  typedef Tpetra::RowMatrix<Scalar, LO, GO, Node> row_matrix_type;
+  typedef Tpetra::Map<LO, GO, Node> map_type;
+
+  RCP<const map_type> rowmap           = tif_utest::create_tpetra_map<LO, GO, Node>(5);
+  RCP<const crs_matrix_type> crsmatrix = tif_utest::create_test_matrix<Scalar, LO, GO, Node>(rowmap);
+
+  Teuchos::ParameterList validParams;
+  Ifpack2::getValidParameters(validParams);
+
+  const char* names[] = {"inner preconditioner name", "subdomain solver name",
+                         "schwarz: inner preconditioner name", "schwarz: subdomain solver name",
+                         "inner solver name", "schwarz: inner solver name"};
+  for (const char* name : names) {
+    out << "Subdomain solver name parameter \"" << name << "\"" << endl;
+    Teuchos::ParameterList params;
+    params.set("schwarz: use reordering", false);
+    params.set(name, "RILUK");
+    params.sublist("schwarz: inner preconditioner parameters").set("fact: iluk level-of-fill", 0);
+    TEST_NOTHROW(params.validateParameters(validParams));
+
+    Ifpack2::AdditiveSchwarz<row_matrix_type> prec(crsmatrix);
+    TEST_NOTHROW(prec.setParameters(params));
+    prec.initialize();
+    prec.compute();
+    const std::string desc = prec.description();
+    TEST_ASSERT(desc.find("Ifpack2::RILUK") != std::string::npos);
+    TEST_ASSERT(desc.find("Ifpack2::ILUT") == std::string::npos);
+  }
 }
 
 // ///////////////////////////////////////////////////////////////////// //
@@ -1615,20 +1651,21 @@ TEUCHOS_UNIT_TEST_TEMPLATE_3_DECL(Ifpack2AdditiveSchwarz, EquilImprovesParIlutOn
 #define IFPACK2_FASTILU_SCALAR_ORDINAL(Scalar, LocalOrdinal, GlobalOrdinal)
 #endif
 
-#define UNIT_TEST_GROUP_SCALAR_ORDINAL(Scalar, LocalOrdinal, GlobalOrdinal)                                             \
-  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, Test0, Scalar, LocalOrdinal, GlobalOrdinal)              \
-  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, Test1, Scalar, LocalOrdinal, GlobalOrdinal)              \
-  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, Test2, Scalar, LocalOrdinal, GlobalOrdinal)              \
-  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, RILUK, Scalar, LocalOrdinal, GlobalOrdinal)              \
-  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, RILUK_UserOrdering, Scalar, LocalOrdinal, GlobalOrdinal) \
-  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, TestOverlap, Scalar, LocalOrdinal, GlobalOrdinal)        \
-  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, MultipleSweeps, Scalar, LocalOrdinal, GlobalOrdinal)     \
-  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, ILU_Overlap, Scalar, LocalOrdinal, GlobalOrdinal)        \
-  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, ILU_NonOverlap, Scalar, LocalOrdinal, GlobalOrdinal)     \
-  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, SGS_NonOverlap, Scalar, LocalOrdinal, GlobalOrdinal)     \
-  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, SGS_Overlap, Scalar, LocalOrdinal, GlobalOrdinal)        \
-  IFPACK2_EQUILIBRATION_SCALAR_ORDINAL(Scalar, LocalOrdinal, GlobalOrdinal)                                             \
-  IFPACK2_AMESOS2_SUPERLU_SCALAR_ORDINAL(Scalar, LocalOrdinal, GlobalOrdinal)                                           \
+#define UNIT_TEST_GROUP_SCALAR_ORDINAL(Scalar, LocalOrdinal, GlobalOrdinal)                                                 \
+  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, Test0, Scalar, LocalOrdinal, GlobalOrdinal)                  \
+  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, Test1, Scalar, LocalOrdinal, GlobalOrdinal)                  \
+  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, Test2, Scalar, LocalOrdinal, GlobalOrdinal)                  \
+  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, RILUK, Scalar, LocalOrdinal, GlobalOrdinal)                  \
+  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, InnerSolverNameAliases, Scalar, LocalOrdinal, GlobalOrdinal) \
+  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, RILUK_UserOrdering, Scalar, LocalOrdinal, GlobalOrdinal)     \
+  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, TestOverlap, Scalar, LocalOrdinal, GlobalOrdinal)            \
+  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, MultipleSweeps, Scalar, LocalOrdinal, GlobalOrdinal)         \
+  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, ILU_Overlap, Scalar, LocalOrdinal, GlobalOrdinal)            \
+  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, ILU_NonOverlap, Scalar, LocalOrdinal, GlobalOrdinal)         \
+  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, SGS_NonOverlap, Scalar, LocalOrdinal, GlobalOrdinal)         \
+  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2AdditiveSchwarz, SGS_Overlap, Scalar, LocalOrdinal, GlobalOrdinal)            \
+  IFPACK2_EQUILIBRATION_SCALAR_ORDINAL(Scalar, LocalOrdinal, GlobalOrdinal)                                                 \
+  IFPACK2_AMESOS2_SUPERLU_SCALAR_ORDINAL(Scalar, LocalOrdinal, GlobalOrdinal)                                               \
   IFPACK2_FASTILU_SCALAR_ORDINAL(Scalar, LocalOrdinal, GlobalOrdinal)
 
 // mfh 26 Aug 2015: Ifpack2::AdditiveSchwarz was only getting tested
