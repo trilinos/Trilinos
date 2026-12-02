@@ -111,7 +111,7 @@ void StepperEPI<Scalar>::takeStep(
                                                                          "  or \"Storage Type\" = \"Unlimited\"\n");
 
     // use EPI3 if order is 3 and we have enough history, fall back to EPI2 in first step
-    bool useEPI3 = (solutionHistory->getNumStates() >= 3 && order_ > 2.0);
+    bool useEPI3 = (order_ > 2.0 && solutionHistory->getNumStates() >= 3 && solutionHistory->getStateTimeIndexNM2());
 
     Thyra::SolveStatus<Scalar> sStatus;
 
@@ -227,9 +227,9 @@ void StepperEPI<Scalar>::takeStep(
 
     // if requested, use the EPI3 3rd order update
     if (useEPI3) {
-      // Retrieve x_{n-1} when available (used by EPI3 formula, added in next step).
-      // Note this last solution is obtained with getStateTimeIndexNM2()
-      // On the first step only two states exist, so the method runs as pure EPI2.
+      // Retrieve x_{n-2} (verified available and non-null above, used by EPI3 formula).
+      // This previous solution is obtained with getStateTimeIndexNM2()
+      // In the first step only two states exist, so the method runs as pure EPI2.
       RCP<SolutionState<Scalar>> NM2State             = solutionHistory->getStateTimeIndexNM2();
       Scalar tOldOld                                  = NM2State->getTime();
       RCP<const Thyra::VectorBase<Scalar>> xOldOld    = NM2State->getX();
@@ -263,7 +263,7 @@ void StepperEPI<Scalar>::takeStep(
 
     // if temporalDerivative is included or we use EPI3,
     // use the extension formula.
-    if (this->getTemporalDerivative() | useEPI3) {
+    if (this->getTemporalDerivative() || useEPI3) {
       sStatus = this->getPhiEvaluator()->computePhis(vphi.ptr(), dt, Mrhs_B());
     }
     else {
