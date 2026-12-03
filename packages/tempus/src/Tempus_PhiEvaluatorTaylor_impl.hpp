@@ -73,6 +73,25 @@ void PhiEvaluatorTaylor<Scalar>::setPhiEvaluatorValues(
 }
 
 template <class Scalar>
+void PhiEvaluatorTaylor<Scalar>::setExpansionOrder(const int expansionOrder)
+{
+  TEUCHOS_TEST_FOR_EXCEPTION(
+      expansionOrder <= 0,
+      std::invalid_argument,
+      "setExpansionOrder: order must be positive.");
+
+  // expansion orders beyond ~100 that do not converge often overflow, and the solve fails.
+  // enforce a bigger maximum expansion order here, since the solver can detect failure later.
+  constexpr int MAX_EXPANSION = 1000;
+  TEUCHOS_TEST_FOR_EXCEPTION(
+      expansionOrder > MAX_EXPANSION,
+      std::invalid_argument,
+      "setExpansionOrder: order must be less than or equal to " << MAX_EXPANSION << ".");
+
+  expansionOrder_ = expansionOrder;
+}
+
+template <class Scalar>
 std::string PhiEvaluatorTaylor<Scalar>::description() const
 {
   return ("Tempus::PhiEvaluatorTaylor - '" + this->name_ + "'");
@@ -103,6 +122,10 @@ PhiEvaluatorTaylor<Scalar>::computeLinOpPhi(const int phi_order,
                                             const Teuchos::RCP<const Thyra::LinearOpBase<Scalar>> L,
                                             const Teuchos::Ptr<Thyra::VectorBase<Scalar>> v, const Scalar cdt)
 {
+  // use ScalarTraits instead of std::abs (magnitude, returns a magnitudeType)
+  using ST        = typename Teuchos::ScalarTraits<Scalar>;
+  using magScalar = typename ST::magnitudeType;
+
   TEUCHOS_TEST_FOR_EXCEPTION(
       phi_order < 0,
       std::invalid_argument,
@@ -139,8 +162,8 @@ PhiEvaluatorTaylor<Scalar>::computeLinOpPhi(const int phi_order,
   // allocate temporary vector
   Teuchos::RCP<Thyra::VectorBase<Scalar>> next = Thyra::createMember(rangeSpace);
 
-  Scalar norm_d_k = Thyra::norm_inf(*d_k);
-  Scalar overflow = Thyra::norm_inf(*v);
+  magScalar norm_d_k = Thyra::norm_inf(*d_k);
+  magScalar overflow = Thyra::norm_inf(*v);
 
   Thyra::SolveStatus<Scalar> sStatus;
   sStatus.achievedTol = norm_d_k;
@@ -169,8 +192,7 @@ PhiEvaluatorTaylor<Scalar>::computeLinOpPhi(const int phi_order,
     // any number larger than overflow * machine_eps should not be affected much by roundoff
     overflow += norm_d_k;
 
-    // TODO: refine this and make dependent on Scalar type
-    const Scalar cutoff = 1e22;
+    const magScalar cutoff = 1e4 / Teuchos::ScalarTraits<magScalar>::eps();
     if (overflow > cutoff) {
       sStatus.achievedTol = norm_d_k;
       sStatus.solveStatus = Thyra::SOLVE_STATUS_UNCONVERGED;

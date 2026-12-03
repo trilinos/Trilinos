@@ -43,6 +43,7 @@
       <Parameter name="Use FSAL"       type="bool" value="false"/>
       <Parameter name="Initial Condition Consistency" type="string" value="Consistent"/>
       <Parameter name="Initial Condition Consistency Check" type="bool" value="1"/>
+      <Parameter name="Verbosity Level" type="string" value="low"/>
 
       <ParameterList name="PhiEvaluator">
 	      <Parameter name="PhiEvaluator Type" type="string" value="Leja"/>
