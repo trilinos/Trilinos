@@ -12,7 +12,10 @@
 #include <Teuchos_UnitTestHarness.hpp>
 
 #include "Panzer_BasisDescriptor.hpp"
+#include "Panzer_CellData.hpp"
 #include "Panzer_IntegrationDescriptor.hpp"
+#include "Panzer_IntegrationRule.hpp"
+#include "Panzer_LegacyIntegrationRuleDescriptor.hpp"
 #include "Panzer_LocalMeshInfo.hpp"
 #include "Panzer_Workset.hpp"
 
@@ -83,6 +86,55 @@ LocalMeshPartition buildEmptyQuadPartition()
 }
 
 } // end anonymous namespace
+
+TEUCHOS_UNIT_TEST(workset_cache, legacy_integration_rule_descriptor_mapping)
+{
+  const auto partition = buildQuadPartition();
+  const auto cell_topology = partition.cell_topology;
+  const panzer::CellData volume_cell_data(2, cell_topology);
+  const panzer::CellData side_cell_data(2, 0, cell_topology);
+  const int num_faces = cell_topology->getSubcellCount(cell_topology->getDimension()-1);
+  const int side_index = 3;
+
+  const panzer::IntegrationRule volume_rule(2, volume_cell_data);
+  const panzer::IntegrationRule surface_rule(panzer::IntegrationDescriptor(2, panzer::IntegrationDescriptor::SURFACE),
+                                             cell_topology,
+                                             volume_cell_data.numCells(),
+                                             num_faces);
+  const panzer::IntegrationRule cv_volume_rule(volume_cell_data, "volume");
+  const panzer::IntegrationRule cv_side_rule(volume_cell_data, "side");
+  const panzer::IntegrationRule cv_boundary_rule(side_cell_data, "boundary");
+
+  const auto volume_descriptor = panzer::impl::legacyIntegrationRuleToWorksetDescriptor(volume_rule, false, -1);
+  TEST_EQUALITY(volume_descriptor.getType(), panzer::IntegrationDescriptor::VOLUME);
+  TEST_EQUALITY(volume_descriptor.getOrder(), 2);
+  TEST_EQUALITY(volume_descriptor.getSide(), -1);
+
+  const auto side_volume_descriptor = panzer::impl::legacyIntegrationRuleToWorksetDescriptor(volume_rule, true, side_index);
+  TEST_EQUALITY(side_volume_descriptor.getType(), panzer::IntegrationDescriptor::SIDE);
+  TEST_EQUALITY(side_volume_descriptor.getOrder(), 2);
+  TEST_EQUALITY(side_volume_descriptor.getSide(), side_index);
+
+  const auto side_surface_descriptor = panzer::impl::legacyIntegrationRuleToWorksetDescriptor(surface_rule, true, side_index);
+  TEST_EQUALITY(side_surface_descriptor.getType(), panzer::IntegrationDescriptor::SIDE);
+  TEST_EQUALITY(side_surface_descriptor.getOrder(), 2);
+  TEST_EQUALITY(side_surface_descriptor.getSide(), side_index);
+
+  const auto cv_volume_descriptor = panzer::impl::legacyIntegrationRuleToWorksetDescriptor(cv_volume_rule, false, -1);
+  TEST_EQUALITY(cv_volume_descriptor.getType(), panzer::IntegrationDescriptor::CV_VOLUME);
+  TEST_EQUALITY(cv_volume_descriptor.getOrder(), 75);
+  TEST_EQUALITY(cv_volume_descriptor.getSide(), -1);
+
+  const auto cv_side_descriptor = panzer::impl::legacyIntegrationRuleToWorksetDescriptor(cv_side_rule, false, -1);
+  TEST_EQUALITY(cv_side_descriptor.getType(), panzer::IntegrationDescriptor::CV_SIDE);
+  TEST_EQUALITY(cv_side_descriptor.getOrder(), 85);
+  TEST_EQUALITY(cv_side_descriptor.getSide(), -1);
+
+  const auto side_cv_boundary_descriptor = panzer::impl::legacyIntegrationRuleToWorksetDescriptor(cv_boundary_rule, true, side_index);
+  TEST_EQUALITY(side_cv_boundary_descriptor.getType(), panzer::IntegrationDescriptor::CV_BOUNDARY);
+  TEST_EQUALITY(side_cv_boundary_descriptor.getOrder(), 95);
+  TEST_EQUALITY(side_cv_boundary_descriptor.getSide(), side_index);
+}
 
 TEUCHOS_UNIT_TEST(workset_cache, integration_values_by_descriptor)
 {

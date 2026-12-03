@@ -16,6 +16,7 @@
 #include "Panzer_CommonArrayFactories.hpp"
 #include "Panzer_OrientationContainer.hpp"
 #include "Panzer_Dimension.hpp"
+#include "Panzer_LegacyIntegrationRuleDescriptor.hpp"
 
 namespace panzer {
 
@@ -303,9 +304,10 @@ applyOrientations(const std::string & eBlock, std::vector<Workset> & worksets) c
           const panzer::BasisDescriptor bd(basis.order(), basis.type());
           const bool is_side = details.getSubcellDimension() == needs.cellData.baseCellDimension() - 1;
           for(const auto & ir : needs.int_rules) {
-            const panzer::IntegrationDescriptor id(ir->cubature_degree,
-                                                   is_side ? panzer::IntegrationDescriptor::SIDE : panzer::IntegrationDescriptor::VOLUME,
-                                                   is_side ? details.getSubcellIndex() : -1);
+            const panzer::IntegrationDescriptor id =
+              panzer::impl::legacyIntegrationRuleToWorksetDescriptor(*ir,
+                                                                     is_side,
+                                                                     details.getSubcellIndex());
             if(panzer::useLazyWorksetEvaluation()){
               auto & lazy_bv = details.getBasisValues(bd,id,true);
               if(not lazy_bv.orientationsApplied())
@@ -424,9 +426,10 @@ applyOrientations(const WorksetDescriptor & desc,std::map<unsigned,Workset> & wo
           const panzer::BasisDescriptor bd(basis.order(), basis.type());
           const bool is_side = details.getSubcellDimension() == needs.cellData.baseCellDimension() - 1;
           for(const auto & ir : needs.int_rules) {
-            const panzer::IntegrationDescriptor id(ir->cubature_degree,
-                                                   is_side ? panzer::IntegrationDescriptor::SIDE : panzer::IntegrationDescriptor::VOLUME,
-                                                   is_side ? details.getSubcellIndex() : -1);
+            const panzer::IntegrationDescriptor id =
+              panzer::impl::legacyIntegrationRuleToWorksetDescriptor(*ir,
+                                                                     is_side,
+                                                                     details.getSubcellIndex());
             if(panzer::useLazyWorksetEvaluation()){
               auto & lazy_bv = details.getBasisValues(bd,id,true);
               if(not lazy_bv.orientationsApplied())

@@ -23,6 +23,9 @@
 #include "Panzer_IntrepidBasisFactory.hpp"
 #include "Panzer_DOFManager.hpp"
 #include "Panzer_OrientationsInterface.hpp"
+#include "Panzer_CellData.hpp"
+#include "Panzer_IntegrationRule.hpp"
+#include "Panzer_PureBasis.hpp"
 
 #include "Panzer_STK_Interface.hpp"
 #include "Panzer_STK_SquareQuadMeshFactory.hpp"
@@ -32,10 +35,41 @@
 namespace panzer {
 namespace {
 
+enum class NeedsType {
+  none,
+  descriptor,
+  legacy
+};
+
+void fillNeedsMap(const NeedsType needs_type,
+                  const std::string & element_block,
+                  const Teuchos::RCP<const shards::CellTopology> & cell_topology,
+                  const panzer::BasisDescriptor & basis,
+                  const panzer::IntegrationDescriptor & integrator,
+                  std::map<std::string, WorksetNeeds> & needs_map)
+{
+  if(needs_type == NeedsType::none)
+    return;
+
+  auto & needs = needs_map[element_block];
+  if(needs_type == NeedsType::descriptor) {
+    needs.addBasis(basis);
+    needs.addIntegrator(integrator);
+    return;
+  }
+
+  needs.cellData = panzer::CellData(1, cell_topology);
+  needs.bases.push_back(Teuchos::rcp(new panzer::PureBasis(basis.getType(), basis.getOrder(), needs.cellData)));
+  needs.int_rules.push_back(Teuchos::rcp(new panzer::IntegrationRule(integrator,
+                                                                     cell_topology,
+                                                                     needs.cellData.numCells(),
+                                                                     cell_topology->getSubcellCount(cell_topology->getDimension()-1))));
+}
+
 void
 testApplyOrientations(const bool by_container,
                       const bool by_factory,
-                      const bool use_needs,
+                      const NeedsType needs_type,
                       const bool should_fail,
                       Teuchos::FancyOStream & out,
                       bool & success)
@@ -104,8 +138,12 @@ testApplyOrientations(const bool by_container,
 
   // Create a needs map
   std::map<std::string, WorksetNeeds> needs_map;
-  needs_map[element_block].addBasis(basis);
-  needs_map[element_block].addIntegrator(integrator);
+  fillNeedsMap(needs_type,
+               element_block,
+               mesh->getCellTopology(element_block),
+               basis,
+               integrator,
+               needs_map);
 
   // Build a workset container
   Teuchos::RCP<WorksetContainer> workset_container;
@@ -116,7 +154,7 @@ testApplyOrientations(const bool by_container,
     if(by_factory)
       factory->setOrientationsInterface(Teuchos::rcp(new OrientationsInterface(dof_manager)));
 
-    if(use_needs)
+    if(needs_type != NeedsType::none)
       workset_container = Teuchos::rcp(new WorksetContainer(factory, needs_map));
     else
       workset_container = Teuchos::rcp(new WorksetContainer(factory, {}));
@@ -192,20 +230,25 @@ testApplyOrientations(const bool by_container,
 
 TEUCHOS_UNIT_TEST(apply_orientations, none)
 {
-  panzer::testApplyOrientations(false, false, true, true, out, success);
+  panzer::testApplyOrientations(false, false, panzer::NeedsType::descriptor, true, out, success);
 }
 
 TEUCHOS_UNIT_TEST(apply_orientations, by_container)
 {
-  panzer::testApplyOrientations(true, false, true, false, out, success);
+  panzer::testApplyOrientations(true, false, panzer::NeedsType::descriptor, false, out, success);
+}
+
+TEUCHOS_UNIT_TEST(apply_orientations, by_container_legacy_needs)
+{
+  panzer::testApplyOrientations(true, false, panzer::NeedsType::legacy, false, out, success);
 }
 
 TEUCHOS_UNIT_TEST(apply_orientations, by_factory)
 {
-  panzer::testApplyOrientations(false, true, false, false, out, success);
+  panzer::testApplyOrientations(false, true, panzer::NeedsType::none, false, out, success);
 }
 
 TEUCHOS_UNIT_TEST(apply_orientations, by_both)
 {
-  panzer::testApplyOrientations(true, true, false, false, out, success);
+  panzer::testApplyOrientations(true, true, panzer::NeedsType::none, false, out, success);
 }

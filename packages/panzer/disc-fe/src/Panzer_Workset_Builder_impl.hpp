@@ -22,6 +22,7 @@
 #include "Panzer_CommonArrayFactories.hpp"
 #include "Panzer_IntegrationRule.hpp"
 #include "Panzer_PureBasis.hpp"
+#include "Panzer_LegacyIntegrationRuleDescriptor.hpp"
 
 #include "Phalanx_DataLayout_MDALayout.hpp"
 
@@ -300,9 +301,8 @@ panzer::buildBCWorkset(const WorksetNeeds & needs,
                           options);
 
         for(const auto & ir : needs.int_rules) {
-          const panzer::IntegrationDescriptor id(ir->cubature_degree,
-                                                 panzer::IntegrationDescriptor::SIDE,
-                                                 wkst.first);
+          const panzer::IntegrationDescriptor id =
+            panzer::impl::legacyIntegrationRuleToWorksetDescriptor(*ir, true, wkst.first);
           const auto & integration_values = wkst.second.getIntegrationValues(id, true);
           TEUCHOS_ASSERT(integration_values.getIntegrationRule() != Teuchos::null);
         }
@@ -310,9 +310,8 @@ panzer::buildBCWorkset(const WorksetNeeds & needs,
         for(const auto & basis : needs.bases) {
           const panzer::BasisDescriptor bd(basis->order(), basis->type());
           for(const auto & ir : needs.int_rules) {
-            const panzer::IntegrationDescriptor id(ir->cubature_degree,
-                                                   panzer::IntegrationDescriptor::SIDE,
-                                                   wkst.first);
+            const panzer::IntegrationDescriptor id =
+              panzer::impl::legacyIntegrationRuleToWorksetDescriptor(*ir, true, wkst.first);
             const auto & basis_values = wkst.second.getBasisValues(bd, id, true);
             TEUCHOS_ASSERT(basis_values.getBasisIRLayout() != Teuchos::null);
           }
