@@ -64,6 +64,7 @@ namespace BaskerNS
 
     //Default number of threads
     num_threads = 1;
+    num_leaves = 1;
     global_nnz  = 0;
     gn = 0;
 
@@ -120,7 +121,7 @@ namespace BaskerNS
     }
     if(btf_flag == BASKER_TRUE)
     {
-    //NDE: sfactor_copy2 replacement
+      //NDE: sfactor_copy
       FREE_INT_1DARRAY(vals_order_btf_array);
       FREE_INT_1DARRAY(vals_order_blk_amd_array);
       FREE_INT_1DARRAY_PAIRS(vals_block_map_perm_pair); //this will map perm(val) indices to BTF_A, BTF_B, and BTF_C 
@@ -156,7 +157,7 @@ namespace BaskerNS
       amd_flag = BASKER_FALSE;
     }
 
-    //NDE: sfactor_copy2 replacement
+    //NDE: sfactor_copy
     FREE_INT_1DARRAY(vals_perm_composition);
     FREE_INT_1DARRAY(vals_crs_transpose);
     //FREE_ENTRY_1DARRAY(input_vals_unordered);
@@ -439,7 +440,7 @@ namespace BaskerNS
       bool doSymbolic = true;
       bool copy_BTFA = (Options.blk_matching == 0 || Options.static_delayed_pivot != 0);
       bool alloc_BTFA = (Options.static_delayed_pivot != 0);
-      err = sfactor_copy2(doSymbolic, alloc_BTFA, copy_BTFA);
+      err = sfactor_copy(doSymbolic, alloc_BTFA, copy_BTFA);
     }
 
     #ifdef BASKER_TIMER
@@ -516,7 +517,7 @@ namespace BaskerNS
   ) 
   {
     //Reset error codes
-    int err = 0; //init for return value from sfactor_copy2, factor_notoken etc.
+    int err = 0; //init for return value from sfactor_copy, factor_notoken etc.
 
     #ifdef BASKER_TIMER
     std::ios::fmtflags old_settings = cout.flags();
@@ -539,14 +540,14 @@ namespace BaskerNS
       return BASKER_ERROR;
     }
 
-    //sfactor_copy2 stuff
+    //sfactor_copy stuff
     // This part is stored in case a matrix_transpose will be needed (if input is passed in as CRS)
     // WARNING! This may require a sort step first if CRS matrix input - make sure Symbolic matches input pattern ie CCS vs CRS
     //BASKER_MATRIX M;
     //M.init_matrix("Original Matrix", nrow, ncol, nnz, col_ptr, row_idx, val);
     //sort_matrix(M);
     //MALLOC_ENTRY_1DARRAY(input_vals_unordered,nnz);
-    //for( Int i = 0; i < nnz; ++i ) { //sfactor_copy2 replacement: setup for testing success of perms
+    //for( Int i = 0; i < nnz; ++i ) { //sfactor_copy: setup for testing success of perms
     //  input_vals_unordered(i) = M.val(i);
     //}
 
@@ -567,7 +568,7 @@ namespace BaskerNS
     // stored during Symbolic phase to the input pointers and storing the results in the local pointers. 
     // This permute+copy operation stores the values in the A.val array as well as the blocks BTF_*.val; colptr and rowidx 
     // are assumed to be unchtetBasis.getValues(dbasisAtLattice, lattice, OPERATOR_D3);anged from the time Symbolic was called, and so do not need to be copied or recomputed.
-    // After this, sfactor_copy2 is called with copies the results from BTF_A to the 2d ND blocks
+    // After this, sfactor_copy is called with copies the results from BTF_A to the 2d ND blocks
     //
     // This assumes the ColPtr and RowIdx values SHOULD be identical if reusing the Symbolic structure, but if there
     // is a change, for example reusing the Symbolic structure but a change in the values of the matrix entries and if 
@@ -902,7 +903,7 @@ namespace BaskerNS
       std::cout << "Basker Factor: Time to permute and copy from input vals to new vals and blocks: "
                 << copyperm_timer.seconds() << std::endl;
     }
-    //end sfactor_copy2 replacement stuff
+    //end sfactor_copy stuff
 
 
     /*printf(" K = [\n" );
@@ -1174,9 +1175,9 @@ namespace BaskerNS
           nd_sizes(0) = 0;
           Kokkos::fence();
           Kokkos::parallel_for(
-            "ndsort_matrix_store_valperms", RangePolicy(0, num_threads),
+            "ndsort_matrix_store_valperms", RangePolicy(0, num_leaves),
             BASKER_LAMBDA(const int id) {
-              for (Int k = id; k < nblks; k += num_threads) {
+              for (Int k = id; k < nblks; k += num_leaves) {
                 for (Int i = part_tree.row_tabs[k]; i < part_tree.row_tabs[k+1]; i++) {
                   nd_map(i) = k;
                 }
@@ -1509,17 +1510,16 @@ namespace BaskerNS
         #ifdef BASKER_PARALLEL_INIT_FACTOR
         kokkos_sfactor_init_factor<Int,Entry,Exe_Space>
           iF(this);
-        Kokkos::parallel_for(TeamPolicy(num_threads,1), iF);
+        Kokkos::parallel_for(TeamPolicy(num_leaves,1), iF);
         Kokkos::fence();
         #else
-        for (Int p = 0; p < num_threads; p++) {
+        for (Int p = 0; p < num_leaves; p++) {
           this->t_init_factor(p);
         }
         #endif
-
         /*kokkos_sfactor_init_workspace<Int,Entry,Exe_Space>
           iWS(flag, this);
-        Kokkos::parallel_for(TeamPolicy(num_threads,1), iWS);
+        Kokkos::parallel_for(TeamPolicy(num_leaves,1), iWS);
         Kokkos::fence();*/
         if(Options.verbose == BASKER_TRUE) {
           std::cout<< " > Basker Factor: Time for init factors after ND on a big block A: " << nd_nd_timer.seconds() << std::endl;
@@ -1811,7 +1811,7 @@ namespace BaskerNS
     }
     #endif
 
-    // sfactor_copy2 is now only responsible for the copy from BTF_A to 2D blocks
+    // sfactor_copy is now only responsible for the copy from BTF_A to 2D blocks
     Kokkos::Timer timer_sfactorcopy;
     double sfactorcopy_time = 0.0;
     bool doSymbolic_ND = (Options.blk_matching != 0 || Options.static_delayed_pivot != 0);
@@ -1820,14 +1820,14 @@ namespace BaskerNS
       Kokkos::Timer nd_setup1_timer;
       /*kokkos_sfactor_init_factor<Int,Entry,Exe_Space>
         iF(this);
-      Kokkos::parallel_for(TeamPolicy(num_threads,1), iF);
+      Kokkos::parallel_for(TeamPolicy(num_leaves,1), iF);
       Kokkos::fence();
       if(Options.verbose == BASKER_TRUE) {
         std::cout<< " > Basker Factor: Time for init factors after ND on a big block A: " << nd_setup1_timer.seconds() << std::endl;
       }*/
 
       Kokkos::Timer nd_setup2_timer;
-      // if sfactor_copy2 has been called in symbolic
+      // if sfactor_copy has been called in symbolic
       // then all the blocks have been allocated and can initialize them in parallel-for
       // if not, then use non-parallel for
       if (doSymbolic_ND) {
@@ -1846,11 +1846,11 @@ namespace BaskerNS
     }
     bool copy_BTFA = (Options.blk_matching == 0 || Options.static_delayed_pivot != 0);
     bool alloc_BTFA = (Options.static_delayed_pivot != 0);
-    err = sfactor_copy2(doSymbolic_ND, alloc_BTFA, copy_BTFA);
+    err = sfactor_copy(doSymbolic_ND, alloc_BTFA, copy_BTFA);
 
     if(Options.verbose == BASKER_TRUE) {
       sfactorcopy_time += timer_sfactorcopy.seconds();
-      std::cout << "Basker Factor sfactor_copy2 time: " << sfactorcopy_time << std::endl;
+      std::cout << "Basker Factor sfactor_copy time: " << sfactorcopy_time << std::endl;
       if (err != 0) std::cout << " >> error (" << err << ")" << std::endl;
       else          std::cout << " >> success (" << err << ")" << std::endl;
     }
@@ -2012,12 +2012,7 @@ namespace BaskerNS
       }
       nthreads = check_value;
     }
-    if (Options.partial_facto != 0) {
-      if(Options.verbose == BASKER_TRUE) {
-        printf( " > Doubling number of threads (%d -> %d) for Partial Factorization\n",int(nthreads),2*int(nthreads));
-      }
-      nthreads *= 2;
-    }
+
     //Next test if Kokkos has that many threads!
     //This is a common mistake in mpi-based apps
     #ifdef KOKKOS_ENABLE_OPENMP
@@ -2026,12 +2021,6 @@ namespace BaskerNS
     check_value = 1;
     #endif
     if(Options.verbose == BASKER_TRUE) printf( "Basker SetThreads: Checking user-requested %d threads against availalbe %d cores\n", int(nthreads), int(check_value) );
-    if (Options.partial_facto != 0 && check_value < 2) {
-      if(Options.verbose == BASKER_TRUE) {
-        printf( "Basker SetThreads: Not enough availalbe %d cores for Partial Factorization\n", int(check_value) );
-      }
-      return BASKER_ERROR;
-    }
     if(nthreads > check_value) {
       Int old_nthreads = nthreads;
       while (nthreads > check_value) {
@@ -2045,6 +2034,8 @@ namespace BaskerNS
 
     // Finally, set the internal number of threads used by ShyLU-Basker.
     num_threads = nthreads;
+    // Finally, set the internal number of leaves used by ShyLU-Basker for nested-dissection tree
+    num_leaves = (Options.partial_facto == 0 ? num_threads : 2*num_threads);
 
     return BASKER_SUCCESS;
   }//end SetThreads()

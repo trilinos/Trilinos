@@ -88,7 +88,7 @@ ShyLUBasker<Matrix,Vector>::ShyLUBasker(
 #else
  TEUCHOS_TEST_FOR_EXCEPTION(1 != 0,
      std::runtime_error,
-     "Amesos2_ShyLUBasker Exception: Do not have Kokkos enabled for ShyLUBasker");
+     "Amesos2::ShyLUBasker Exception: Do not have Kokkos enabled for ShyLUBasker");
 #endif
 }
 
@@ -145,8 +145,8 @@ ShyLUBasker<Matrix,Vector>::symbolicFactorization_impl()
         ShyLUbasker->Options.worker_threads = false;
       }
     }
-    ShyLUbasker->SetThreads(nthreads);
-
+    info = ShyLUbasker->SetThreads(nthreads);
+    TEUCHOS_TEST_FOR_EXCEPTION(info != 0, std::runtime_error, "Error in Amesos2::ShyLUBasker SetThreads");
 
     // NDE: Special case 
     // Rather than going through the Amesos2 machinery to convert the matrixA_ CRS pointer data to CCS and store in Teuchos::Arrays,
@@ -194,7 +194,7 @@ ShyLUBasker<Matrix,Vector>::symbolicFactorization_impl()
             true); // true = _crs_transpose_needed
       }
       TEUCHOS_TEST_FOR_EXCEPTION(info != 0,
-          std::runtime_error, "Error in ShyLUBasker Symbolic");
+          std::runtime_error, "Error in Amesos2::ShyLUBasker Symbolic");
     }
     else 
     { //follow original code path if conditions not met
@@ -219,7 +219,7 @@ ShyLUBasker<Matrix,Vector>::symbolicFactorization_impl()
             sp_values);
       }
       TEUCHOS_TEST_FOR_EXCEPTION(info != 0,
-          std::runtime_error, "Error in ShyLUBasker Symbolic");
+          std::runtime_error, "Error in Amesos2::ShyLUBasker Symbolic");
     }
   } // end if (this->root_)
   /*No symbolic factoriztion*/
@@ -317,7 +317,7 @@ ShyLUBasker<Matrix,Vector>::numericFactorization_impl()
 
   //global_size_type info_st = as<global_size_type>(info);
   TEUCHOS_TEST_FOR_EXCEPTION(info != 0,
-    std::runtime_error, " ShyLUBasker::numericFactorization failed.");
+    std::runtime_error, " Amesos2::ShyLUBasker numericFactorization failed.");
 
   return(info);
 }
@@ -402,10 +402,10 @@ ShyLUBasker<Matrix,Vector>::solve_impl(
 
   TEUCHOS_TEST_FOR_EXCEPTION( ierr  > 0,
       std::runtime_error,
-      "Encountered zero diag element at: " << ierr);
+      "Amesos2::ShyLUBasker Solve encountered zero diag element at: " << ierr);
   TEUCHOS_TEST_FOR_EXCEPTION( ierr == -1,
       std::runtime_error,
-      "Could not alloc needed working memory for solve" );
+      "Amesos2::ShyLUBasker Solve could not alloc needed working memory for solve" );
   {
 #ifdef HAVE_AMESOS2_TIMERS
     Teuchos::TimeMonitor redistTimer(this->timers_.vecRedistTime_);
@@ -750,7 +750,7 @@ ShyLUBasker<Matrix,Vector>::loadA_impl(EPhase current_phase)
     if (use_gather || this->root_) {
       TEUCHOS_TEST_FOR_EXCEPTION( nnz_ret != as<local_ordinal_type>(this->globalNumNonZeros_),
           std::runtime_error,
-          "Amesos2_ShyLUBasker loadA_impl: Did not get the expected number of non-zero vals("
+          "Amesos2::ShyLUBasker loadA_impl: Did not get the expected number of non-zero vals("
           +std::to_string(nnz_ret)+" vs "+std::to_string(this->globalNumNonZeros_)+")");
     }
   } //end alternative path 

@@ -194,9 +194,6 @@ namespace BaskerNS
     int init_tree(Int*, Int, Int, Int*, Int*, Int*, Int);
 
     BASKER_INLINE
-    int init_tree_thread(Int*, Int, Int, Int*, Int*, Int*);
-                         
-    BASKER_INLINE
     int init_tree_thread();
   
 
@@ -388,7 +385,7 @@ namespace BaskerNS
     int nested_dissect(BASKER_MATRIX &M, BASKER_TREE &BT);
 
     BASKER_INLINE
-    int nested_dissect(BASKER_MATRIX &M, BASKER_TREE &BT, Int num_domains);
+    int nested_dissect(BASKER_MATRIX &M, BASKER_TREE &BT, Int num_levels);
 
     #if SHYLU_SCOTCH_64
     using graph_integral_type = int64_t; //NDE: make this depend on the scotch type
@@ -396,9 +393,9 @@ namespace BaskerNS
     using graph_integral_type = int32_t; //NDE: make this depend on the scotch type
     #endif
     BASKER_INLINE
-    int nested_dissect_metis (BASKER_MATRIX &M, BASKER_TREE &BT, Int num_domains, partition_graph<graph_integral_type>& sg);
+    int nested_dissect_metis (BASKER_MATRIX &M, BASKER_TREE &BT, Int num_levels, partition_graph<graph_integral_type>& sg);
     BASKER_INLINE
-    int nested_dissect_scotch(BASKER_MATRIX &M, BASKER_TREE &BT, Int num_domains, partition_graph<graph_integral_type>& sg);
+    int nested_dissect_scotch(BASKER_MATRIX &M, BASKER_TREE &BT, Int num_levels, partition_graph<graph_integral_type>& sg);
 
     #ifdef HAVE_SHYLU_NODEBASKER_METIS
     BASKER_INLINE
@@ -444,7 +441,7 @@ namespace BaskerNS
 
 
     BASKER_INLINE
-    int sfactor_copy2(bool doSymbolic = true, bool alloc_BTFA = false, bool copy_BTFA = true);
+    int sfactor_copy(bool doSymbolic = true, bool alloc_BTFA = false, bool copy_BTFA = true);
 
 
     BASKER_INLINE
@@ -717,25 +714,25 @@ namespace BaskerNS
                                   Int x_size, 
           Int x_offset);
    
-    void t_dense_blk_col_copy_atomic2(const Int kid, 
-                                  const Int team_leader,
-                                  const Int lvl,
-                                  const Int sl,
-                                  const Int l,
-                                  const Int k, 
-                                  const BASKER_BOOL lower);
-
-    void t_dense_copy_update_matrix2(const Int kid,
+    void t_dense_blk_col_copy_atomic(const Int kid, 
                                      const Int team_leader,
-                                     const Int lvl, 
+                                     const Int lvl,
+                                     const Int sl,
                                      const Int l,
-                                     const Int k);
+                                     const Int k, 
+                                     const BASKER_BOOL lower);
+
+    void t_dense_copy_update_matrix(const Int kid,
+                                    const Int team_leader,
+                                    const Int lvl, 
+                                    const Int l,
+                                    const Int k);
     
-    void t_lower_col_factor_offdiag2(const Int kid,
-                                  const Int lvl,
-                                  const Int l,
-                                  const Int k,
-                                  Entry pivot);
+    void t_lower_col_factor_offdiag(const Int kid,
+                                    const Int lvl,
+                                    const Int l,
+                                    const Int k,
+                                    Entry pivot);
 
     void t_add_orig_fill(const Int kid, const Int lvl,
                             const Int l, 
@@ -745,6 +742,8 @@ namespace BaskerNS
     BASKER_INLINE
     Int find_leader(Int kid, Int l);
 
+    BASKER_INLINE
+    Int get_num_threads_in_team(Int lvl);
 
     //basker_nfactor_btf
     BASKER_INLINE
@@ -775,18 +774,18 @@ namespace BaskerNS
                           const Int function_n,
                           const Int k, 
                           const Int lvl,
-                          const Int max_thread = -1,
-                          const Int num_threads = -1);
+                          const bool partial_facto = false,
+                          const Int num_threads_tot = -1);
     inline
     Int basker_barrier_sep(const TeamMember &thread,
                            const Int my_kid,
                            const Int my_leader,
-                           const Int num_threads, 
-                           const Int size,
+                           const Int num_threads_tot,
+                           const Int num_threads_in_team,
                            const Int function_n,
                            const Int k, 
                            const Int lvl,
-                           const Int max_threads,
+                           const bool partial_facto,
                            const bool flag);
                           
     //basker_util.hpp
@@ -833,6 +832,7 @@ namespace BaskerNS
     void printMTX(std::string fname, BASKER_MATRIX &M, BASKER_BOOL  off);
     void readMTX(std::string fname, BASKER_MATRIX &M);
     void printTree();
+    void print_proc_info(Int kid);
 
     BASKER_INLINE
     int get_L(Int &n, Int &nnz, Int **col_ptr, Int **row_idx, Entry **val);
@@ -1102,7 +1102,7 @@ namespace BaskerNS
     Int symbolic_gn;
     Int symbolic_gm;
 
-    // sfactor_copy2 mapping of input vals to reordered vals
+    // sfactor_copy mapping of input vals to reordered vals
     INT_1DARRAY vals_perm_composition; //this will store the btf permutation+sorts of val (for use in Factor)
     INT_1DARRAY_PAIRS vals_block_map_perm_pair; //this will map perm(val) indices to BTF_A, BTF_B, and BTF_C 
 
@@ -1195,6 +1195,7 @@ namespace BaskerNS
     BASKER_BOOL same_pattern_flag;
    
     Int num_threads;
+    Int num_leaves;
     Int global_nnz;
 
 

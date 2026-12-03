@@ -368,96 +368,105 @@ namespace {
       const size_t numRanks = comm->getSize();
 
       RCP<const Comm<int> > global_comm = Tpetra::getDefaultComm(); // just for printing
-      if (global_comm->getRank()==0) {
-        std::cout << std::endl
-                  << " >> UnitTest for ShyLUBasker::Partial1 with Scalar = " << ST::name()
-                  << " and " << (test == 0 ? "DefaultComm" : "SerialComm") << " <<" << std::endl << std::endl;
-      }
 
-      // Construct matrix
-      // NOTE: with serial-comm, every process construct its own 10-by-10 matrix, independently
-      //       with global-comm, all the process construct a (10*numRanks)-by-(10*numRanks) matrix, jointly
-      // Schur complement will half of the global matrix
-      const SCALAR one  = ST::one();
-      const SCALAR mone = -one;
-      const SCALAR two  = one + one;
-      const global_size_t INVALID = OrdinalTraits<global_size_t>::invalid();
-      const size_t numLocal = 10;
-      const size_t numGlobal = numLocal*numRanks;
-      RCP<Map<LO,GO,Node> > map = rcp( new Map<LO,GO,Node>(INVALID,numLocal,0,comm) );
-      RCP<MAT> A = rcp( new MAT(map, 3) );
-      GO base = numLocal*myRank;
-      for( size_t i = 0; i < numLocal; ++i ){
-        if (base+i > 0) {
-          A->insertGlobalValues(base+i,tuple<GO>(base+i-1),tuple<SCALAR>(mone));
-        }
-        A->insertGlobalValues(base+i,tuple<GO>(base+i),tuple<SCALAR>(two));
-        if (base+i < numGlobal-1) {
-          A->insertGlobalValues(base+i,tuple<GO>(base+i+1),tuple<SCALAR>(mone));
-        }
-      }
-      A->fillComplete();
-
-      RCP<const Map<LO,GO,Node> > dmnmap = A->getDomainMap();
-      RCP<const Map<LO,GO,Node> > rngmap = A->getRangeMap();
-
-      RCP<MV> X = rcp(new MV(dmnmap,numVecs));
-      RCP<MV> B = rcp(new MV(rngmap,numVecs));
-      RCP<MV> Xhat = rcp(new MV(dmnmap,numVecs));
-      X->setObjectLabel("X");
-      B->setObjectLabel("B");
-      Xhat->setObjectLabel("Xhat");
-      X->randomize();
-
-      A->apply(*X,*B);            // no transpose
-
-      Xhat->randomize();
-
-      #ifdef KOKKOS_ENABLE_OPENMP
-      int max_num_threads = Kokkos::OpenMP().concurrency();
-      #else
-      int max_num_threads = 1;
-      #endif
-      if (max_num_threads > 1) {
-        // Create ShyLU-Basker solver
-        RCP<Amesos2::Solver<MAT,MV> > solver
-          = Amesos2::create<MAT,MV>("ShyLUBasker", A, Xhat, B );
-
-        // Parameters
-        Teuchos::ParameterList amesos2_paramlist;
-        amesos2_paramlist.setName("Amesos2");
-        Teuchos::ParameterList & shylubasker_paramlist = amesos2_paramlist.sublist("ShyLUBasker");
-        // partial factorization currently requires at least two threads
-        shylubasker_paramlist.set("num_threads", 2, "Number of threads");
-        shylubasker_paramlist.set("PartialFacto", 1, "Partial Factorization");
-        // Schur part has odd row IDs
-        Teuchos::Array<LO> schurPart(numGlobal);
-        for( size_t i = 0; i < numGlobal; i++) {
-          if (i%2 == 0) schurPart[i] = 0;
-          if (i%2 == 1) schurPart[i] = 1;
-        }
-        shylubasker_paramlist.set("SchurPart", (const LO*)schurPart.getRawPtr());
-        shylubasker_paramlist.set("verbose", (global_comm->getRank() == 0 ? true : false));
-        solver->setParameters(Teuchos::rcpFromRef(amesos2_paramlist));
-
-        // Solve A*Xhat = B for Xhat using the Basker solver
-        solver->symbolicFactorization();
-        solver->numericFactorization();
-        solver->solve();
-
-        // Check result of solve
-        Array<Mag> xhatnorms(numVecs), xnorms(numVecs);
-        Xhat->norm2(xhatnorms());
-        X->norm2(xnorms());
+      for (int p = 0; p < 2; p++) {
         if (global_comm->getRank()==0) {
-          for (int i=0; i<xnorms.size(); i++)
-            std::cout << "err[" << i << "]  = " << xnorms[i] << " - " << xhatnorms[i]
-                      << " = " << xnorms[i]-xhatnorms[i] << std::endl;
+          std::cout << std::endl
+                    << " >> UnitTest for ShyLUBasker::Partial1 with Scalar = " << ST::name()
+                    << " using " << (test == 0 ? "DefaultComm" : "SerialComm")
+                    << " and " << p+1 << " threads" << std::endl << std::endl;
         }
-        TEST_COMPARE_FLOATING_ARRAYS( xhatnorms, xnorms, 0.005 );
-      } else {
-        if (myRank==0) printf( " Skipping partial-factorization test because (max_num_threads = %d)\n",max_num_threads );
+
+        #if !defined(HAVE_AMESOS2_METIS)
+        if (myRank==0) printf( " Skipping partial-factorization 1 test because no METIS\n" );
         TEST_ASSERT( true );
+        #else
+        // Construct matrix
+        // NOTE: with serial-comm, every process construct its own 10-by-10 matrix, independently
+        //       with global-comm, all the process construct a (10*numRanks)-by-(10*numRanks) matrix, jointly
+        // Schur complement will half of the global matrix
+        const SCALAR one  = ST::one();
+        const SCALAR mone = -one;
+        const SCALAR two  = one + one;
+        const global_size_t INVALID = OrdinalTraits<global_size_t>::invalid();
+        const size_t numLocal = 10;
+        const size_t numGlobal = numLocal*numRanks;
+        RCP<Map<LO,GO,Node> > map = rcp( new Map<LO,GO,Node>(INVALID,numLocal,0,comm) );
+        RCP<MAT> A = rcp( new MAT(map, 3) );
+        GO base = numLocal*myRank;
+        for( size_t i = 0; i < numLocal; ++i ){
+          if (base+i > 0) {
+            A->insertGlobalValues(base+i,tuple<GO>(base+i-1),tuple<SCALAR>(mone));
+          }
+          A->insertGlobalValues(base+i,tuple<GO>(base+i),tuple<SCALAR>(two));
+          if (base+i < numGlobal-1) {
+            A->insertGlobalValues(base+i,tuple<GO>(base+i+1),tuple<SCALAR>(mone));
+          }
+        }
+        A->fillComplete();
+
+        RCP<const Map<LO,GO,Node> > dmnmap = A->getDomainMap();
+        RCP<const Map<LO,GO,Node> > rngmap = A->getRangeMap();
+
+        RCP<MV> X = rcp(new MV(dmnmap,numVecs));
+        RCP<MV> B = rcp(new MV(rngmap,numVecs));
+        RCP<MV> Xhat = rcp(new MV(dmnmap,numVecs));
+        X->setObjectLabel("X");
+        B->setObjectLabel("B");
+        Xhat->setObjectLabel("Xhat");
+        X->randomize();
+
+        A->apply(*X,*B);            // no transpose
+
+        Xhat->randomize();
+
+        #ifdef KOKKOS_ENABLE_OPENMP
+        int max_num_threads = Kokkos::OpenMP().concurrency();
+        #else
+        int max_num_threads = 1;
+        #endif
+        if (max_num_threads > p) {
+          // Create ShyLU-Basker solver
+          RCP<Amesos2::Solver<MAT,MV> > solver
+            = Amesos2::create<MAT,MV>("ShyLUBasker", A, Xhat, B );
+
+          // Parameters
+          Teuchos::ParameterList amesos2_paramlist;
+          amesos2_paramlist.setName("Amesos2");
+          Teuchos::ParameterList & shylubasker_paramlist = amesos2_paramlist.sublist("ShyLUBasker");
+          // partial factorization currently requires at least two threads
+          shylubasker_paramlist.set("num_threads", p+1, "Number of threads");
+          shylubasker_paramlist.set("PartialFacto", 1, "Partial Factorization");
+          // Schur part has odd row IDs
+          Teuchos::Array<LO> schurPart(numGlobal);
+          for( size_t i = 0; i < numGlobal; i++) {
+            if (i%2 == 0) schurPart[i] = 0;
+            if (i%2 == 1) schurPart[i] = 1;
+          }
+          shylubasker_paramlist.set("SchurPart", (const LO*)schurPart.getRawPtr());
+          shylubasker_paramlist.set("verbose", (global_comm->getRank() == 0 ? true : false));
+          solver->setParameters(Teuchos::rcpFromRef(amesos2_paramlist));
+
+          // Solve A*Xhat = B for Xhat using the Basker solver
+          solver->symbolicFactorization();
+          solver->numericFactorization();
+          solver->solve();
+
+          // Check result of solve
+          Array<Mag> xhatnorms(numVecs), xnorms(numVecs);
+          Xhat->norm2(xhatnorms());
+          X->norm2(xnorms());
+          if (global_comm->getRank()==0) {
+            for (int i=0; i<xnorms.size(); i++)
+              std::cout << "err[" << i << "]  = " << xnorms[i] << " - " << xhatnorms[i]
+                        << " = " << xnorms[i]-xhatnorms[i] << std::endl;
+          }
+          TEST_COMPARE_FLOATING_ARRAYS( xhatnorms, xnorms, 0.005 );
+        } else {
+          if (myRank==0) printf( " Skipping partial-factorization test 1 because (max_num_threads = %d) < (requested num_threads = %d)\n",max_num_threads,p+1 );
+          TEST_ASSERT( true );
+        }
+        #endif
       }
     }
   }
@@ -474,121 +483,124 @@ namespace {
       const size_t myRank = comm->getRank();
 
       RCP<const Comm<int> > global_comm = Tpetra::getDefaultComm(); // just for printing
-      if (global_comm->getRank()==0) {
-        std::cout << std::endl
-                  << " >> UnitTest for ShyLUBasker::Partial2 with Scalar = " << ST::name()
-                  << " and " << (test == 0 ? "DefaultComm" : "SerialComm") << " <<" << std::endl << std::endl;
-      }
-      #if !defined(HAVE_AMESOS2_METIS)
-      if (myRank==0) printf( " Skipping partial-factorization 2 test because no METIS\n" );
-      TEST_ASSERT( true );
-      #else
-      typedef CrsMatrix<SCALAR,LO,GO,Node> MAT;
-      typedef MultiVector<SCALAR,LO,GO,Node> MV;
-      const size_t numRanks = comm->getSize();
-      const size_t numVecs = 1;
-
-      // Construct matrix
-      // NOTE: with serial-comm, every process construct its own 10-by-10 matrix, independently
-      //       with global-comm, all the process construct a (10*numRanks)-by-(10*numRanks) matrix, jointly
-      // Schur complement will half of the global matrix
-      const SCALAR one  = ST::one();
-      const SCALAR mone = -one;
-      const SCALAR two  = one + one;
-      const global_size_t INVALID = OrdinalTraits<global_size_t>::invalid();
-      const size_t numLocal = 10;
-      const size_t numGlobal = numLocal*numRanks;
-      RCP<Map<LO,GO,Node> > map = rcp( new Map<LO,GO,Node>(INVALID,numLocal,0,comm) );
-      RCP<MAT> A = rcp( new MAT(map, 3) );
-      GO base = numLocal*myRank;
-      for( size_t i = 0; i < numLocal; ++i ){
-        if (base+i > 0) {
-          A->insertGlobalValues(base+i,tuple<GO>(base+i-1),tuple<SCALAR>(mone));
+      for (int p = 0; p < 2; p++) {
+        if (global_comm->getRank()==0) {
+          std::cout << std::endl
+                    << " >> UnitTest for ShyLUBasker::Partial2 with Scalar = " << ST::name()
+                    << " using " << (test == 0 ? "DefaultComm" : "SerialComm")
+                    << " and " << p+1 << " threads" << std::endl << std::endl;
         }
-        A->insertGlobalValues(base+i,tuple<GO>(base+i),tuple<SCALAR>(two));
-        if (base+i < numGlobal-1) {
-          A->insertGlobalValues(base+i,tuple<GO>(base+i+1),tuple<SCALAR>(mone));
-        }
-      }
-      A->fillComplete();
-
-      #ifdef KOKKOS_ENABLE_OPENMP
-      int max_num_threads = Kokkos::OpenMP().concurrency();
-      #else
-      int max_num_threads = 1;
-      #endif
-      if (max_num_threads > 1) {
-        // Create ShyLU-Basker solver
-        RCP<Amesos2::Solver<MAT,MV> > solver
-          = Amesos2::create<MAT,MV>("ShyLUBasker", A );
-
-        // Parameters
-        Teuchos::ParameterList amesos2_paramlist;
-        amesos2_paramlist.setName("Amesos2");
-        Teuchos::ParameterList & shylubasker_paramlist = amesos2_paramlist.sublist("ShyLUBasker");
-        // partial factorization currently requires at least two threads
-        shylubasker_paramlist.set("num_threads", 2, "Number of threads");
-        shylubasker_paramlist.set("PartialFacto", 2, "Partial Factorization");
-        // Schur part has odd row IDs
-        Teuchos::Array<LO> schurPart(numGlobal);
-        for( size_t i = 0; i < numGlobal; i++) {
-          if (i%2 == 0) schurPart[i] = 0;
-          if (i%2 == 1) schurPart[i] = 1;
-        }
-        const size_t numSchur = numGlobal/2;
-        Teuchos::Array<SCALAR> schurOut(numSchur*numSchur);
-        shylubasker_paramlist.set("SchurPart", (const LO*)schurPart.getRawPtr());
-        shylubasker_paramlist.set("SchurOut", (SCALAR*)schurOut.getRawPtr());
-        shylubasker_paramlist.set("verbose", (global_comm->getRank() == 0 ? true : false));
-        solver->setParameters(Teuchos::rcpFromRef(amesos2_paramlist));
-
-        // Perform Partial Facto to compute Schur complement
-        solver->symbolicFactorization();
-        solver->numericFactorization();
-
-        // Check Schur complement
-        const SCALAR zero = ST::zero();
-        const SCALAR half  = one / two;
-        Teuchos::Array<SCALAR> schur(numSchur*numSchur, zero);
-        // MPI-0 on comm (either serial or default) will compute Schur complement
-        // NOTE: with serial comm, every one has myRank == 0, and compute Schur complement independently
-        if (myRank == 0) {
-          for( size_t i = 0; i < numSchur; ++i ){
-            if (i > 0) {
-              schur[i-1 + i*numSchur] = -half;
-            }
-            if (i == numSchur-1) {
-              schur[i + i*numSchur] = one+half;
-            } else {
-              schur[i + i*numSchur] = one;
-            }
-            if (base+i < numSchur-1) {
-              schur[i+1 + i*numSchur] = -half;
-            }
-          }
-        }
-        if (global_comm->getRank() == 0) {
-          printf("[\n");
-          for( size_t i = 0; i < numSchur; ++i ){
-            printf("  ");
-            for( size_t j = 0; j < numSchur; ++j ) printf("%e ",schurOut[i+j*numSchur]);
-            printf("\n");
-          }
-          printf("];\n");
-          printf("[\n");
-          for( size_t i = 0; i < numSchur; ++i ){
-            printf("  ");
-            for( size_t j = 0; j < numSchur; ++j ) printf("%e ",schur[i+j*numSchur]);
-            printf("\n");
-          }
-          printf("];\n");
-        }
-        TEST_COMPARE_FLOATING_ARRAYS( schurOut, schur, 0.005 );
-      } else {
-        if (myRank==0) printf( " Skipping partial-factorization 2 test because (max_num_threads = %d)\n",max_num_threads );
+        #if !defined(HAVE_AMESOS2_METIS)
+        if (myRank==0) printf( " Skipping partial-factorization 2 test because no METIS\n" );
         TEST_ASSERT( true );
+        #else
+        typedef CrsMatrix<SCALAR,LO,GO,Node> MAT;
+        typedef MultiVector<SCALAR,LO,GO,Node> MV;
+        const size_t numRanks = comm->getSize();
+        const size_t numVecs = 1;
+
+        // Construct matrix
+        // NOTE: with serial-comm, every process construct its own 10-by-10 matrix, independently
+        //       with global-comm, all the process construct a (10*numRanks)-by-(10*numRanks) matrix, jointly
+        // Schur complement will half of the global matrix
+        const SCALAR one  = ST::one();
+        const SCALAR mone = -one;
+        const SCALAR two  = one + one;
+        const global_size_t INVALID = OrdinalTraits<global_size_t>::invalid();
+        const size_t numLocal = 10;
+        const size_t numGlobal = numLocal*numRanks;
+        RCP<Map<LO,GO,Node> > map = rcp( new Map<LO,GO,Node>(INVALID,numLocal,0,comm) );
+        RCP<MAT> A = rcp( new MAT(map, 3) );
+        GO base = numLocal*myRank;
+        for( size_t i = 0; i < numLocal; ++i ){
+          if (base+i > 0) {
+            A->insertGlobalValues(base+i,tuple<GO>(base+i-1),tuple<SCALAR>(mone));
+          }
+          A->insertGlobalValues(base+i,tuple<GO>(base+i),tuple<SCALAR>(two));
+          if (base+i < numGlobal-1) {
+            A->insertGlobalValues(base+i,tuple<GO>(base+i+1),tuple<SCALAR>(mone));
+          }
+        }
+        A->fillComplete();
+
+        #ifdef KOKKOS_ENABLE_OPENMP
+        int max_num_threads = Kokkos::OpenMP().concurrency();
+        #else
+        int max_num_threads = 1;
+        #endif
+        if (max_num_threads > p) {
+          // Create ShyLU-Basker solver
+          RCP<Amesos2::Solver<MAT,MV> > solver
+            = Amesos2::create<MAT,MV>("ShyLUBasker", A );
+
+          // Parameters
+          Teuchos::ParameterList amesos2_paramlist;
+          amesos2_paramlist.setName("Amesos2");
+          Teuchos::ParameterList & shylubasker_paramlist = amesos2_paramlist.sublist("ShyLUBasker");
+          // partial factorization currently requires at least two threads
+          shylubasker_paramlist.set("num_threads", 2, "Number of threads");
+          shylubasker_paramlist.set("PartialFacto", 2, "Partial Factorization");
+          // Schur part has odd row IDs
+          Teuchos::Array<LO> schurPart(numGlobal);
+          for( size_t i = 0; i < numGlobal; i++) {
+            if (i%2 == 0) schurPart[i] = 0;
+            if (i%2 == 1) schurPart[i] = 1;
+          }
+          const size_t numSchur = numGlobal/2;
+          Teuchos::Array<SCALAR> schurOut(numSchur*numSchur);
+          shylubasker_paramlist.set("SchurPart", (const LO*)schurPart.getRawPtr());
+          shylubasker_paramlist.set("SchurOut", (SCALAR*)schurOut.getRawPtr());
+          shylubasker_paramlist.set("verbose", (global_comm->getRank() == 0 ? true : false));
+          solver->setParameters(Teuchos::rcpFromRef(amesos2_paramlist));
+
+          // Perform Partial Facto to compute Schur complement
+          solver->symbolicFactorization();
+          solver->numericFactorization();
+
+          // Check Schur complement
+          const SCALAR zero = ST::zero();
+          const SCALAR half  = one / two;
+          Teuchos::Array<SCALAR> schur(numSchur*numSchur, zero);
+          // MPI-0 on comm (either serial or default) will compute Schur complement
+          // NOTE: with serial comm, every one has myRank == 0, and compute Schur complement independently
+          if (myRank == 0) {
+            for( size_t i = 0; i < numSchur; ++i ){
+              if (i > 0) {
+                schur[i-1 + i*numSchur] = -half;
+              }
+              if (i == numSchur-1) {
+                schur[i + i*numSchur] = one+half;
+              } else {
+                schur[i + i*numSchur] = one;
+              }
+              if (base+i < numSchur-1) {
+                schur[i+1 + i*numSchur] = -half;
+              }
+            }
+          }
+          if (global_comm->getRank() == 0) {
+            printf("[\n");
+            for( size_t i = 0; i < numSchur; ++i ){
+              printf("  ");
+              for( size_t j = 0; j < numSchur; ++j ) printf("%e ",schurOut[i+j*numSchur]);
+              printf("\n");
+            }
+            printf("];\n");
+            printf("[\n");
+            for( size_t i = 0; i < numSchur; ++i ){
+              printf("  ");
+              for( size_t j = 0; j < numSchur; ++j ) printf("%e ",schur[i+j*numSchur]);
+              printf("\n");
+            }
+            printf("];\n");
+          }
+          TEST_COMPARE_FLOATING_ARRAYS( schurOut, schur, 0.005 );
+        } else {
+          if (myRank==0) printf( " Skipping partial-factorization test 2 because (max_num_threads = %d) < (requested num_threads = %d)\n",max_num_threads,p+1 );
+          TEST_ASSERT( true );
+        }
+        #endif
       }
-      #endif
     }
   }
 

@@ -10,7 +10,6 @@
 #ifndef SHYLUBASKER_NFACTOR_SEP2_HPP
 #define SHYLUBASKER_NFACTOR_SEP2_HPP
 
-//#include "shylubasker_decl.hpp"
 #include "shylubasker_matrix_decl.hpp"
 #include "shylubasker_matrix_view_decl.hpp"
 #include "shylubasker_matrix_view_def.hpp"
@@ -75,7 +74,6 @@ namespace BaskerNS
     }//end operator ()
   };//end col_factor_funct
 
-
   template <class Int, class Entry, class Exe_Space>
   int Basker<Int,Entry,Exe_Space>::t_nfactor_sep2
   (
@@ -108,7 +106,7 @@ namespace BaskerNS
     // 1) t_upper_col_factor          : apply L-solve to A(:,7)
     // 2) t_add_extend                : accumulate update into A(7,7)
     // 3) t_lower_col_factor          : factor A(7,7), sequential
-    // 4) t_lower_col_factor_offdiag2 : compute L(8:end, 7)
+    // 4) t_lower_col_factor_offdiag  : compute L(8:end, 7)
 
     const Int league_rank = thread.league_rank();
     const Int team_size = thread.team_size();
@@ -122,7 +120,7 @@ namespace BaskerNS
     Int my_leader = find_leader(kid, 0);
     if(Options.verbose == BASKER_TRUE)// && kid == my_leader)
     {
-      printf(" > t_nfactor_sep2(kid = %ld(my_leader=%ld, team_leader=%ld): factoring_col current_chunk: lvl = %ld/%ld ncols=%ld (league rank = %d with %d threads))\n",
+      printf(" > t_nfactor_sep2(kid = %ld (my_leader=%ld, team_leader=%ld): factoring_col current_chunk: lvl = %ld/%ld ncols=%ld (league rank = %d with %d threads))\n",
             (long)kid, (long)my_leader, (long)team_leader, (long)lvl,(long)tot_lvl, (long)ncol, (int)league_rank,(int)team_size); fflush(stdout);
     }
 
@@ -153,13 +151,10 @@ namespace BaskerNS
     #endif
     //------Need because extend does not 
     //-------------Barrier--Between Domains-------------
-    //barrier k = 0 usedl1
-    //#define USE_TEAM_BARRIER_NFACTOR_SEP2
-    // TODO: can we skip synching with empty threads/blocks for dense-schur option?
-    Int num_threads_in_team = pow(2, 1);
+    Int num_threads_in_team = get_num_threads_in_team(1);
     info = basker_barrier_sep(thread, kid, my_leader, num_threads,
                               num_threads_in_team, 0, LU(U_col)(U_row).scol, 0,
-                              (Options.partial_facto == 0 ? -1 : num_threads/2),
+                              (Options.partial_facto != 0),
                               true);
     #ifdef BASKER_DEBUG_NFACTOR_SEP2
     printf("\n done with 1st UPPER, kid: %d \n\n", kid); fflush(stdout);
@@ -184,8 +179,6 @@ namespace BaskerNS
 
         if(kid%((Int)pow(2, l)) == 0)
         {
-          //my_leader = find_leader(kid,l);
-          //num_threads_in_team = pow(2,l+1);
           #ifdef BASKER_DEBUG_NFACTOR_SEP2
           printf("\n SEP UPPER, kid: %d \n",
                  kid);
@@ -217,10 +210,10 @@ namespace BaskerNS
 
     // Barrier
     my_leader = find_leader(kid, lvl-1);
-    num_threads_in_team = pow(2, lvl);
+    num_threads_in_team = get_num_threads_in_team(lvl);
     info = basker_barrier_sep(thread, kid, my_leader, num_threads,
                               num_threads_in_team, 3, LU(U_col)(U_row).scol, 0,
-                              (Options.partial_facto == 0 ? -1 : num_threads/2),
+                              (Options.partial_facto != 0),
                               true);
     #ifdef BASKER_DEBUG_NFACTOR_SEP2
     printf("\n done with UPPER, kid: %d \n\n", kid);
@@ -314,10 +307,10 @@ namespace BaskerNS
 
           // Barrier since multiple thread uppdate
           my_leader = find_leader(kid, lvl-1);
-          num_threads_in_team = pow(2, lvl);
+          num_threads_in_team = get_num_threads_in_team(lvl);
           info = basker_barrier_sep(thread, kid, my_leader, num_threads,
                                     num_threads_in_team, 4, k, lvl-1,
-                                    (Options.partial_facto == 0 ? -1 : num_threads/2),
+                                    (Options.partial_facto != 0),
                                     true);
           #ifdef BASKER_DEBUG_NFACTOR_SEP2
           printf("barrier test-4 done: kid = %d, k = %d, leader = %d, num_threads_in_team = %d, lvl = %d, info = %d \n",
@@ -339,17 +332,17 @@ namespace BaskerNS
           #ifdef BASKER_DEBUG_NFACTOR_SEP2
           printf(" calling lower offdiag factor, kid: %d k: %d \n", kid, k); fflush(stdout);
           #endif
-          t_lower_col_factor_offdiag2(kid, lvl, lvl-1, k, pivot);
+          t_lower_col_factor_offdiag(kid, lvl, lvl-1, k, pivot);
           #ifdef BASKER_DEBUG_NFACTOR_SEP2
           printf(" done lower offdiag factor, kid: %d k: %d \n", kid, k); fflush(stdout);
           #endif
 
           // Barrier
           my_leader = find_leader(kid, lvl-1);
-          num_threads_in_team = pow(2, lvl);
+          num_threads_in_team = get_num_threads_in_team(lvl);
           info = basker_barrier_sep(thread, kid, my_leader, num_threads,
                                     num_threads_in_team, 5, k, lvl-1,
-                                    (Options.partial_facto == 0 ? -1 : num_threads/2),
+                                    (Options.partial_facto != 0),
                                     false);
           #ifdef BASKER_DEBUG_NFACTOR_SEP2
           printf("barrier test-5 done: kid = %d, k = %d, leader = %d, num_threads_in_team = %d, lvl = %d \n",
@@ -419,30 +412,30 @@ namespace BaskerNS
       }
       //Barrier
       Int my_leader = find_leader(kid,sl);
-      Int num_threads_in_team = pow(2,sl+1);
+      Int num_threads_in_team = get_num_threads_in_team(sl+1);
       basker_barrier_sep(thread, kid, my_leader, num_threads,
                          num_threads_in_team, 1, k+k_offset, sl,
-                         (Options.partial_facto == 0 ? -1 : num_threads/2),
+                         (Options.partial_facto != 0),
                          false);
 
       if(kid%((Int)pow(2,sl)) == 0 &&
          thread_array(kid).error_type == BASKER_ERROR_NOERROR) {
-        t_dense_blk_col_copy_atomic2(kid, my_leader,
-                                     lvl, sl, l, k, lower);
+        t_dense_blk_col_copy_atomic(kid, my_leader,
+                                    lvl, sl, l, k, lower);
       }
 
       //Barrier
-      //printf("[2] Barrier test, kid: %d leader: %d k: %d sl: %d \n",
-      //     kid, my_leader, k, sl);
+      //printf("[2] Barrier test, kid = %d, leader = %d, k = %d, sl = %d \n",
+      //       kid, my_leader, k, sl);
       basker_barrier_sep(thread, kid, my_leader, num_threads,
                          num_threads_in_team, 2, k+k_offset, sl,
-                         (Options.partial_facto == 0 ? -1 : num_threads/2),
+                         (Options.partial_facto != 0),
                          false);
     }//over all sublevels
 
     if(thread_array(kid).error_type == BASKER_ERROR_NOERROR) {
       Int my_leader = find_leader(kid,l);
-      t_dense_copy_update_matrix2(kid, my_leader, lvl, l, k);
+      t_dense_copy_update_matrix(kid, my_leader, lvl, l, k);
     }
   }//end t_add_add
 
@@ -534,7 +527,7 @@ namespace BaskerNS
 
  
   template <class Int, class Entry, class Exe_Space>
-  void Basker<Int,Entry, Exe_Space>::t_dense_blk_col_copy_atomic2
+  void Basker<Int,Entry, Exe_Space>::t_dense_blk_col_copy_atomic
   (
    const Int kid,
    const Int NOT_USED,
@@ -574,7 +567,7 @@ namespace BaskerNS
         ENTRY_1DARRAY &X  = LL(my_idx)(blk).ews;
         INT_1DARRAY   &ws = LL(my_idx)(blk).iws;
         Int       *color  = &(ws[0]);
-        //printf( " + t_dense_blk_col_copy_atomic2(kid=%d: LL(%d)(%d) += LL(%d)(%d)\n",kid,leader_idx, blk,my_idx,blk);
+        //printf( " + t_dense_blk_col_copy_atomic(kid=%d: LL(%d)(%d) += LL(%d)(%d)\n",kid,leader_idx, blk,my_idx,blk);
 
         #ifdef BASKER_DEBUG_NFACTOR_SEP2
         if(lower == BASKER_TRUE)
@@ -642,16 +635,15 @@ namespace BaskerNS
                  p_sizeL, leader_idx, blk, kid);
           #endif
           LL(leader_idx)(blk).p_size = p_sizeL;
-          //p_size = 0; //not needed
         }//over all blks
       }
     }//if not team_leader
-  }//end t_dense_blk_col_copy_atomic2()
+  }//end t_dense_blk_col_copy_atomic()
 
 
   //local idx local blk
   template <class Int, class Entry, class Exe_Space>
-  void Basker<Int,Entry,Exe_Space>::t_dense_copy_update_matrix2
+  void Basker<Int,Entry,Exe_Space>::t_dense_copy_update_matrix
   (
    const Int kid,
    const Int team_leader,
@@ -697,7 +689,7 @@ namespace BaskerNS
       // X += B(:, k)
       BASKER_MATRIX &B = *Bp;
       ENTRY_1DARRAY  X = LL(leader_idx)(bl).ews;
-      //printf( " -- t_dense_copy_update_matrix2(kid=%d: LL(%d)(%d) += B)\n",kid,leader_idx,bl );
+      //printf( " -- t_dense_copy_update_matrix(kid=%d: LL(%d)(%d) += B)\n",kid,leader_idx,bl );
       //printf("ADDING UPDATES TO B\n");
       //B.info();
       //B.print();
@@ -780,12 +772,12 @@ namespace BaskerNS
     //C.info();
     //C.print();
 
-  }//end t_dense_copy_update_matrix2()
+  }//end t_dense_copy_update_matrix()
 
 
   //local idx and lock blk
   template <class Int, class Entry, class Exe_Space>
-  void Basker<Int,Entry,Exe_Space>::t_lower_col_factor_offdiag2
+  void Basker<Int,Entry,Exe_Space>::t_lower_col_factor_offdiag
   (
    const Int kid,
    const Int lvl,
@@ -820,7 +812,7 @@ namespace BaskerNS
     
     L_row += (kid-leader_id)+1;
     X_row += (kid-leader_id)+1;
-    //if (k==0) printf( " t_lower_col_factor_offdiag2(kid=%d): L(%d:%d:%d, %d) with X(%d,%d)\n",kid,L_row,lteam_size,LL_size(L_col),L_col, X_row,X_col );
+    //if (k==0) printf( " t_lower_col_factor_offdiag(kid=%d): L(%d:%d:%d, %d) with X(%d,%d)\n",kid,L_row,lteam_size,LL_size(L_col),L_col, X_row,X_col );
     for( ; 
          L_row < LL_size(L_col);
          X_row+=(lteam_size), L_row+=(lteam_size))
@@ -847,7 +839,7 @@ namespace BaskerNS
                              X_col, X_row,
                              k, pivot);
     }//end for over all offdiag blks
-  }//end t_lower_col_factor_offdiag2()
+  }//end t_lower_col_factor_offdiag()
 }//end namespace BaskerNS
 
 #undef BASKER_TIMER
