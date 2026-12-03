@@ -66,9 +66,8 @@ namespace Anasazi {
   /// to compute with multivectors of a given type MV.  The first and
   /// preferred way is for users to specialize MultiVecTraits, this
   /// traits class, for their given MV type.  Anasazi provides
-  /// specializations for MV = Epetra_MultiVector,
-  /// Tpetra::MultiVector, and Thyra::MultiVectorBase.  The second way
-  /// is for users to make their multivector type (or a wrapper
+  /// specializations for MV = Tpetra::MultiVector and Thyra::MultiVectorBase.  
+  /// The second way is for users to make their multivector type (or a wrapper
   /// thereof) inherit from MultiVec.  This works because Anasazi
   /// provides a specialization of MultiVecTraits for MultiVec.
   /// Specializing MultiVecTraits is more flexible because it does not
@@ -82,13 +81,11 @@ namespace Anasazi {
   /// MultiVecTraits for MV.  Otherwise, this traits class will report
   /// a compile-time error (relating to UndefinedMultiVecTraits).
   /// Specializing MultiVecTraits for your MV type is not hard.  Just
-  /// look at the examples for Epetra_MultiVector (in
-  /// anasazi/epetra/src/AnasaziEpetraAdapter.hpp) and
-  /// Tpetra::MultiVector (in
+  /// look at the examples for Tpetra::MultiVector (in
   /// anasazi/tpetra/src/AnasaziTpetraAdapter.hpp).
   ///
   /// \note You do <i>not</i> need to write a specialization of
-  ///   MultiVecTraits if you are using Epetra, Tpetra, or Thyra
+  ///   MultiVecTraits if you are using Tpetra or Thyra
   ///   multivectors.  Anasazi already provides specializations for
   ///   these types.  Just relax and enjoy using the solvers!
   template<class ScalarType, class MV>
@@ -295,10 +292,9 @@ namespace Anasazi {
     /// right methods and typedefs, but its constructors and methods
     /// all throw std::logic_error.  If you plan to use TSQR in
     /// Anasazi (e.g., through TsqrOrthoManager), and if your
-    /// multivector type MV is neither Epetra_MultiVector nor
-    /// Tpetra::MultiVector, you must implement a functional TSQR
-    /// adapter.  Please refer to Epetra::TsqrAdapter (for
-    /// Epetra_MultiVector) or Tpetra::TsqrAdaptor (for
+    /// multivector type MV is not a Tpetra::MultiVector
+    /// you must implement a functional TSQR
+    /// adapter.  Please refer to Tpetra::TsqrAdapter (for
     /// Tpetra::MultiVector) for examples.
     typedef Anasazi::details::StubTsqrAdapter<MV> tsqr_adaptor_type;
 #endif // HAVE_ANASAZI_TSQR

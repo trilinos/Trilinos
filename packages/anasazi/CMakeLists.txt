@@ -73,8 +73,7 @@ ENDIF()
 # (Anasazi::TsqrOrthoManager) and a MatOrthoManager (which only uses
 # TSQR in the Euclidean-inner-product case).  TSQR is enabled by
 # default if the KokkosTSQR and Tpetra packages are enabled, but users
-# have control over Tpetra_ENABLE_TSQR.  Note that the Epetra adapter
-# for TSQR currently lives in Tpetra.
+# have control over Tpetra_ENABLE_TSQR.  
 
 IF (${PACKAGE_NAME}_ENABLE_Tpetra AND Tpetra_ENABLE_TSQR)
   GLOBAL_SET(${PACKAGE_NAME}_ENABLE_TSQR_DEFAULT ON)

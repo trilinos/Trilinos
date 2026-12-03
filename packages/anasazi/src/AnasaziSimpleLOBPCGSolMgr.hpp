@@ -36,12 +36,12 @@
 #include "Teuchos_TimeMonitor.hpp"
 #include "Teuchos_FancyOStream.hpp"
 
-/// \example LOBPCGEpetraExSimple.cpp
-/// \brief Use "Simple LOBPCG" with Epetra test problem (computed here).
+/// \example LOBPCG/cxx_simple.cpp
+/// \brief Use "Simple LOBPCG" with Tpetra test problem
 ///
 /// This example computes the eigenvalues of largest magnitude of an
-/// eigenvalue problem $A x = \lambda x$, using Anasazi's "simple"
-/// implementation of the LOBPCG method, with Epetra linear algebra.
+/// eigenvalue problem $K x = \lambda M x$, using Anasazi's "simple"
+/// implementation of the LOBPCG method, with Tpetra linear algebra.
 /// It constructs the test problem within the example itself.
 
 /*! \class Anasazi::SimpleLOBPCGSolMgr
