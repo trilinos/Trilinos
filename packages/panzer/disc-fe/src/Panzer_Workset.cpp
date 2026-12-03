@@ -32,6 +32,10 @@ namespace panzer {
 
 namespace {
 
+// Salt used to keep lazily constructed values separate from precomputed
+// values registered under the descriptor key.
+constexpr int lazy_workset_key_salt = 123;
+
 void buildLocalOrientations(const int num_cells,
                             const Kokkos::View<const panzer::LocalOrdinal*,PHX::Device> & local_cell_ids,
                             const Teuchos::RCP<const OrientationsInterface> & orientations_interface,
@@ -80,8 +84,6 @@ WorksetDetails()
   : num_cells(0)
   , subcell_dim(-1)
   , subcell_index(-1)
-  , ir_degrees(new std::vector<int>())
-  , basis_names(new std::vector<std::string>())
   , setup_(false)
   , num_owned_cells_(0)
   , num_ghost_cells_(0)
@@ -236,35 +238,90 @@ WorksetDetails::getFaceConnectivity() const
   return *face_connectivity_;
 }
 
+void
+WorksetDetails::
+addIntegrationValues(const Teuchos::RCP<panzer::IntegrationValues2<double> > & values) const
+{
+  TEUCHOS_TEST_FOR_EXCEPTION(values == Teuchos::null,
+                             std::logic_error,
+                             "WorksetDetails::addIntegrationValues : integration values cannot be null.");
+
+  const auto integration_rule = values->getIntegrationRule();
+  TEUCHOS_TEST_FOR_EXCEPTION(integration_rule == Teuchos::null,
+                             std::logic_error,
+                             "WorksetDetails::addIntegrationValues : integration values must have an integration rule.");
+
+  integration_values_map_[integration_rule->getKey()] = values;
+  _integration_rule_map[integration_rule->getKey()] = integration_rule;
+}
+
+void
+WorksetDetails::
+addBasisValues(const panzer::IntegrationDescriptor & integration_description,
+               const Teuchos::RCP<panzer::BasisValues2<double> > & values) const
+{
+  TEUCHOS_TEST_FOR_EXCEPTION(values == Teuchos::null,
+                             std::logic_error,
+                             "WorksetDetails::addBasisValues : basis values cannot be null.");
+  TEUCHOS_TEST_FOR_EXCEPTION(values->getBasisIRLayout() == Teuchos::null,
+                             std::logic_error,
+                             "WorksetDetails::addBasisValues : basis values must have a basis layout.");
+  TEUCHOS_TEST_FOR_EXCEPTION(values->getBasisIRLayout()->getBasis() == Teuchos::null,
+                             std::logic_error,
+                             "WorksetDetails::addBasisValues : basis values must have a pure basis.");
+
+  const panzer::BasisDescriptor basis_description = values->getBasisDescriptor();
+
+  basis_integration_values_map_[basis_description.getKey()][integration_description.getKey()] = values;
+  _pure_basis_map[basis_description.getKey()] = values->getBasisIRLayout()->getBasis();
+}
+
+std::size_t
+WorksetDetails::
+numIntegrationValues() const
+{
+  return integration_values_map_.size();
+}
+
+std::size_t
+WorksetDetails::
+numBasisValues() const
+{
+  std::size_t count = 0;
+  for(const auto & basis_entry : basis_integration_values_map_)
+    count += basis_entry.second.size();
+
+  return count;
+}
+
 const panzer::IntegrationValues2<double> &
 WorksetDetails::
 getIntegrationValues(const panzer::IntegrationDescriptor & description,
                      const bool lazy_version) const
 {
-  if(not setup_){
-    for(const auto & integration_values : int_rules){
-      if(integration_values == Teuchos::null or integration_values->getIntegrationRule() == Teuchos::null)
-        continue;
-
-      if(integration_values->getIntegrationRule()->getKey() == description.getKey())
-        return *integration_values;
-    }
-
-    TEUCHOS_TEST_FOR_EXCEPTION(true,
-                               std::logic_error,
-                               "WorksetDetails::getIntegrationValues : Could not find a legacy integration rule for integration order '"
-                               << description.getOrder() << "'.");
-  }
-
-  // We need unique keys for the lazy copy or else we get some weird behavior
+  // Lazy values are stored separately from precomputed values, which use the
+  // descriptor key directly.
   size_t key = description.getKey();
   if(lazy_version)
-    panzer::hash_combine<int>(key, 123);
+    panzer::hash_combine<int>(key, lazy_workset_key_salt);
 
   // Check if exists
   const auto itr = integration_values_map_.find(key);
   if(itr != integration_values_map_.end())
     return *(itr->second);
+
+  if(not setup_ and lazy_version){
+    // Manually constructed worksets cannot build lazy values, so fall back to
+    // any precomputed value registered under the descriptor key.
+    const auto precomputed_itr = integration_values_map_.find(description.getKey());
+    if(precomputed_itr != integration_values_map_.end())
+      return *(precomputed_itr->second);
+  }
+
+  TEUCHOS_TEST_FOR_EXCEPTION(not setup_,
+                             std::logic_error,
+                             "WorksetDetails::getIntegrationValues : Could not find an integration rule for integration order '"
+                             << description.getOrder() << "'.");
 
   // Since it doesn't exist, we need to create it
   const unsigned int subcell_dimension = numDimensions()-1;
@@ -304,8 +361,6 @@ getIntegrationValues(const panzer::IntegrationDescriptor & description,
   }
 
   integration_values_map_[key] = iv;
-  ir_degrees->push_back(iv->getIntegrationRule()->cubature_degree);
-  int_rules.push_back(iv);
 
   return *iv;
 
@@ -316,29 +371,17 @@ WorksetDetails::
 getBasisValues(const panzer::BasisDescriptor & description,
                const bool lazy_version) const
 {
-  if(not setup_){
-    for(const auto & basis_values : bases){
-      if(basis_values == Teuchos::null or basis_values->getBasisIRLayout() == Teuchos::null)
-        continue;
-
-      const auto pure_basis = basis_values->getBasisIRLayout()->getBasis();
-      if(pure_basis->type() == description.getType() and
-         pure_basis->order() == description.getOrder())
-        return *basis_values;
-    }
-
-    TEUCHOS_TEST_FOR_EXCEPTION(true,
-                               std::logic_error,
-                               "WorksetDetails::getBasisValues : Could not find a legacy basis for basis '"
-                               << description.getType() << ":" << description.getOrder() << "'.");
-  }
-
   // Check if one exists (can be of any integration order)
   const auto itr = basis_integration_values_map_.find(description.getKey());
   if(itr != basis_integration_values_map_.end()){
     for(const auto & pr : itr->second)
       return *pr.second;
   }
+
+  TEUCHOS_TEST_FOR_EXCEPTION(not setup_,
+                             std::logic_error,
+                             "WorksetDetails::getBasisValues : Could not find a basis for basis '"
+                             << description.getType() << ":" << description.getOrder() << "'.");
 
   // TODO: We currently overlap BasisIntegrationValues and BasisValues
   // To counter this we create a fake integration rule at this point to ensure the basis values exist
@@ -363,48 +406,17 @@ getBasisValues(const panzer::BasisDescriptor & basis_description,
                const panzer::IntegrationDescriptor & integration_description,
                const bool lazy_version) const
 {
-  if(not setup_){
-    for(std::size_t basis_index=0; basis_index<bases.size(); ++basis_index){
-      auto & basis_values = *bases[basis_index];
-      if(basis_values.getBasisIRLayout() == Teuchos::null)
-        continue;
-
-      const auto pure_basis = basis_values.getBasisIRLayout()->getBasis();
-      if(pure_basis->type() != basis_description.getType())
-        continue;
-      if(pure_basis->order() != basis_description.getOrder())
-        continue;
-
-      for(const auto & integration_values : int_rules){
-        if(integration_values == Teuchos::null or integration_values->getIntegrationRule() == Teuchos::null)
-          continue;
-        if(integration_values->getIntegrationRule()->getKey() != integration_description.getKey())
-          continue;
-
-        BasisIRLayout candidate_layout(basis_description.getType(), basis_description.getOrder(), *integration_values->getIntegrationRule());
-        if(candidate_layout.name() != basis_values.getBasisIRLayout()->name())
-          continue;
-
-        return basis_values;
-      }
-    }
-
-    TEUCHOS_TEST_FOR_EXCEPTION(true,
-                               std::logic_error,
-                               "WorksetDetails::getBasisValues : Could not find a legacy basis for basis '"
-                               << basis_description.getType() << ":" << basis_description.getOrder()
-                               << "' and integration order '" << integration_description.getOrder() << "'.");
-  }
-
-  // We need unique keys for the lazy copy or else we get some weird behavior
+  // Lazy values are stored separately from precomputed values, which use the
+  // descriptor key directly.
   size_t basis_key = basis_description.getKey();
   if(lazy_version)
-    panzer::hash_combine<int>(basis_key, 123);
+    panzer::hash_combine<int>(basis_key, lazy_workset_key_salt);
 
-  // We need unique keys for the lazy copy or else we get some weird behavior
+  // Keep the integration-rule dimension of the lazy key in the same key space
+  // as the lazy basis key.
   size_t integration_key = integration_description.getKey();
   if(lazy_version)
-    panzer::hash_combine<int>(integration_key, 123);
+    panzer::hash_combine<int>(integration_key, lazy_workset_key_salt);
 
   // Check if exists
   const auto itr = basis_integration_values_map_.find(basis_key);
@@ -415,6 +427,24 @@ getBasisValues(const panzer::BasisDescriptor & basis_description,
       return *(itr2->second);
 
   }
+
+  if(not setup_ and lazy_version){
+    // Manually constructed worksets cannot build lazy values, so fall back to
+    // any precomputed value registered under the descriptor keys.
+    const auto precomputed_basis_itr = basis_integration_values_map_.find(basis_description.getKey());
+    if(precomputed_basis_itr != basis_integration_values_map_.end()){
+      const auto & submap = precomputed_basis_itr->second;
+      const auto precomputed_integration_itr = submap.find(integration_description.getKey());
+      if(precomputed_integration_itr != submap.end())
+        return *(precomputed_integration_itr->second);
+    }
+  }
+
+  TEUCHOS_TEST_FOR_EXCEPTION(not setup_,
+                             std::logic_error,
+                             "WorksetDetails::getBasisValues : Could not find a basis for basis '"
+                             << basis_description.getType() << ":" << basis_description.getOrder()
+                             << "' and integration order '" << integration_description.getOrder() << "'.");
 
   // Get the integration values for this description
   const auto & iv = getIntegrationValues(integration_description,lazy_version);
@@ -496,8 +526,6 @@ getBasisValues(const panzer::BasisDescriptor & basis_description,
   }
 
   basis_integration_values_map_[basis_key][integration_key] = biv;
-  bases.push_back(biv);
-  basis_names->push_back(biv->getBasisIRLayout()->name());
 
   return *biv;
 
@@ -544,10 +572,11 @@ getBasisValues(const panzer::BasisDescriptor & basis_description,
 {
   TEUCHOS_ASSERT(setup_);
 
-  // We need unique keys for the lazy copy or else we get some weird behavior
+  // Lazy values are stored separately from precomputed values, which use the
+  // descriptor key directly.
   size_t basis_key = basis_description.getKey();
   if(lazy_version)
-    panzer::hash_combine<int>(basis_key, 123);
+    panzer::hash_combine<int>(basis_key, lazy_workset_key_salt);
 
   // Check if exists
   const auto itr = basis_point_values_map_.find(basis_key);
@@ -648,7 +677,7 @@ getBasis(const panzer::BasisDescriptor & description) const
     // Must run setup or cell topology wont be set properly
     TEUCHOS_ASSERT(setup_);
 
-    // Create and storethe pure basis
+    // Create and store the pure basis
     Teuchos::RCP<panzer::PureBasis> basis = Teuchos::rcp(new panzer::PureBasis(description, cell_topology_, numCells()));
     _pure_basis_map[description.getKey()] = basis;
     return *basis;
@@ -685,61 +714,57 @@ operator<<(std::ostream& os,
   os << "  subcell_dim = " << w.getSubcellDimension() << endl;
   os << "  subcell_index = " << w.getSubcellIndex() << endl;
 
-  os << "  ir_degrees: " << endl;
-  for (std::vector<int>::const_iterator ir = w.ir_degrees->begin();
- ir != w.ir_degrees->end(); ++ir)
-    os << "    " << *ir << std::endl;
+  os << "  integration_values: " << endl;
+  for(const auto & integration_entry : w.integration_values_map_) {
+    const auto & integration_values = integration_entry.second;
+    const auto integration_rule = integration_values->getIntegrationRule();
+    const int integration_degree = integration_rule == Teuchos::null ? -1 : integration_rule->cubature_degree;
 
-  std::vector<int>::const_iterator ir = w.ir_degrees->begin();
-  for (std::vector<Teuchos::RCP<panzer::IntegrationValues2<double> > >::const_iterator irv = w.int_rules.begin();
-       irv != w.int_rules.end(); ++irv,++ir) {
-
-    os << "  IR Values (Degree=" << *ir << "):" << endl;
+    os << "  IR Values (Degree=" << integration_degree << "):" << endl;
 
     os << "    ref_ip_coordinates:" << endl;
-    os << (*irv)->getCubaturePointsRef() << endl;
+    os << integration_values->getCubaturePointsRef() << endl;
 
     os << "    ip_coordinates:" << endl;
-    os << (*irv)->getCubaturePoints() << endl;
+    os << integration_values->getCubaturePoints() << endl;
 
     os << "    node_coordinates:" << endl;
-    os << (*irv)->getNodeCoordinates() << endl;
+    os << integration_values->getNodeCoordinates() << endl;
 
     os << "    jac:" << endl;
-    os << (*irv)->getJacobian() << endl;
+    os << integration_values->getJacobian() << endl;
 
     os << "    jac_inv:" << endl;
-    os << (*irv)->getJacobianInverse() << endl;
+    os << integration_values->getJacobianInverse() << endl;
 
     os << "    jac_det:" << endl;
-    os << (*irv)->getJacobianDeterminant() << endl;
+    os << integration_values->getJacobianDeterminant() << endl;
 
     os << "    weighted_measure:" << endl;
-    os << (*irv)->getWeightedMeasure() << endl;
+    os << integration_values->getWeightedMeasure() << endl;
 
     os << "    covarient:" << endl;
-    os << (*irv)->getCovarientMatrix() << endl;
+    os << integration_values->getCovarientMatrix() << endl;
 
     os << "    contravarient:" << endl;
-    os << (*irv)->getContravarientMatrix() << endl;
+    os << integration_values->getContravarientMatrix() << endl;
 
     os << "    norm_contravarient:" << endl;
-    os << (*irv)->getNormContravarientMatrix() << endl;
+    os << integration_values->getNormContravarientMatrix() << endl;
 
-    os << "    int_rule->getName():" << (*irv)->getIntegrationRule()->getName() << endl;
+    if(integration_rule != Teuchos::null)
+      os << "    int_rule->getName():" << integration_rule->getName() << endl;
   }
 
 
-  os << "  basis_names: " << endl;
-  for (std::vector<std::string>::const_iterator b = w.basis_names->begin();
- b != w.basis_names->end(); ++b)
-    os << "    " << *b << std::endl;
+  os << "  basis_values: " << endl;
+  for(const auto & basis_entry : w.basis_integration_values_map_) {
+    for(const auto & integration_entry : basis_entry.second) {
+      const auto & basis_values = integration_entry.second;
+      const auto basis_layout = basis_values->getBasisIRLayout();
+      const std::string basis_name = basis_layout == Teuchos::null ? std::string("<null>") : basis_layout->name();
 
-  std::vector<std::string>::const_iterator b = w.basis_names->begin();
-
-  for (std::vector<Teuchos::RCP< panzer::BasisValues2<double> > >::const_iterator bv = w.bases.begin(); bv != w.bases.end(); ++bv,++b) {
-
-    os << "  Basis Values (basis_name=" << *b << "):" << endl;
+      os << "  Basis Values (basis_name=" << basis_name << "):" << endl;
 
 /*
     os << "    basis_ref:" << endl;
@@ -767,7 +792,9 @@ operator<<(std::ostream& os,
     os << (*bv)->getBasisCoordinatesForPhalanxEvaluatorRegistration() << endl;
 */
 
-    os << "    basis_layout->name():" << (*bv)->getBasisIRLayout()->name() << endl;
+      if(basis_layout != Teuchos::null)
+        os << "    basis_layout->name():" << basis_layout->name() << endl;
+    }
   }
 
 

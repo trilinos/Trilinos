@@ -37,78 +37,8 @@ void testInitialization(const Teuchos::RCP<Teuchos::ParameterList>& ipb,
                         std::vector<panzer::BC>& bcs, const int integration_order);
 
 void testIpMatch(const panzer::WorksetDetails& d0, const panzer::WorksetDetails& d1,
-                 const index_t num_cells, Teuchos::FancyOStream& out, bool& success);
-
-/*
-namespace {
-std::string prws (const panzer::Workset& w) {
-  std::stringstream ss;
-  ss << w;
-  for (size_t i = 0; i < w.numDetails(); ++i) {
-    ss << "details " << i << ":\n";
-    const panzer::WorksetDetails& d = w.details(i);
-    for (size_t j = 0; j < d.int_rules.size(); ++j) {
-      const panzer::IntegrationValues2<double>& ir = *d.int_rules[j];
-      const int num_ip = ir.getCubaturePoints().extent_int(1);
-      const size_t num_dim = ir.getCubaturePoints().extent(2);
-      ss << "int_rule " << j << ":\n";
-      ss << "cub_points:\n";
-      for (int ip = 0; ip < num_ip; ++ip) {
-        for (size_t dim = 0; dim < num_dim; ++dim)
-          ss << " " << ir.getUniformCubaturePointsRef()(ip, dim);
-        ss << "\n";
-      }
-      ss << "side_cub_points:\n";
-      for (int ip = 0; ip < num_ip; ++ip) {
-        for (size_t dim = 0; dim < ir.getCubaturePointsRef().extent(1); ++dim)
-          ss << " " << ir.getCubaturePointsRef()(ip, dim);
-        ss << "\n";
-      }
-      ss << "cub_weights:\n";
-      for (int ip = 0; ip < num_ip; ++ip)
-        ss << " " << ir.getUniformCubatureWeightsRef()(ip);
-      ss << "\n";
-      for (size_t cell = 0; cell < w.num_cells; ++cell) {
-        ss << "cell " << cell << ":\n";
-        ss << "ip_coordinates:\n";
-        for (int ip = 0; ip < num_ip; ++ip) {
-          for (size_t dim = 0; dim < num_dim; ++dim)
-            ss << " " << ir.getCubaturePoints()(cell, ip, dim);
-          ss << "\n";
-        }
-        ss << "jac_det:\n";
-        for (int ip = 0; ip < num_ip; ++ip)
-          ss << " " << ir.getJacobianDeterminant()(cell, ip);
-        ss << "\n";
-        ss << "weighted_measure:\n";
-        for (int ip = 0; ip < num_ip; ++ip)
-          ss << " " << ir.getWeightedMeasure()(cell, ip);
-        ss << "\n";
-        ss << "jac:\n";
-        for (int ip = 0; ip < num_ip; ++ip) {
-          for (size_t d0 = 0; d0 < num_dim; ++d0) {
-            for (size_t d1 = 0; d1 < num_dim; ++d1)
-              ss << " " << ir.getJacobian()(cell, ip, d0, d1);
-            ss << " |";
-          }
-          ss << "\n";
-        }
-        ss << "jac_inv:\n";
-        for (int ip = 0; ip < num_ip; ++ip) {
-          for (size_t d0 = 0; d0 < num_dim; ++d0) {
-            for (size_t d1 = 0; d1 < num_dim; ++d1)
-              ss << " " << ir.getJacobianInverse()(cell, ip, d0, d1);
-            ss << " |";
-          }
-          ss << "\n";
-        }
-      }
-    }
-  }
-  return ss.str();
-}
-}
-*/
+                 const index_t num_cells, const int integration_order,
+                 Teuchos::FancyOStream& out, bool& success);
 
 TEUCHOS_UNIT_TEST(workset_builder, stk_edge)
 {
@@ -183,7 +113,7 @@ TEUCHOS_UNIT_TEST(workset_builder, stk_edge)
     panzer::Workset& workset = worksets->begin()->second;
     //std::cout << "prws(workset) for element block index " << ebi << ":\n" << prws(workset) << "\n";
     TEST_EQUALITY(workset.numDetails(), 2);
-    testIpMatch(workset.details(0), workset.details(1), workset.num_cells, out, success);
+    testIpMatch(workset.details(0), workset.details(1), workset.num_cells, default_integration_order, out, success);
   }
 }
 
@@ -256,26 +186,36 @@ void testInitialization(const Teuchos::RCP<Teuchos::ParameterList>& ipb,
 }
 
 void testIpMatch(const panzer::WorksetDetails& d0, const panzer::WorksetDetails& d1,
-                 const index_t num_cells, Teuchos::FancyOStream& out, bool& success)
+                 const index_t num_cells, const int integration_order,
+                 Teuchos::FancyOStream& out, bool& success)
 {
-  TEST_EQUALITY(d0.int_rules.size(), d1.int_rules.size());
-  for (std::size_t iri = 0; iri < d0.int_rules.size(); ++iri) {
-    const std::size_t num_ip = d0.int_rules[iri]->getUniformCubaturePointsRef().extent(0),
-      num_dim = d0.int_rules[iri]->getUniformCubaturePointsRef().extent(1);
+  TEST_EQUALITY(d0.numIntegrationValues(), d1.numIntegrationValues());
 
-    auto d0_rules_view = d0.int_rules[iri]->getCubaturePoints().get_view();
-    auto d0_rules_h = Kokkos::create_mirror_view(d0_rules_view);
-    Kokkos::deep_copy(d0_rules_h, d0_rules_view);
+  const panzer::IntegrationDescriptor d0_descriptor(integration_order,
+                                                    panzer::IntegrationDescriptor::SIDE,
+                                                    d0.getSubcellIndex());
+  const panzer::IntegrationDescriptor d1_descriptor(integration_order,
+                                                    panzer::IntegrationDescriptor::SIDE,
+                                                    d1.getSubcellIndex());
+  const auto & d0_integration_values = d0.getIntegrationValues(d0_descriptor);
+  const auto & d1_integration_values = d1.getIntegrationValues(d1_descriptor);
 
-    auto d1_rules_view = d1.int_rules[iri]->getCubaturePoints().get_view();
-    auto d1_rules_h = Kokkos::create_mirror_view(d1_rules_view);
-    Kokkos::deep_copy(d1_rules_h, d1_rules_view);
+  const std::size_t num_ip = d0_integration_values.getUniformCubaturePointsRef().extent(0),
+    num_dim = d0_integration_values.getUniformCubaturePointsRef().extent(1);
 
-    for (index_t cell = 0; cell < num_cells; ++cell)
-      for (std::size_t ip = 0; ip < num_ip; ++ip)
-        for (std::size_t dim = 0; dim < num_dim; ++dim)
-          TEST_EQUALITY(d0_rules_h(cell, ip, dim), d1_rules_h(cell, ip, dim))
-  }
+  auto d0_rules_view = d0_integration_values.getCubaturePoints().get_view();
+  auto d0_rules_h = Kokkos::create_mirror_view(d0_rules_view);
+  Kokkos::deep_copy(d0_rules_h, d0_rules_view);
+
+  auto d1_rules_view = d1_integration_values.getCubaturePoints().get_view();
+  auto d1_rules_h = Kokkos::create_mirror_view(d1_rules_view);
+  Kokkos::deep_copy(d1_rules_h, d1_rules_view);
+
+  for (index_t cell = 0; cell < num_cells; ++cell)
+    for (std::size_t ip = 0; ip < num_ip; ++ip)
+      for (std::size_t dim = 0; dim < num_dim; ++dim) {
+        TEST_EQUALITY(d0_rules_h(cell, ip, dim), d1_rules_h(cell, ip, dim))
+      }
 }
 
 }

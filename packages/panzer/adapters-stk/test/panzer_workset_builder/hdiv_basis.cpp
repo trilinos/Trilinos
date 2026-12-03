@@ -268,11 +268,10 @@ namespace panzer {
 
     // get BasisValues2
     ///////////////////////////////////////////////////////////////////////
-    out <<  worksets[0].bases.size() << std::endl;
+    out <<  worksets[0].numBasisValues() << std::endl;
 
-    const BasisValues2<double> & hdiv_basis_values = *worksets[0].bases[0];
-    out << (*worksets[0].basis_names)[0]
-        << " " << (*worksets[0].basis_names)[1] << std::endl;
+    const BasisValues2<double> & hdiv_basis_values = worksets[0].getBasisValues(hdiv_basis_desc, quad_desc);
+    out << hdiv_basis_values.getBasisIRLayout()->name() << std::endl;
 
     auto hdiv_weighted_basis_vector = hdiv_basis_values.getVectorBasisValues(panzer::WeightBasis::Yes);
     auto hdiv_weighted_basis_vector_view = PHX::as_view(hdiv_weighted_basis_vector);

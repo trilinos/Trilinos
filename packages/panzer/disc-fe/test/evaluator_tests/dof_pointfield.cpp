@@ -223,12 +223,9 @@ TEUCHOS_UNIT_TEST_TEMPLATE_1_DECL(dof_pointfield,value,EvalType)
   workset->cell_local_ids.push_back(0); workset->cell_local_ids.push_back(1);
   workset->num_cells = numCells;
   workset->block_id = "eblock-0_0";
-  workset->ir_degrees = Teuchos::rcp(new std::vector<int>);
-  workset->ir_degrees->push_back(quadRule->cubature_degree);
-  workset->int_rules.push_back(quadValues);
-  workset->basis_names = Teuchos::rcp(new std::vector<std::string>);
-  workset->basis_names->push_back(basisLayout->name());
-  workset->bases.push_back(basisValues);
+  workset->addIntegrationValues(quadValues);
+  workset->addBasisValues(panzer::IntegrationDescriptor(*quadRule),
+                          basisValues);
 
   Teuchos::RCP<PHX::FieldManager<panzer::Traits> > fm
      = Teuchos::rcp(new PHX::FieldManager<panzer::Traits>);

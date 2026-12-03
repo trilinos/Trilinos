@@ -300,21 +300,21 @@ applyOrientations(const std::string & eBlock, std::vector<Workset> & worksets) c
             ortsPerBlock.push_back((*orientations_)[details.cell_local_ids[k]]);
           }
   
-          for(std::size_t basis_index=0;basis_index<details.bases.size();basis_index++) {
-            Teuchos::RCP<const BasisIRLayout> layout = details.bases[basis_index]->getBasisIRLayout();
-  
-            // only apply orientations if its relevant to the current needs
-            if(layout->getBasis()->name()!=basis.name())
-              continue;
-  
-            TEUCHOS_ASSERT(layout!=Teuchos::null);
-            TEUCHOS_ASSERT(layout->getBasis()!=Teuchos::null);
-            if(layout->getBasis()->requiresOrientations()) {
-              // apply orientations for this basis
-              auto & bv = *details.bases[basis_index];
-              if(not bv.orientationsApplied())
-                bv.applyOrientations(ortsPerBlock,(int) worksets[i].num_cells);
+          const panzer::BasisDescriptor bd(basis.order(), basis.type());
+          const bool is_side = details.getSubcellDimension() == needs.cellData.baseCellDimension() - 1;
+          for(const auto & ir : needs.int_rules) {
+            const panzer::IntegrationDescriptor id(ir->cubature_degree,
+                                                   is_side ? panzer::IntegrationDescriptor::SIDE : panzer::IntegrationDescriptor::VOLUME,
+                                                   is_side ? details.getSubcellIndex() : -1);
+            if(panzer::useLazyWorksetEvaluation()){
+              auto & lazy_bv = details.getBasisValues(bd,id,true);
+              if(not lazy_bv.orientationsApplied())
+                lazy_bv.setOrientations(ortsPerBlock,(int) ortsPerBlock.size());
             }
+
+            auto & bv = details.getBasisValues(bd,id,false);
+            if(not bv.orientationsApplied())
+              bv.applyOrientations(ortsPerBlock,(int) worksets[i].num_cells);
           }
         }
       }
@@ -325,7 +325,7 @@ applyOrientations(const std::string & eBlock, std::vector<Workset> & worksets) c
     TEUCHOS_ASSERT(needs.bases.size()==0);
 
     // This is for forwards compatibility, the needs now use "getBasis" calls as opposed
-    // to director accessors.
+    // to direct accessors.
     for(const auto & bd : needs.getBases()) {
   
       // build accessors for orientation fields
@@ -347,7 +347,13 @@ applyOrientations(const std::string & eBlock, std::vector<Workset> & worksets) c
   
           for(const auto & id : needs.getIntegrators()) {
             // apply orientations for this basis
-            auto & bv = details.getBasisValues(bd,id);
+            if(panzer::useLazyWorksetEvaluation()){
+              auto & lazy_bv = details.getBasisValues(bd,id,true);
+              if(not lazy_bv.orientationsApplied())
+                lazy_bv.setOrientations(ortsPerBlock,(int) ortsPerBlock.size());
+            }
+
+            auto & bv = details.getBasisValues(bd,id,false);
             if(not bv.orientationsApplied())
               bv.applyOrientations(ortsPerBlock,(int) worksets[i].num_cells);
           }
@@ -415,21 +421,21 @@ applyOrientations(const WorksetDescriptor & desc,std::map<unsigned,Workset> & wo
             ortsPerBlock.push_back((*orientations_)[details.cell_local_ids[k]]);
           }
   
-          for(std::size_t basis_index=0;basis_index<details.bases.size();basis_index++) {
-            Teuchos::RCP<const BasisIRLayout> layout = details.bases[basis_index]->getBasisIRLayout();
-  
-            // only apply orientations if its relevant to the current needs
-            if(layout->getBasis()->name()!=basis.name())
-              continue;
-  
-            TEUCHOS_ASSERT(layout!=Teuchos::null);
-            TEUCHOS_ASSERT(layout->getBasis()!=Teuchos::null);
-            if(layout->getBasis()->requiresOrientations()) {
-              // apply orientations for this basis
-              auto & bv = *details.bases[basis_index];
-              if(not bv.orientationsApplied())
-                bv.applyOrientations(ortsPerBlock,(int) itr->second.num_cells);
+          const panzer::BasisDescriptor bd(basis.order(), basis.type());
+          const bool is_side = details.getSubcellDimension() == needs.cellData.baseCellDimension() - 1;
+          for(const auto & ir : needs.int_rules) {
+            const panzer::IntegrationDescriptor id(ir->cubature_degree,
+                                                   is_side ? panzer::IntegrationDescriptor::SIDE : panzer::IntegrationDescriptor::VOLUME,
+                                                   is_side ? details.getSubcellIndex() : -1);
+            if(panzer::useLazyWorksetEvaluation()){
+              auto & lazy_bv = details.getBasisValues(bd,id,true);
+              if(not lazy_bv.orientationsApplied())
+                lazy_bv.setOrientations(ortsPerBlock,(int) ortsPerBlock.size());
             }
+
+            auto & bv = details.getBasisValues(bd,id,false);
+            if(not bv.orientationsApplied())
+              bv.applyOrientations(ortsPerBlock,(int) itr->second.num_cells);
           }
         }
       }
@@ -440,7 +446,7 @@ applyOrientations(const WorksetDescriptor & desc,std::map<unsigned,Workset> & wo
     TEUCHOS_ASSERT(needs.bases.size()==0);
 
     // This is for forwards compatibility, the needs now use "getBasis" calls as opposed
-    // to director accessors.
+    // to direct accessors.
     for(const auto & bd : needs.getBases()) {
   
       // build accessors for orientation fields
@@ -463,7 +469,13 @@ applyOrientations(const WorksetDescriptor & desc,std::map<unsigned,Workset> & wo
   
           for(const auto & id : needs.getIntegrators()) {
             // apply orientations for this basis
-            auto & bv = details.getBasisValues(bd,id);
+            if(panzer::useLazyWorksetEvaluation()){
+              auto & lazy_bv = details.getBasisValues(bd,id,true);
+              if(not lazy_bv.orientationsApplied())
+                lazy_bv.setOrientations(ortsPerBlock,(int) ortsPerBlock.size());
+            }
+
+            auto & bv = details.getBasisValues(bd,id,false);
             if(not bv.orientationsApplied())
               bv.applyOrientations(ortsPerBlock,(int) itr->second.num_cells);
           }

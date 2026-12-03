@@ -71,15 +71,10 @@ panzer::buildWorksets(const WorksetNeeds & needs,
   if(total_num_cells==0) {
 
      // Setup integration rules and basis
-     RCP<vector<int> > ir_degrees = rcp(new vector<int>(0));
-     RCP<vector<string> > basis_names = rcp(new vector<string>(0));
-
      worksets.resize(1);
      std::vector<panzer::Workset>::iterator i = worksets.begin();
      i->setNumberOfCells(0,0,0);
      i->block_id = elementBlock;
-     i->ir_degrees = ir_degrees;
-     i->basis_names = basis_names;
 
      for (std::size_t j=0;j<needs.int_rules.size();j++) {
 
@@ -87,8 +82,7 @@ panzer::buildWorksets(const WorksetNeeds & needs,
 	 rcp(new panzer::IntegrationValues2<double>("",true));
        iv2->setupArrays(needs.int_rules[j]);
 
-       ir_degrees->push_back(needs.int_rules[j]->cubature_degree);
-       i->int_rules.push_back(iv2);
+       i->addIntegrationValues(iv2);
      }
 
      // Need to create all combinations of basis/ir pairings
@@ -100,9 +94,9 @@ panzer::buildWorksets(const WorksetNeeds & needs,
          RCP<panzer::BasisValues2<double> > bv2
              = rcp(new panzer::BasisValues2<double>("",true,true));
          bv2->setupArrays(b_layout);
-         i->bases.push_back(bv2);
 
-         basis_names->push_back(b_layout->name());
+         const panzer::IntegrationDescriptor integration_description(*needs.int_rules[j]);
+         i->addBasisValues(integration_description, bv2);
        }
 
      }
@@ -170,28 +164,10 @@ panzer::buildWorksets(const WorksetNeeds & needs,
 
   TEUCHOS_ASSERT(offset == Teuchos::as<std::size_t>(node_coordinates.extent(0)));
 
-  // Set ir and basis arrayskset
-  RCP<vector<int> > ir_degrees = rcp(new vector<int>(0));
-  RCP<vector<string> > basis_names = rcp(new vector<string>(0));
-  for (std::vector<panzer::Workset>::iterator wkst = worksets.begin(); wkst != worksets.end(); ++wkst) {
-    wkst->ir_degrees = ir_degrees;
-    wkst->basis_names = basis_names;
-  }
-
   if(lazy_workset_evaluation) {
     const auto cell_topology = needs.cellData.getCellTopology();
     panzer::WorksetOptions options;
     for(auto & wkst : worksets) {
-      // Backward compatibility for the deprecated classic workset access path:
-      // legacy code can still query getIntegrationRuleIndex()/getBasisIndex()
-      // and then read workset.int_rules, workset.bases, ir_degrees, or
-      // basis_names. Lazy construction appends to those metadata vectors on
-      // demand, so each workset needs its own vectors to keep legacy indices
-      // local to that workset. Remove this block when the deprecated direct
-      // vector/index access path is retired in favor of descriptor getters.
-      wkst.ir_degrees = rcp(new vector<int>(0));
-      wkst.basis_names = rcp(new vector<string>(0));
-
       wkst.setup(elementBlock,
                  cell_topology,
                  wkst.cell_node_coordinates,
@@ -548,9 +524,6 @@ panzer::buildEdgeWorksets(const WorksetNeeds & needs_a,
   if(total_num_cells==0) {
 
      // Setup integration rules and basis
-     RCP<std::vector<int> > ir_degrees = rcp(new std::vector<int>(0));
-     RCP<std::vector<std::string> > basis_names = rcp(new std::vector<std::string>(0));
-
      worksets.resize(1);
      std::vector<panzer::Workset>::iterator i = worksets.begin();
 
@@ -559,8 +532,6 @@ panzer::buildEdgeWorksets(const WorksetNeeds & needs_a,
      i->details(1).block_id = eblock_b;
 
      i->num_cells = 0;
-     i->ir_degrees = ir_degrees;
-     i->basis_names = basis_names;
 
      for(std::size_t j=0;j<needs_a.int_rules.size();j++) {
 
@@ -568,8 +539,7 @@ panzer::buildEdgeWorksets(const WorksetNeeds & needs_a,
          rcp(new panzer::IntegrationValues2<double>("",true));
        iv2->setupArrays(needs_a.int_rules[j]);
 
-       ir_degrees->push_back(needs_a.int_rules[j]->cubature_degree);
-       i->int_rules.push_back(iv2);
+       i->addIntegrationValues(iv2);
      }
 
      // Need to create all combinations of basis/ir pairings
@@ -582,9 +552,9 @@ panzer::buildEdgeWorksets(const WorksetNeeds & needs_a,
 	 RCP<panzer::BasisValues2<double> > bv2 =
 	   rcp(new panzer::BasisValues2<double>("",true,true));
 	 bv2->setupArrays(b_layout);
-	 i->bases.push_back(bv2);
 
-	 basis_names->push_back(b_layout->name());
+	 const panzer::IntegrationDescriptor integration_description(*needs_a.int_rules[j]);
+	 i->addBasisValues(integration_description, bv2);
        }
 
      }

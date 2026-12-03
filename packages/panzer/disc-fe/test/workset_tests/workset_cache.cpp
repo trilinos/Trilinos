@@ -94,28 +94,23 @@ TEUCHOS_UNIT_TEST(workset_cache, integration_values_by_descriptor)
   const IntegrationDescriptor other_descriptor(3, IntegrationDescriptor::VOLUME);
 
   const IntegrationValues2<double> * values = &workset.getIntegrationValues(descriptor);
-  TEST_EQUALITY(workset.int_rules.size(), 1);
-  TEST_EQUALITY(workset.int_rules[0].get(), values);
+  TEST_EQUALITY(workset.numIntegrationValues(), 1);
 
   const IntegrationValues2<double> * values_again = &workset.getIntegrationValues(descriptor);
   TEST_EQUALITY(values, values_again);
-  TEST_EQUALITY(workset.int_rules.size(), 1);
-  TEST_EQUALITY(workset.int_rules[0].get(), values_again);
+  TEST_EQUALITY(workset.numIntegrationValues(), 1);
 
   const IntegrationValues2<double> * other_values = &workset.getIntegrationValues(other_descriptor);
   TEST_INEQUALITY(values, other_values);
-  TEST_EQUALITY(workset.int_rules.size(), 2);
-  TEST_EQUALITY(workset.int_rules[1].get(), other_values);
+  TEST_EQUALITY(workset.numIntegrationValues(), 2);
 
   const IntegrationValues2<double> * lazy_values = &workset.getIntegrationValues(descriptor, true);
   TEST_INEQUALITY(values, lazy_values);
-  TEST_EQUALITY(workset.int_rules.size(), 3);
-  TEST_EQUALITY(workset.int_rules[2].get(), lazy_values);
+  TEST_EQUALITY(workset.numIntegrationValues(), 3);
 
   const IntegrationValues2<double> * lazy_values_again = &workset.getIntegrationValues(descriptor, true);
   TEST_EQUALITY(lazy_values, lazy_values_again);
-  TEST_EQUALITY(workset.int_rules.size(), 3);
-  TEST_EQUALITY(workset.int_rules[2].get(), lazy_values_again);
+  TEST_EQUALITY(workset.numIntegrationValues(), 3);
 }
 
 TEUCHOS_UNIT_TEST(workset_cache, basis_values_by_descriptor)
@@ -129,28 +124,23 @@ TEUCHOS_UNIT_TEST(workset_cache, basis_values_by_descriptor)
   const BasisDescriptor other_basis_descriptor(2, "HGrad");
 
   BasisValues2<double> * values = &workset.getBasisValues(basis_descriptor, integration_descriptor);
-  TEST_EQUALITY(workset.bases.size(), 1);
-  TEST_EQUALITY(workset.bases[0].get(), values);
+  TEST_EQUALITY(workset.numBasisValues(), 1);
 
   BasisValues2<double> * values_again = &workset.getBasisValues(basis_descriptor, integration_descriptor);
   TEST_EQUALITY(values, values_again);
-  TEST_EQUALITY(workset.bases.size(), 1);
-  TEST_EQUALITY(workset.bases[0].get(), values_again);
+  TEST_EQUALITY(workset.numBasisValues(), 1);
 
   BasisValues2<double> * other_values = &workset.getBasisValues(other_basis_descriptor, integration_descriptor);
   TEST_INEQUALITY(values, other_values);
-  TEST_EQUALITY(workset.bases.size(), 2);
-  TEST_EQUALITY(workset.bases[1].get(), other_values);
+  TEST_EQUALITY(workset.numBasisValues(), 2);
 
   BasisValues2<double> * lazy_values = &workset.getBasisValues(basis_descriptor, integration_descriptor, true);
   TEST_INEQUALITY(values, lazy_values);
-  TEST_EQUALITY(workset.bases.size(), 3);
-  TEST_EQUALITY(workset.bases[2].get(), lazy_values);
+  TEST_EQUALITY(workset.numBasisValues(), 3);
 
   BasisValues2<double> * lazy_values_again = &workset.getBasisValues(basis_descriptor, integration_descriptor, true);
   TEST_EQUALITY(lazy_values, lazy_values_again);
-  TEST_EQUALITY(workset.bases.size(), 3);
-  TEST_EQUALITY(workset.bases[2].get(), lazy_values_again);
+  TEST_EQUALITY(workset.numBasisValues(), 3);
 
   const IntegrationDescriptor cv_side_descriptor(0, IntegrationDescriptor::CV_SIDE);
   BasisValues2<double> * cv_side_values = nullptr;
