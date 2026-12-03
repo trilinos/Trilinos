@@ -57,7 +57,7 @@ class PhiEvaluatorTaylor
    * @param expansionOrder Number of operator-power updates after the initial
    * \f$j=0\f$ term.
    */
-  void setExpansionOrder(const int expansionOrder) { expansionOrder_ = expansionOrder; }
+  void setExpansionOrder(const int expansionOrder);
 
   /** \brief Returns the int Taylor degree \f$N>0\f$. */
   int getExpansionOrder() const { return expansionOrder_; }

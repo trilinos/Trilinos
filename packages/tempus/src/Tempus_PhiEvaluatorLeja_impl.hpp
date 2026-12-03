@@ -296,9 +296,8 @@ Thyra::SolveStatus<Scalar> PhiEvaluatorLeja<Scalar>::computeLinOpPhi(const int p
       TEUCHOS_ASSERT(false);
     }
 
-    // TODO: refine this and make dependent on Scalar type
-    const Scalar cutoff = 1e22;
-    if (overflow > cutoff) {
+    const magScalar cutoff = 1.0e6 / ST::eps();
+    if (overflow > cutoff || norm_vm_k > 0.01 * ST::rmax()) {
       sStatus.achievedTol = norm_d_k;
       sStatus.solveStatus = Thyra::SOLVE_STATUS_UNCONVERGED;
       break;
@@ -410,6 +409,13 @@ void PhiEvaluatorLeja<Scalar>::setExpansionOrder(const int expansionOrder)
       expansionOrder <= 0,
       std::invalid_argument,
       "setExpansionOrder: order must be positive.");
+
+  // divided differences are slow beyond 1000 for now. consider increasing in the future
+  constexpr int MAX_EXPANSION = 1000;
+  TEUCHOS_TEST_FOR_EXCEPTION(
+      expansionOrder > MAX_EXPANSION,
+      std::invalid_argument,
+      "setExpansionOrder: order must be less than or equal to " << MAX_EXPANSION << ".");
 
   expansionOrder_ = expansionOrder;
 
