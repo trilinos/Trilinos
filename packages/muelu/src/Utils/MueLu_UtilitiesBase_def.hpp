@@ -12,6 +12,7 @@
 
 #include "BelosPseudoBlockCGSolMgr.hpp"
 #include "KokkosKernels_ArithTraits.hpp"
+#include "Kokkos_DualView.hpp"
 #include "MueLu_ConfigDefs.hpp"
 
 #include "MueLu_UtilitiesBase_decl.hpp"
@@ -44,6 +45,7 @@
 #include "Teuchos_RCPDecl.hpp"
 #include "Teuchos_TestForException.hpp"
 #include "Xpetra_CrsMatrixFactory.hpp"
+#include "Tpetra_idot.hpp"
 
 #include <KokkosKernels_Handle.hpp>
 #include <KokkosGraph_RCM.hpp>
@@ -992,52 +994,47 @@ UtilitiesBase<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   auto q_z      = Xpetra::MultiVectorFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::Build(A.getDomainMap(), 2, true);
   RCP<Vector> q = q_z->getVectorNonConst(0);
   RCP<Vector> z = q_z->getVectorNonConst(1);
-  RCP<Vector> r = Xpetra::VectorFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::Build(A.getRangeMap(), true);
-
-  auto replicated_map = Xpetra::MapFactory<LocalOrdinal, GlobalOrdinal, Node>::createLocalMap(A.getDomainMap()->lib(), 2, A.getDomainMap()->getComm());
-  auto prod           = Xpetra::VectorFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::Build(replicated_map, false);
 
   z->setSeed(seed);    // seed random number generator
   z->randomize(true);  // use Xpetra implementation: -> same results for Epetra and Tpetra
-
-  Teuchos::Array<Magnitude> norms(1);
 
   typedef Teuchos::ScalarTraits<Scalar> STS;
 
   const Scalar zero = STS::zero(), one = STS::one();
 
   Scalar lambda = zero;
-  z->norm2(norms);
-  Magnitude normz    = norms[0];
-  Magnitude residual = Teuchos::ScalarTraits<Magnitude>::rmax();
+
+  using vec_type = Tpetra::MultiVector<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
+  Kokkos::View<typename vec_type::dot_type*, typename vec_type::device_type> dots_d(Kokkos::ViewAllocateWithoutInitializing("result"), 2);
+  auto dots_h = Kokkos::create_mirror_view(dots_d);
+
+  auto q_z_tpetra = toTpetra(q_z);
+  auto z_tpetra   = q_z_tpetra->getVectorNonConst(1);
+
+  auto req = Tpetra::idot(dots_d, *q_z_tpetra, *z_tpetra);
 
   // power iteration
   for (int iter = 0; iter < niters; ++iter) {
-    q->update(one / normz, *z, zero);  // Set q = z / normz
-    A.apply(*q, *z);                   // Compute z = A*q
+    A.apply(*z, *q);  // Compute q = A*z
     if (diagInvVec != Teuchos::null)
-      z->elementWiseMultiply(one, *diagInvVec, *z, zero);
+      q->elementWiseMultiply(one, *diagInvVec, *q, zero);  // q := D^{-1}*q
 
-    // Approximate maximum eigenvalue: lamba = dot(q,z)
-    prod->multiply(Teuchos::CONJ_TRANS, Teuchos::NO_TRANS, one, *q_z, *z, zero);
-    {
-      auto dots = prod->getLocalViewHost(Tpetra::Access::ReadOnly);
-      lambda    = dots(0, 0);
-      normz     = Teuchos::ScalarTraits<Magnitude>::squareroot(STS::magnitude(dots(1, 0)));
-    }
+    req->wait();
+    Kokkos::deep_copy(dots_h, dots_d);
+    Magnitude normz = Teuchos::ScalarTraits<Magnitude>::squareroot(STS::magnitude(dots_h(1)));
 
-    if ((iter > 0) && (iter % 100 == 0)) {
-      r->update(one, *z, -lambda, *q, zero);  // Compute A*q - lambda*q
-      r->norm2(norms);
-      residual = STS::magnitude(norms[0] / lambda);
-      out << "Iter = " << iter
-          << "  Lambda = " << lambda
-          << "  Residual of A*q - lambda*q = " << residual
-          << std::endl;
-    }
-    if (residual < tolerance)
-      break;
+    // Now q = D^{-1}*A*z.
+    req = Tpetra::idot(dots_d, *q_z_tpetra, *z_tpetra);
+
+    if (iter + 1 < niters)
+      z->update(one / normz, *q, zero);  // Set z = q / normz
   }
+
+  // Approximate maximum eigenvalue: lamba = dot(q,z) / dot(z,z)
+  req->wait();
+  Kokkos::deep_copy(dots_h, dots_d);
+  lambda = dots_h(0) / dots_h(1);
+
   return lambda;
 }
 
