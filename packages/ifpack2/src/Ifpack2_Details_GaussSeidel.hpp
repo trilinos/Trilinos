@@ -93,24 +93,33 @@ struct GaussSeidel {
     blockSize = A_->getBlockSize();
   }
 
-  template <bool useApplyRows, bool multipleRHS, bool omegaNotOne>
-  void applyImpl(const const_values_t& Avalues, const const_rowmap_t& Arowmap, const const_entries_t& Aentries, multivector_type& x, const multivector_type& b, Tpetra::ESweepDirection direction) {
-    // note: direction is either Forward or Backward (Symmetric is handled in apply())
-    LO numApplyRows = useApplyRows ? (LO)applyRows.size() : numRows;
+  template <bool useApplyRows, bool multipleRHS, bool omegaNotOne, bool forward>
+  void applyImpl(const const_values_t& Avalues, const const_rowmap_t& Arowmap, const const_entries_t& Aentries, multivector_type& x, const multivector_type& b) {
+    LO numApplyRows;
+    if constexpr (useApplyRows)
+      numApplyRows = (LO)applyRows.size();
+    else
+      numApplyRows = numRows;
     // note: inverseDiagMV always has only one column
     auto inverseDiag = Kokkos::subview(inverseDiagVec->getLocalViewHost(Tpetra::Access::ReadOnly), Kokkos::ALL(), 0);
-    bool forward     = direction == Tpetra::Forward;
-    if (multipleRHS) {
+    if constexpr (multipleRHS) {
       LO numVecs = x.getNumVectors();
       Teuchos::Array<IST> accum(numVecs);
       auto xlcl = x.get2dViewNonConst();
       auto blcl = b.get2dView();
       for (LO i = 0; i < numApplyRows; i++) {
         LO row;
-        if (forward)
-          row = useApplyRows ? applyRows[i] : i;
-        else
-          row = useApplyRows ? applyRows[numApplyRows - 1 - i] : numApplyRows - 1 - i;
+        if constexpr (forward) {
+          if constexpr (useApplyRows)
+            row = applyRows[i];
+          else
+            row = i;
+        } else {
+          if constexpr (useApplyRows)
+            row = applyRows[numApplyRows - 1 - i];
+          else
+            row = numApplyRows - 1 - i;
+        }
         for (LO k = 0; k < numVecs; k++) {
           accum[k] = KAT::zero();
         }
@@ -138,10 +147,17 @@ struct GaussSeidel {
       auto dlcl = Kokkos::subview(inverseDiagVec->getLocalViewHost(Tpetra::Access::ReadOnly), Kokkos::ALL(), 0);
       for (LO i = 0; i < numApplyRows; i++) {
         LO row;
-        if (forward)
-          row = useApplyRows ? applyRows[i] : i;
-        else
-          row = useApplyRows ? applyRows[numApplyRows - 1 - i] : numApplyRows - 1 - i;
+        if constexpr (forward) {
+          if constexpr (useApplyRows)
+            row = applyRows[i];
+          else
+            row = i;
+        } else {
+          if constexpr (useApplyRows)
+            row = applyRows[numApplyRows - 1 - i];
+          else
+            row = numApplyRows - 1 - i;
+        }
         IST accum       = KAT::zero();
         Offset rowBegin = Arowmap(row);
         Offset rowEnd   = Arowmap(row + 1);
@@ -150,7 +166,7 @@ struct GaussSeidel {
         }
         // Update x
         IST dinv = dlcl(row);
-        if (omegaNotOne)
+        if constexpr (omegaNotOne)
           xlcl(row) += omega * dinv * (blcl(row) - accum);
         else
           xlcl(row) += dinv * (blcl(row) - accum);
@@ -258,17 +274,31 @@ struct GaussSeidel {
       Aentries  = Alcl.graph.entries;
     }
     if (applyRows.is_null()) {
-      if (x.getNumVectors() > 1)
-        this->template applyImpl<false, true, true>(Avalues, Arowmap, Aentries, x, b, direction);
-      else {
-        // Optimize for the all-rows, single vector, omega = 1 case
-        if (omega == KAT::one())
-          this->template applyImpl<false, false, false>(Avalues, Arowmap, Aentries, x, b, direction);
+      // note: direction is either Forward or Backward (Symmetric is handled above)
+      if (x.getNumVectors() > 1) {
+        if (direction == Tpetra::Forward)
+          this->template applyImpl<false, true, true, true>(Avalues, Arowmap, Aentries, x, b);
         else
-          this->template applyImpl<false, false, true>(Avalues, Arowmap, Aentries, x, b, direction);
+          this->template applyImpl<false, true, true, false>(Avalues, Arowmap, Aentries, x, b);
+      } else {
+        // Optimize for the all-rows, single vector, omega = 1 case
+        if (omega == KAT::one()) {
+          if (direction == Tpetra::Forward)
+            this->template applyImpl<false, false, false, true>(Avalues, Arowmap, Aentries, x, b);
+          else
+            this->template applyImpl<false, false, false, false>(Avalues, Arowmap, Aentries, x, b);
+        } else {
+          if (direction == Tpetra::Forward)
+            this->template applyImpl<false, false, true, true>(Avalues, Arowmap, Aentries, x, b);
+          else
+            this->template applyImpl<false, false, true, false>(Avalues, Arowmap, Aentries, x, b);
+        }
       }
     } else {
-      this->template applyImpl<true, true, true>(Avalues, Arowmap, Aentries, x, b, direction);
+      if (direction == Tpetra::Forward)
+        this->template applyImpl<true, true, true, true>(Avalues, Arowmap, Aentries, x, b);
+      else
+        this->template applyImpl<true, true, true, false>(Avalues, Arowmap, Aentries, x, b);
     }
   }
 
