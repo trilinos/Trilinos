@@ -49,6 +49,7 @@ using Teuchos::rcp;
 
 #include "user_app_EquationSetFactory.hpp"
 
+#include <cmath>
 #include <cstdio> // for get char
 #include <vector>
 #include <string>
@@ -60,6 +61,7 @@ namespace panzer {
   Teuchos::RCP<panzer::PureBasis> buildBasis(std::size_t worksetSize,const std::string & basisName);
   void testInitialization(const Teuchos::RCP<Teuchos::ParameterList>& ipb, int integration_order);
   Teuchos::RCP<panzer_stk::STK_Interface> buildMesh(int elemX,int elemY);
+  Teuchos::RCP<panzer_stk::STK_Interface> buildManualOrientationMesh();
   Teuchos::RCP<panzer::IntegrationRule> buildIR(std::size_t worksetSize,int cubature_degree);
 
   TEUCHOS_UNIT_TEST(point_values_evaluator, eval)
@@ -509,6 +511,156 @@ namespace panzer {
     }
   }
 
+  TEUCHOS_UNIT_TEST(basis_values_evaluator, eval_vector_multiple_worksets)
+  {
+    const std::size_t workset_size = 1;
+    const std::string fieldName = "V";
+
+    Teuchos::RCP<panzer_stk::STK_Interface> mesh = buildManualOrientationMesh();
+
+    // build input physics block
+    Teuchos::RCP<panzer::PureBasis> basis_edge = buildBasis(workset_size,"HCurl");
+
+    int integration_order = 4;
+    Teuchos::RCP<Teuchos::ParameterList> ipb = Teuchos::parameterList();
+    testInitialization(ipb,integration_order);
+
+    std::string eBlockID = "eblock-0_0";
+    Teuchos::RCP<user_app::MyFactory> eqset_factory = Teuchos::rcp(new user_app::MyFactory);
+    panzer::CellData cellData(workset_size,mesh->getCellTopology("eblock-0_0"));
+    Teuchos::RCP<panzer::GlobalData> gd = panzer::createGlobalData();
+    Teuchos::RCP<panzer::PhysicsBlock> physicsBlock =
+      Teuchos::rcp(new PhysicsBlock(ipb,eBlockID,integration_order,cellData,eqset_factory,gd,false));
+
+    std::map<std::string,WorksetNeeds> needs;
+    needs[physicsBlock->elementBlockID()] = physicsBlock->getWorksetNeeds();
+
+    const RCP<panzer::ConnManager>
+      conn_manager = rcp(new panzer_stk::STKConnManager(mesh));
+
+    RCP<panzer::DOFManager> dof_manager
+        = rcp(new panzer::DOFManager(conn_manager,MPI_COMM_WORLD));
+
+    {
+      RCP<panzer::Intrepid2FieldPattern> hcurl_field_pattern = rcp(new panzer::Intrepid2FieldPattern(basis_edge->getIntrepid2Basis()));
+      dof_manager->addField(physicsBlock->elementBlockID(), fieldName, hcurl_field_pattern);
+    }
+    dof_manager->setOrientationsRequired(true);
+    dof_manager->buildGlobalUnknowns();
+
+    RCP<panzer_stk::WorksetFactory> wkstFactory
+       = rcp(new panzer_stk::WorksetFactory(mesh));
+    RCP<panzer::WorksetContainer> wkstContainer
+       = rcp(new panzer::WorksetContainer(wkstFactory,needs));
+    wkstContainer->setGlobalIndexer(dof_manager);
+    wkstContainer->setWorksetSize(workset_size);
+
+    Teuchos::RCP<std::vector<panzer::Workset> > work_sets = wkstContainer->getWorksets(blockDescriptor(physicsBlock->elementBlockID()));
+    TEST_COMPARE(work_sets->size(),>,1);
+
+    Teuchos::RCP<panzer::IntegrationRule> point_rule = buildIR(workset_size,integration_order);
+    panzer::IntegrationValues2<double> int_values("",true);
+    int_values.setupArrays(point_rule);
+    int_values.evaluateValues((*work_sets)[0].cell_node_coordinates);
+    auto userArray = int_values.getUniformCubaturePointsRef();
+
+    Teuchos::RCP<panzer::BasisIRLayout> layout = Teuchos::rcp(new panzer::BasisIRLayout(basis_edge,*point_rule));
+
+    PHX::FieldManager<panzer::Traits> fm;
+
+    {
+       Teuchos::ParameterList input;
+       input.set("Name",  "HCurl:1 Orientation");
+       input.set("Value", 1.0);
+       input.set("Data Layout", basis_edge->functional);
+       Teuchos::RCP< PHX::Evaluator<panzer::Traits> > evaluator
+          = rcp(new panzer::Constant<panzer::Traits::Jacobian,panzer::Traits>(input));
+       fm.registerEvaluator<panzer::Traits::Jacobian>(evaluator);
+    }
+    {
+       Teuchos::RCP<PHX::Evaluator<panzer::Traits> > evaluator
+          = Teuchos::rcp(new panzer::PointValues_Evaluator<panzer::Traits::Jacobian,panzer::Traits>(point_rule,userArray));
+       fm.registerEvaluator<panzer::Traits::Jacobian>(evaluator);
+    }
+    {
+       Teuchos::RCP<PHX::Evaluator<panzer::Traits> > evaluator
+          = Teuchos::rcp(new panzer::BasisValues_Evaluator<panzer::Traits::Jacobian,panzer::Traits>(point_rule,basis_edge));
+
+       TEST_EQUALITY(evaluator->evaluatedFields().size(),4);
+
+       fm.registerEvaluator<panzer::Traits::Jacobian>(evaluator);
+       fm.requireField<panzer::Traits::Jacobian>(*evaluator->evaluatedFields()[0]);
+    }
+
+    std::vector<PHX::index_size_type> derivative_dimensions;
+    derivative_dimensions.push_back(4);
+    fm.setKokkosExtendedDataTypeDimensions<panzer::Traits::Jacobian>(derivative_dimensions);
+
+    panzer::Traits::SD sd;
+    sd.orientations_ = wkstContainer->getOrientations();
+    TEST_ASSERT(not sd.orientations_.is_null());
+    fm.postRegistrationSetup(sd);
+
+    PHX::MDField<panzer::Traits::Residual::ScalarT,Cell,BASIS,IP,Dim>
+       basis(basis_edge->name()+"_"+point_rule->getName()+"_basis",layout->basis_grad);
+    PHX::MDField<panzer::Traits::Residual::ScalarT,Cell,BASIS,IP>
+       curl_basis(basis_edge->name()+"_"+point_rule->getName()+"_curl_basis",layout->basis);
+
+    fm.getFieldData<panzer::Traits::Jacobian,panzer::Traits::Residual::ScalarT,Cell,BASIS,IP,Dim>(basis);
+    fm.getFieldData<panzer::Traits::Jacobian,panzer::Traits::Residual::ScalarT,Cell,BASIS,IP>(curl_basis);
+
+    const auto basis_descriptor = panzer::BasisDescriptor(basis_edge->order(), basis_edge->type());
+
+    std::vector<double> first_orientation;
+    std::vector<double> second_orientation;
+    dof_manager->getElementOrientation(0,first_orientation);
+    dof_manager->getElementOrientation(1,second_orientation);
+    TEST_EQUALITY(first_orientation.size(),static_cast<std::size_t>(basis_edge->cardinality()));
+    TEST_EQUALITY(second_orientation.size(),static_cast<std::size_t>(basis_edge->cardinality()));
+
+    bool orientations_differ = false;
+    for(std::size_t i=0; i<first_orientation.size(); ++i)
+      if(first_orientation[i] != second_orientation[i])
+        orientations_differ = true;
+
+    TEST_ASSERT(orientations_differ);
+
+    for(std::size_t w=0; w<work_sets->size(); ++w) {
+      panzer::Workset & workset = (*work_sets)[w];
+      workset.alpha = 0.0;
+      workset.beta = 0.0;
+      workset.time = 0.0;
+      workset.evaluate_transient_terms = false;
+
+      fm.evaluateFields<panzer::Traits::Jacobian>(workset);
+
+      const auto & expected_bases = workset.getBasisValues(basis_descriptor, *point_rule, panzer::useLazyWorksetEvaluation());
+      auto expected_basis_vector = expected_bases.getVectorBasisValues(panzer::WeightBasis::No);
+      auto expected_curl_basis_scalar = expected_bases.getCurl2DVectorBasis(panzer::WeightBasis::No);
+
+      auto basis_h = Kokkos::create_mirror_view(basis.get_view());
+      Kokkos::deep_copy(basis_h, basis.get_view());
+      auto expected_basis_vector_view = PHX::as_view(expected_basis_vector);
+      auto expected_basis_vector_h = Kokkos::create_mirror_view(expected_basis_vector_view);
+      Kokkos::deep_copy(expected_basis_vector_h, expected_basis_vector_view);
+      for(int cell=0; cell<workset.num_cells; ++cell)
+        for(int basis_index=0; basis_index<basis_edge->cardinality(); ++basis_index)
+          for(unsigned int ip=0; ip<expected_basis_vector.extent(2); ++ip)
+            for(unsigned int dim=0; dim<expected_basis_vector.extent(3); ++dim)
+              TEST_FLOATING_EQUALITY(expected_basis_vector_h(cell,basis_index,ip,dim),basis_h(cell,basis_index,ip,dim),1e-10);
+
+      auto curl_basis_h = Kokkos::create_mirror_view(curl_basis.get_view());
+      Kokkos::deep_copy(curl_basis_h, curl_basis.get_view());
+      auto expected_curl_basis_scalar_view = PHX::as_view(expected_curl_basis_scalar);
+      auto expected_curl_basis_scalar_h = Kokkos::create_mirror_view(expected_curl_basis_scalar_view);
+      Kokkos::deep_copy(expected_curl_basis_scalar_h,expected_curl_basis_scalar_view);
+      for(int cell=0; cell<workset.num_cells; ++cell)
+        for(int basis_index=0; basis_index<basis_edge->cardinality(); ++basis_index)
+          for(unsigned int ip=0; ip<expected_curl_basis_scalar.extent(2); ++ip)
+            TEST_FLOATING_EQUALITY(expected_curl_basis_scalar_h(cell,basis_index,ip),curl_basis_h(cell,basis_index,ip),1e-10);
+    }
+  }
+
   TEUCHOS_UNIT_TEST(dof_point_values_evaluator, eval)
   {
     typedef Intrepid2::Basis<PHX::Device,double,double> IntrepidBasis;
@@ -706,6 +858,61 @@ namespace panzer {
     factory.setParameterList(pl);
     RCP<panzer_stk::STK_Interface> mesh = factory.buildUncommitedMesh(MPI_COMM_WORLD);
     factory.completeMeshConstruction(*mesh,MPI_COMM_WORLD);
+
+    return mesh;
+  }
+
+  Teuchos::RCP<panzer_stk::STK_Interface> buildManualOrientationMesh()
+  {
+    const CellTopologyData * ctd = shards::getCellTopologyData< shards::Quadrilateral<4> >();
+
+    Teuchos::RCP<panzer_stk::STK_Interface> mesh = Teuchos::rcp(new panzer_stk::STK_Interface(2));
+    mesh->addElementBlock("eblock-0_0",ctd);
+
+    mesh->initialize(MPI_COMM_WORLD);
+    mesh->beginModification();
+
+    std::vector<double> coord(2);
+    stk::mesh::Part * block = mesh->getElementBlockPart("eblock-0_0");
+
+    coord[0] = 0.0; coord[1] = 0.0;
+    mesh->addNode(1,coord);
+
+    coord[0] = 1.0; coord[1] = 0.0;
+    mesh->addNode(2,coord);
+
+    coord[0] = 1.0; coord[1] = 1.0;
+    mesh->addNode(3,coord);
+
+    coord[0] = 0.0; coord[1] = 1.0;
+    mesh->addNode(4,coord);
+
+    coord[0] = 2.0; coord[1] = 1.0;
+    mesh->addNode(5,coord);
+
+    coord[0] = 2.0; coord[1] = 0.0;
+    mesh->addNode(10,coord);
+
+    {
+      std::vector<stk::mesh::EntityId> nodes(4);
+      nodes[0] = 1;
+      nodes[1] = 2;
+      nodes[2] = 3;
+      nodes[3] = 4;
+      mesh->addElement(panzer_stk::buildElementDescriptor(1,nodes),block);
+    }
+
+    {
+      std::vector<stk::mesh::EntityId> nodes(4);
+      nodes[0] = 2;
+      nodes[1] = 10;
+      nodes[2] = 5;
+      nodes[3] = 3;
+      mesh->addElement(panzer_stk::buildElementDescriptor(2,nodes),block);
+    }
+
+    mesh->endModification();
+    mesh->buildLocalElementIDs();
 
     return mesh;
   }

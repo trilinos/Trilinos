@@ -135,6 +135,14 @@ evaluateValues(const PHX::MDField<const Scalar,IP,Dim> & cub_points,
 
   setupUniform(basis_layout, cub_points, jac, jac_det, jac_inv, in_num_cells);
 
+  // The deprecated eager-evaluation path applies orientations explicitly through
+  // applyOrientations(). Discard any stale stored orientations before forcing
+  // eager recomputation so reused BasisValues2 objects do not reapply a previous
+  // workset-local orientation subset during lazy getter evaluation.
+  orientations_.clear();
+  num_orientations_cells_ = 0;
+  orientations_applied_ = false;
+
   const auto elmtspace = getElementSpace();
   const int num_dims = jac.extent(2);
 
@@ -254,6 +262,15 @@ evaluateValues(const PHX::MDField<const Scalar,Cell,IP,Dim> & cub_points,
   cell_node_coordinates_ = node_coordinates;
 
   setup(basis_layout, cub_points, jac, jac_det, jac_inv, in_num_cells);
+
+  // The deprecated eager-evaluation path applies orientations explicitly through
+  // applyOrientations(). Discard any stale stored orientations before forcing
+  // eager recomputation so reused BasisValues2 objects do not reapply a previous
+  // workset-local orientation subset during lazy getter evaluation.
+  orientations_.clear();
+  num_orientations_cells_ = 0;
+  orientations_applied_ = false;
+
   if(weighted_measure.size() > 0)
     setWeightedMeasure(weighted_measure);
 
