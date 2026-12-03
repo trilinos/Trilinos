@@ -130,6 +130,14 @@ void CDR_Test(const Comm& comm, const int commSize, Teuchos::FancyOStream& out,
           .set("PFD Method", "CN");
     }
 
+#ifdef HAVE_TEMPUS_ANASAZI
+    // Test the auto adaptation of the Leja ellipse
+    auto& stepperList = pl->sublist("Demo Stepper");
+    stepperList.set("Adapt PhiEvaluator Interval", 1000);
+    auto& eigList = phiList.sublist("Eigensolver");
+    eigList.set("Num Eigenvalues", 50);
+#endif
+
     // Show information on setup:
     integrator = Tempus::createIntegratorBasic<double>(pl, model);
     integrator->describe(out, Teuchos::VERB_MEDIUM);

@@ -132,7 +132,6 @@ PhiEvaluator<Scalar>::getValidParametersBasic() const
   pl->sublist("Eigensolver");
   pl->sublist("Eigensolver").set("Which", "LM");
   pl->sublist("Eigensolver").set("Block Size", 2);
-  pl->sublist("Eigensolver").set("Num Blocks", 16);
   pl->sublist("Eigensolver").set("Maximum Restarts", 50);
   pl->sublist("Eigensolver").set("Convergence Tolerance", 0.08);
   pl->sublist("Eigensolver").set("Relative Convergence Tolerance", true);
@@ -899,6 +898,12 @@ void PhiLinearSolver<Scalar>::computeJacobianSpectrumBounds(double& a, double& b
   const int denseFallbackDim = eigensolverPL_->get<int>("Dense Fallback Dimension", 64);
   const int dim              = static_cast<int>(jacobianMatrix_->domain()->dim());
 
+  constexpr int MIN_DENSE = 16, MAX_DENSE = 64;
+  TEUCHOS_TEST_FOR_EXCEPTION(
+      denseFallbackDim > MAX_DENSE || denseFallbackDim < MIN_DENSE,
+      std::invalid_argument,
+      "computeJacobianSpectrumBounds: do not use 'Dense Fallback Dimension' larger than " << MAX_DENSE << " or smaller than " << MIN_DENSE << ".");
+
   // MinvJ = M^{-1}*J LinOp
   Teuchos::RCP<const OP> MinvJ =
       Thyra::scale<Scalar>(-1.0, Thyra::multiply<Scalar>(inverseMassMatrix_, jacobianMatrix_));
@@ -934,13 +939,20 @@ void PhiLinearSolver<Scalar>::computeJacobianSpectrumBounds(double& a, double& b
   const bool relConvTol   = eigensolverPL_->get<bool>("Relative Convergence Tolerance", true);
   const std::string which = eigensolverPL_->get<std::string>("Which", "LM");
 
-  // Estimate up to the first nev eigenvalues
-  const int nev       = std::min(inev, dim - 1);
-  const int numBlocks = std::min(2 * nev, dim);
+  const int max_inev = dim - 1;
+  TEUCHOS_TEST_FOR_EXCEPTION(
+      inev < 2 || inev > max_inev,
+      std::invalid_argument,
+      "computeJacobianSpectrumBounds: 'Num Eigenvalues' " << inev << " must be between 2 and " << max_inev << ".");
+
+  // Estimate up to the first nev eigenvalues (safeguarded by max_inev)
+  const int nev        = std::min(inev, max_inev);
+  const int numBlocks  = std::min(2 * nev + 2, dim - 2) / blockSize;
+  const int krylov_dim = blockSize * numBlocks;
 
   TEUCHOS_TEST_FOR_EXCEPTION(
-      (blockSize * numBlocks) <= nev, std::logic_error,
-      "computeJacobianSpectrumBounds: requested number of eigenvalues (" << nev << "). System dim (" << dim << "). The blockSize=" << blockSize << " or numBlocks=" << numBlocks << " is too small. numBlocks*blockSize > nev is required.");
+      krylov_dim <= nev || numBlocks < 3, std::logic_error,
+      "computeJacobianSpectrumBounds: requested number of eigenvalues (" << nev << ") for system dim (" << dim << "). With blockSize=" << blockSize << " we obtained maximum numBlocks=" << numBlocks << ", which is too small. numBlocks*blockSize > nev and numBlocks >= 3 is required. Reduce 'Num Eigenvalues' or 'Block Size'");
 
   // Init eigenvec multivector: warmstart from previous eigenvectors if available
   Teuchos::RCP<MV> initVec;
@@ -1009,6 +1021,7 @@ void PhiLinearSolver<Scalar>::computeJacobianSpectrumBounds(double& a, double& b
   a = std::min(0.0, a_val);
   b = std::max(0.0, b_val);
   c = c_val;
+
 #else
   TEUCHOS_TEST_FOR_EXCEPTION(
       true, std::logic_error,

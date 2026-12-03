@@ -150,6 +150,8 @@ void StepperExponential<Scalar>::setStepperExponentialValues(
     // set the validated values, or their defaults
     this->setStepperValues(pl);
     this->setVerbLevel(verb);
+    phiEvaluator_->setVerbLevel(verb);
+
     temporalFiniteDifferenceEps_   = pl->get<double>("Epsilon for RHS finite difference");
     operatorLinearizationInterval_ = pl->get<int>("Operator Linearization Interval");
     adaptPhiEvaluatorInterval_     = pl->get<int>("Adapt PhiEvaluator Interval");
