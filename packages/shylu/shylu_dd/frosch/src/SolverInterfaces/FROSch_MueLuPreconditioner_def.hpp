@@ -49,14 +49,16 @@ namespace FROSch {
         FROSCH_ASSERT(this->IsComputed_,"FROSch::MueLuPreconditioner: !this->IsComputed_.");
 
         if (Y_.is_null()) Y_ = XMultiVectorFactory::Build(y.getMap(),y.getNumVectors());
+        // Each application must start independently of previous applications.
+        Y_->putScalar(ScalarTraits<SC>::zero());
 
         int mgridSweeps = this->ParameterList_->sublist("MueLu").get("mgridSweeps",-1);
         if (mgridSweeps>0) {
-            MueLuHierarchy_->Iterate(x,*Y_,mgridSweeps);
+            MueLuHierarchy_->Iterate(x,*Y_,mgridSweeps,true);
         }
         else{
             typename ScalarTraits<SC>::magnitudeType tol = this->ParameterList_->sublist("MueLu").get("tol",1.e-6);
-            MueLuHierarchy_->Iterate(x,*Y_,tol);
+            MueLuHierarchy_->Iterate(x,*Y_,tol,true);
         }
         y.update(alpha,*Y_,beta);
     }
