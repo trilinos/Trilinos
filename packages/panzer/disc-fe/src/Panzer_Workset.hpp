@@ -171,6 +171,10 @@ namespace panzer {
     getLocalCellIDs() const
     {return cell_local_ids_k;}
 
+    /// Set the orientations interface used by lazy/eager basis-value construction.
+    void
+    setOrientationsInterface(const Teuchos::RCP<const OrientationsInterface> & orientations);
+
     /**
      * \brief Get the subcell connectivity for the workset topology
      *

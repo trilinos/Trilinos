@@ -31,6 +31,16 @@ buildWorksets(const panzer_stk::STK_Interface & mesh,
               const panzer::WorksetNeeds & needs,
               const bool lazy_workset_evaluation)
 {
+  return buildWorksets(mesh, eBlock, needs, lazy_workset_evaluation, Teuchos::null);
+}
+
+Teuchos::RCP<std::vector<panzer::Workset> >
+buildWorksets(const panzer_stk::STK_Interface & mesh,
+              const std::string & eBlock,
+              const panzer::WorksetNeeds & needs,
+              const bool lazy_workset_evaluation,
+              const Teuchos::RCP<const panzer::OrientationsInterface> & orientations)
+{
   using namespace workset_utils;
 
   std::vector<std::string> element_blocks;
@@ -44,7 +54,12 @@ buildWorksets(const panzer_stk::STK_Interface & mesh,
   // this may be processor dependent, so an element block
   // may not have elements and thus no contribution
   // on this processor
-  return panzer::buildWorksets(needs, eBlock, local_cell_ids, cell_node_coordinates, lazy_workset_evaluation);
+  return panzer::buildWorksets(needs,
+                               eBlock,
+                               local_cell_ids,
+                               cell_node_coordinates,
+                               lazy_workset_evaluation,
+                               orientations);
 }
 
 Teuchos::RCP<std::vector<panzer::Workset> >  
@@ -271,6 +286,17 @@ buildBCWorksets(const panzer_stk::STK_Interface & mesh,
                 const std::string & sidesetID,
                 const bool lazy_workset_evaluation)
 {
+  return buildBCWorksets(mesh, needs, eblockID, sidesetID, lazy_workset_evaluation, Teuchos::null);
+}
+
+Teuchos::RCP<std::map<unsigned,panzer::Workset> >
+buildBCWorksets(const panzer_stk::STK_Interface & mesh,
+                const panzer::WorksetNeeds & needs,
+                const std::string & eblockID,
+                const std::string & sidesetID,
+                const bool lazy_workset_evaluation,
+                const Teuchos::RCP<const panzer::OrientationsInterface> & orientations)
+{
   using namespace workset_utils;
   using Teuchos::RCP;
 
@@ -335,8 +361,14 @@ buildBCWorksets(const panzer_stk::STK_Interface & mesh,
       Kokkos::DynRankView<double,PHX::Device> nodes;
       mesh.getElementNodes(local_cell_ids,eblockID,nodes);
 
-      return panzer::buildBCWorkset(needs, eblockID, local_cell_ids, local_side_ids, nodes,
-                                    true, lazy_workset_evaluation);
+      return panzer::buildBCWorkset(needs,
+                                    eblockID,
+                                    local_cell_ids,
+                                    local_side_ids,
+                                    nodes,
+                                    true,
+                                    lazy_workset_evaluation,
+                                    orientations);
   }
   
   return Teuchos::null;

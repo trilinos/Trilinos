@@ -168,7 +168,18 @@ testApplyOrientations(const bool by_container,
   TEST_EQUALITY(worksets->size(), 1);
 
   const auto & workset = (*worksets)[0];
-  const auto & basis_values = workset.getBasisValues(basis,integrator);
+
+  // Lazy workset construction should keep only the lazy basis object in the
+  // cache after orientation setup. The eager twin should not be materialized
+  // until some caller explicitly asks for it.
+  if(needs_type == NeedsType::none) {
+    TEST_EQUALITY(workset.numBasisValues(), 0);
+  }
+  else {
+    TEST_EQUALITY(workset.numBasisValues(), 1);
+  }
+
+  const auto & basis_values = workset.getBasisValues(basis,integrator,true);
 
   // Check to see if the basis values actually has orientations applied
   if(by_factory or by_container){
@@ -176,6 +187,8 @@ testApplyOrientations(const bool by_container,
   } else {
     TEST_ASSERT(not basis_values.orientationsApplied());
   }
+
+  TEST_EQUALITY(workset.numBasisValues(), 1);
 
   // Grab the basis values vector for the given integration points
   const auto basis_vector_device = basis_values.getVectorBasisValues(panzer::WeightBasis::No).get_static_view();
@@ -222,6 +235,16 @@ testApplyOrientations(const bool by_container,
     // The vectors are the same (1,0)+(1,0), so the magnitude should be 2
     TEUCHOS_ASSERT(vec[0]*vec[0]+vec[1]*vec[1] - 4 < 1.e-8);
   }
+
+  // Later eager access must still produce an oriented object, but only when it
+  // is requested explicitly.
+  const auto & eager_basis_values = workset.getBasisValues(basis,integrator,false);
+  if(by_factory or by_container){
+    TEST_ASSERT(eager_basis_values.orientationsApplied());
+  } else {
+    TEST_ASSERT(not eager_basis_values.orientationsApplied());
+  }
+  TEST_EQUALITY(workset.numBasisValues(), 2);
 
 }
 

@@ -38,8 +38,12 @@ getSideWorksets(const panzer::WorksetDescriptor & desc,
 {
   TEUCHOS_ASSERT(desc.useSideset());
 
-  return panzer_stk::buildBCWorksets(*mesh_, needs, desc.getElementBlock(0), desc.getSideset(),
-                                     panzer::useLazyWorksetEvaluation());
+  return panzer_stk::buildBCWorksets(*mesh_,
+                                     needs,
+                                     desc.getElementBlock(0),
+                                     desc.getSideset(),
+                                     panzer::useLazyWorksetEvaluation(),
+                                     this->getOrientationsInterface());
 }
 
 Teuchos::RCP<std::map<unsigned,panzer::Workset> > WorksetFactory::
@@ -112,8 +116,11 @@ getWorksets(const panzer::WorksetDescriptor & worksetDesc,
     // from classic mode, we need to create a copy of needs and
     // override the workset size with values from WorksetDescription.
     if (worksetDesc.getWorksetSize() == panzer::WorksetSizeType::CLASSIC_MODE)
-      return panzer_stk::buildWorksets(*mesh_,worksetDesc.getElementBlock(), needs,
-                                       panzer::useLazyWorksetEvaluation());
+      return panzer_stk::buildWorksets(*mesh_,
+                                       worksetDesc.getElementBlock(),
+                                       needs,
+                                       panzer::useLazyWorksetEvaluation(),
+                                       this->getOrientationsInterface());
     else {
       int worksetSize = worksetDesc.getWorksetSize();
       if (worksetSize == panzer::WorksetSizeType::ALL_ELEMENTS) {
@@ -123,8 +130,11 @@ getWorksets(const panzer::WorksetDescriptor & worksetDesc,
       }
       panzer::WorksetNeeds tmpNeeds(needs);
       tmpNeeds.cellData = panzer::CellData(worksetSize,needs.cellData.getCellTopology());
-      return panzer_stk::buildWorksets(*mesh_,worksetDesc.getElementBlock(), tmpNeeds,
-                                       panzer::useLazyWorksetEvaluation());
+      return panzer_stk::buildWorksets(*mesh_,
+                                       worksetDesc.getElementBlock(),
+                                       tmpNeeds,
+                                       panzer::useLazyWorksetEvaluation(),
+                                       this->getOrientationsInterface());
     }
   }
   else if(worksetDesc.useSideset() && worksetDesc.sideAssembly()) {

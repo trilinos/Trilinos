@@ -44,6 +44,13 @@ buildWorksets(const panzer_stk::STK_Interface & mesh,
               const panzer::WorksetNeeds & needs,
               const bool lazy_workset_evaluation);
 
+Teuchos::RCP<std::vector<panzer::Workset> >
+buildWorksets(const panzer_stk::STK_Interface & mesh,
+              const std::string & eBlock,
+              const panzer::WorksetNeeds & needs,
+              const bool lazy_workset_evaluation,
+              const Teuchos::RCP<const panzer::OrientationsInterface> & orientations);
+
 /** Build volumetric worksets for a STK mesh with elements that touch a particular sideset.
   *
   * \param[in] mesh A pointer to the STK_Interface used to construct the worksets
@@ -117,6 +124,14 @@ buildBCWorksets(const panzer_stk::STK_Interface & mesh,
                 const std::string & eblockID,
                 const std::string & sidesetID,
                 const bool lazy_workset_evaluation);
+
+Teuchos::RCP<std::map<unsigned,panzer::Workset> >
+buildBCWorksets(const panzer_stk::STK_Interface & mesh,
+                const panzer::WorksetNeeds & needs,
+                const std::string & eblockID,
+                const std::string & sidesetID,
+                const bool lazy_workset_evaluation,
+                const Teuchos::RCP<const panzer::OrientationsInterface> & orientations);
 
 // namespace may not be neccssary in the future, currently avoids
 // collisions with previously implemented code in tests

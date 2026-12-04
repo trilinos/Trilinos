@@ -211,6 +211,13 @@ setup(const std::string & element_block,
   setup_ = true;
 }
 
+void
+WorksetDetails::
+setOrientationsInterface(const Teuchos::RCP<const OrientationsInterface> & orientations)
+{
+  options_.orientations_ = orientations;
+}
+
 bool
 WorksetDetails::
 hasSubcellConnectivity(const unsigned int subcell_dimension) const

@@ -11,6 +11,7 @@
 #include "Panzer_WorksetContainer.hpp"
 
 #include "Panzer_IntrepidOrientation.hpp"
+#include "Panzer_OrientationsInterface.hpp"
 
 #include "Panzer_Workset_Utilities.hpp"
 #include "Panzer_CommonArrayFactories.hpp"
@@ -189,7 +190,8 @@ applyOrientations(const Teuchos::RCP<const panzer::GlobalIndexer> & ugi)
   // this should be created once and stored in an appropriate place
   TEUCHOS_TEST_FOR_EXCEPTION(globalIndexer_ == Teuchos::null, std::logic_error,
                              "global indexer is not set yet");
-  orientations_ = buildIntrepidOrientation(globalIndexer_);
+  orientations_interface_ = Teuchos::rcp(new OrientationsInterface(globalIndexer_));
+  orientations_ = orientations_interface_->getOrientations();
 
   // loop over volume worksets, apply orientations to each
   for(WorksetMap::iterator itr=worksets_.begin();
@@ -239,8 +241,11 @@ applyOrientations(const std::string & eBlock, std::vector<Workset> & worksets) c
   // this is for volume worksets //
   /////////////////////////////////
 
-  // short circuit if no global indexer exists
-  if((globalIndexer_==Teuchos::null) and (wkstFactory_->getOrientationsInterface() == Teuchos::null)) {
+  const auto orientation_interface =
+    (orientations_interface_ != Teuchos::null) ? orientations_interface_ : wkstFactory_->getOrientationsInterface();
+
+  // short circuit if no orientation source exists
+  if(orientation_interface == Teuchos::null) {
     Teuchos::FancyOStream fout(Teuchos::rcpFromRef(std::cout));
     fout.setOutputToRootOnly(0);
 
@@ -250,11 +255,9 @@ applyOrientations(const std::string & eBlock, std::vector<Workset> & worksets) c
     return;
   }
 
-  // this should be matched to global indexer size (not sure how to retrive it)
-  if(globalIndexer_!=Teuchos::null){
-    TEUCHOS_TEST_FOR_EXCEPTION(orientations_ == Teuchos::null, std::logic_error,
-                               "intrepid2 orientation is not constructed");
-  }
+  const auto orientations = orientation_interface->getOrientations();
+  TEUCHOS_TEST_FOR_EXCEPTION(orientations == Teuchos::null, std::logic_error,
+                             "intrepid2 orientation is not constructed");
 
   // loop over each basis requiring orientations, then apply them
   //////////////////////////////////////////////////////////////////////////////////
@@ -286,12 +289,13 @@ applyOrientations(const std::string & eBlock, std::vector<Workset> & worksets) c
   
         for(std::size_t j=0;j<worksets[i].numDetails();j++) {
           WorksetDetails & details = worksets[i](j);
-  
+          details.setOrientationsInterface(orientation_interface);
+
           ortsPerBlock.clear();
           for (int k=0;k<worksets[i].num_cells;++k) {
-            ortsPerBlock.push_back((*orientations_)[details.cell_local_ids[k]]);
+            ortsPerBlock.push_back((*orientations)[details.cell_local_ids[k]]);
           }
-  
+
           const panzer::BasisDescriptor bd(basis.order(), basis.type());
           const bool is_side = details.getSubcellDimension() == needs.cellData.baseCellDimension() - 1;
           for(const auto & ir : needs.int_rules) {
@@ -304,10 +308,11 @@ applyOrientations(const std::string & eBlock, std::vector<Workset> & worksets) c
               if(not lazy_bv.orientationsApplied())
                 lazy_bv.setOrientations(ortsPerBlock,(int) ortsPerBlock.size());
             }
-
-            auto & bv = details.getBasisValues(bd,id,false);
-            if(not bv.orientationsApplied())
-              bv.applyOrientations(ortsPerBlock,(int) worksets[i].num_cells);
+            else {
+              auto & bv = details.getBasisValues(bd,id,false);
+              if(not bv.orientationsApplied())
+                bv.applyOrientations(ortsPerBlock,(int) worksets[i].num_cells);
+            }
           }
         }
       }
@@ -331,13 +336,14 @@ applyOrientations(const std::string & eBlock, std::vector<Workset> & worksets) c
   
         for(std::size_t j=0;j<worksets[i].numDetails();j++) {
           WorksetDetails & details = worksets[i](j);
-  
+          details.setOrientationsInterface(orientation_interface);
+
           ortsPerBlock.clear();
           // for (int k=0;k<worksets[i].num_cells;++k) {
           for (int k=0;k<details.numOwnedCells();++k) {
-            ortsPerBlock.push_back((*orientations_)[details.cell_local_ids[k]]);
+            ortsPerBlock.push_back((*orientations)[details.cell_local_ids[k]]);
           }
-  
+
           for(const auto & id : needs.getIntegrators()) {
             // apply orientations for this basis
             if(panzer::useLazyWorksetEvaluation()){
@@ -345,10 +351,11 @@ applyOrientations(const std::string & eBlock, std::vector<Workset> & worksets) c
               if(not lazy_bv.orientationsApplied())
                 lazy_bv.setOrientations(ortsPerBlock,(int) ortsPerBlock.size());
             }
-
-            auto & bv = details.getBasisValues(bd,id,false);
-            if(not bv.orientationsApplied())
-              bv.applyOrientations(ortsPerBlock,(int) worksets[i].num_cells);
+            else {
+              auto & bv = details.getBasisValues(bd,id,false);
+              if(not bv.orientationsApplied())
+                bv.applyOrientations(ortsPerBlock,(int) worksets[i].num_cells);
+            }
           }
         }
       }
@@ -368,16 +375,23 @@ applyOrientations(const WorksetDescriptor & desc,std::map<unsigned,Workset> & wo
   // this is for side worksets //
   /////////////////////////////////
   
-  // short circuit if no global indexer exists
-  if((globalIndexer_==Teuchos::null) and (wkstFactory_->getOrientationsInterface() == Teuchos::null)) {
+  const auto orientation_interface =
+    (orientations_interface_ != Teuchos::null) ? orientations_interface_ : wkstFactory_->getOrientationsInterface();
+
+  // short circuit if no orientation source exists
+  if(orientation_interface == Teuchos::null) {
     Teuchos::FancyOStream fout(Teuchos::rcpFromRef(std::cout));
     fout.setOutputToRootOnly(0);
-    
+
     fout << "Panzer Warning: No global indexer assigned to a workset container or factory. "
          << "Orientation of the basis for edge basis functions cannot be applied, "
          << "if those basis functions are used, there will be problems!";
     return;
   }
+
+  const auto orientations = orientation_interface->getOrientations();
+  TEUCHOS_TEST_FOR_EXCEPTION(orientations == Teuchos::null, std::logic_error,
+                             "intrepid2 orientation is not constructed");
   
   // loop over each basis requiring orientations, then apply them
   //////////////////////////////////////////////////////////////////////////////////
@@ -406,14 +420,15 @@ applyOrientations(const WorksetDescriptor & desc,std::map<unsigned,Workset> & wo
         // break out of the workset loop
         if(itr->second.num_cells<=0) continue;
         
-        for(std::size_t j=0;j<itr->second.numDetails();j++) {  
+        for(std::size_t j=0;j<itr->second.numDetails();j++) {
           WorksetDetails & details = itr->second(j);
-  
+          details.setOrientationsInterface(orientation_interface);
+
           ortsPerBlock.clear();
           for (int k=0;k<itr->second.num_cells;++k) {
-            ortsPerBlock.push_back((*orientations_)[details.cell_local_ids[k]]);
+            ortsPerBlock.push_back((*orientations)[details.cell_local_ids[k]]);
           }
-  
+
           const panzer::BasisDescriptor bd(basis.order(), basis.type());
           const bool is_side = details.getSubcellDimension() == needs.cellData.baseCellDimension() - 1;
           for(const auto & ir : needs.int_rules) {
@@ -426,10 +441,11 @@ applyOrientations(const WorksetDescriptor & desc,std::map<unsigned,Workset> & wo
               if(not lazy_bv.orientationsApplied())
                 lazy_bv.setOrientations(ortsPerBlock,(int) ortsPerBlock.size());
             }
-
-            auto & bv = details.getBasisValues(bd,id,false);
-            if(not bv.orientationsApplied())
-              bv.applyOrientations(ortsPerBlock,(int) itr->second.num_cells);
+            else {
+              auto & bv = details.getBasisValues(bd,id,false);
+              if(not bv.orientationsApplied())
+                bv.applyOrientations(ortsPerBlock,(int) itr->second.num_cells);
+            }
           }
         }
       }
@@ -453,14 +469,15 @@ applyOrientations(const WorksetDescriptor & desc,std::map<unsigned,Workset> & wo
         // break out of the workset loop
         if(itr->second.num_cells<=0) continue;
         
-        for(std::size_t j=0;j<itr->second.numDetails();j++) {  
+        for(std::size_t j=0;j<itr->second.numDetails();j++) {
           WorksetDetails & details = itr->second(j);
-  
+          details.setOrientationsInterface(orientation_interface);
+
           ortsPerBlock.clear();
           for (int k=0;k<itr->second.num_cells;++k) {
-            ortsPerBlock.push_back((*orientations_)[details.cell_local_ids[k]]);
+            ortsPerBlock.push_back((*orientations)[details.cell_local_ids[k]]);
           }
-  
+
           for(const auto & id : needs.getIntegrators()) {
             // apply orientations for this basis
             if(panzer::useLazyWorksetEvaluation()){
@@ -468,10 +485,11 @@ applyOrientations(const WorksetDescriptor & desc,std::map<unsigned,Workset> & wo
               if(not lazy_bv.orientationsApplied())
                 lazy_bv.setOrientations(ortsPerBlock,(int) ortsPerBlock.size());
             }
-
-            auto & bv = details.getBasisValues(bd,id,false);
-            if(not bv.orientationsApplied())
-              bv.applyOrientations(ortsPerBlock,(int) itr->second.num_cells);
+            else {
+              auto & bv = details.getBasisValues(bd,id,false);
+              if(not bv.orientationsApplied())
+                bv.applyOrientations(ortsPerBlock,(int) itr->second.num_cells);
+            }
           }
         }
       }

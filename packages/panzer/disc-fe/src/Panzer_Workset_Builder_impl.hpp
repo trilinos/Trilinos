@@ -51,6 +51,23 @@ panzer::buildWorksets(const WorksetNeeds & needs,
                       const ArrayT& node_coordinates,
                       const bool lazy_workset_evaluation)
 {
+  return buildWorksets(needs,
+                       elementBlock,
+                       local_cell_ids,
+                       node_coordinates,
+                       lazy_workset_evaluation,
+                       Teuchos::null);
+}
+
+template<typename ArrayT>
+Teuchos::RCP< std::vector<panzer::Workset> >
+panzer::buildWorksets(const WorksetNeeds & needs,
+                      const std::string & elementBlock,
+                      const std::vector<std::size_t>& local_cell_ids,
+                      const ArrayT& node_coordinates,
+                      const bool lazy_workset_evaluation,
+                      const Teuchos::RCP<const panzer::OrientationsInterface> & orientations)
+{
   using std::vector;
   using std::string;
   using Teuchos::RCP;
@@ -168,6 +185,7 @@ panzer::buildWorksets(const WorksetNeeds & needs,
   if(lazy_workset_evaluation) {
     const auto cell_topology = needs.cellData.getCellTopology();
     panzer::WorksetOptions options;
+    options.orientations_ = orientations;
     for(auto & wkst : worksets) {
       wkst.setup(elementBlock,
                  cell_topology,
@@ -213,6 +231,27 @@ panzer::buildBCWorkset(const WorksetNeeds & needs,
                        const ArrayT& node_coordinates,
                        const bool populate_value_arrays,
                        const bool lazy_workset_evaluation)
+{
+  return buildBCWorkset(needs,
+                        elementBlock,
+                        local_cell_ids,
+                        local_side_ids,
+                        node_coordinates,
+                        populate_value_arrays,
+                        lazy_workset_evaluation,
+                        Teuchos::null);
+}
+
+template<typename ArrayT>
+Teuchos::RCP<std::map<unsigned,panzer::Workset> >
+panzer::buildBCWorkset(const WorksetNeeds & needs,
+                       const std::string & elementBlock,
+                       const std::vector<std::size_t>& local_cell_ids,
+                       const std::vector<std::size_t>& local_side_ids,
+                       const ArrayT& node_coordinates,
+                       const bool populate_value_arrays,
+                       const bool lazy_workset_evaluation,
+                       const Teuchos::RCP<const panzer::OrientationsInterface> & orientations)
 {
   using Teuchos::RCP;
   using Teuchos::rcp;
@@ -291,6 +330,7 @@ panzer::buildBCWorkset(const WorksetNeeds & needs,
       const auto cell_topology = needs.cellData.getCellTopology();
       panzer::WorksetOptions options;
       options.side_assembly_ = true;
+      options.orientations_ = orientations;
       for (auto & wkst : worksets) {
         wkst.second.setup(elementBlock,
                           cell_topology,
