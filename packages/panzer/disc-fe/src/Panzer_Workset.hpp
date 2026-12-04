@@ -31,6 +31,8 @@ namespace panzer {
 
   struct WorksetNeeds;
 
+  class Workset;
+
   struct LocalMeshPartition;
 
   class SubcellConnectivity;
@@ -79,6 +81,16 @@ namespace panzer {
     setup(const LocalMeshPartition & partition,
           const WorksetOptions & options);
 
+    //! Constructs the workset details from the legacy workset builder data.
+    void
+    setup(const std::string & element_block,
+          const Teuchos::RCP<const shards::CellTopology> & cell_topology,
+          const CellCoordArray & cell_node_coordinates,
+          const std::vector<size_t> & local_cell_ids,
+          const int subcell_dimension,
+          const int subcell_index,
+          const WorksetOptions & options);
+
     /// DEPRECATED - use: numCells()
     int num_cells;
 
@@ -100,25 +112,23 @@ namespace panzer {
     /// DEPRECATED - use: getSubcellIndex()
     int subcell_index; //! If workset corresponds to a sub cell, what is the index?
 
-    //! Value correspondes to integration order.  Use the offest for indexing.
-    //TEUCHOS_DEPRECATED
-    Teuchos::RCP< std::vector<int> > ir_degrees;
-
-    //TEUCHOS_DEPRECATED
-    mutable std::vector<Teuchos::RCP<panzer::IntegrationValues2<double> > > int_rules;
-
-    //! Value corresponds to basis type.  Use the offest for indexing.
-    //TEUCHOS_DEPRECATED
-    Teuchos::RCP< std::vector<std::string> > basis_names;
-
-    //! Static basis function data, key is basis name, value is index in the static_bases vector
-    //TEUCHOS_DEPRECATED
-    mutable std::vector<Teuchos::RCP< panzer::BasisValues2<double> > > bases;
-
     /** Grab the face connectivity for this workset
      * DEPRECATED - use: workset.getSubcellConnectivity(workset.numDimensions()-1)
      */
     const panzer::SubcellConnectivity & getFaceConnectivity() const;
+
+    /// Add precomputed integration values for descriptor-based lookup.
+    void addIntegrationValues(const Teuchos::RCP<panzer::IntegrationValues2<double> > & values) const;
+
+    /// Add precomputed basis values for descriptor-based lookup.
+    void addBasisValues(const panzer::IntegrationDescriptor & integration_description,
+                        const Teuchos::RCP<panzer::BasisValues2<double> > & values) const;
+
+    /// Number of cached integration value objects.
+    std::size_t numIntegrationValues() const;
+
+    /// Number of cached basis value objects.
+    std::size_t numBasisValues() const;
 
     /// Grab the integration rule for a given integration description (throws error if integration doesn't exist)
     const panzer::IntegrationRule & getIntegrationRule(const panzer::IntegrationDescriptor & description) const;
@@ -160,6 +170,10 @@ namespace panzer {
     Kokkos::View<const int*,PHX::Device>
     getLocalCellIDs() const
     {return cell_local_ids_k;}
+
+    /// Set the orientations interface used by lazy/eager basis-value construction.
+    void
+    setOrientationsInterface(const Teuchos::RCP<const OrientationsInterface> & orientations);
 
     /**
      * \brief Get the subcell connectivity for the workset topology
@@ -287,6 +301,8 @@ namespace panzer {
                           const int ghost_cells,
                           const int virtual_cells);
 
+    friend std::ostream& operator<<(std::ostream& os, const panzer::Workset& w);
+
   protected:
 
     bool setup_;
@@ -386,7 +402,7 @@ namespace panzer {
     //! Get the details index. Generally, only a gather evaluator needs to know
     //! its details index.
     int getDetailsIndex() const { return details_index_; }
-    //! Workset wrapper to extract the correct details. Example: wda(workset).bases[i].
+    //! Workset wrapper to extract the correct details for descriptor-based access.
     WorksetDetails& operator()(Workset& workset) const {
       return workset(details_index_);
     }
