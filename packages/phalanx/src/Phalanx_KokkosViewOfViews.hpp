@@ -381,7 +381,9 @@ namespace PHX {
     void syncHostToDevice()
     {
       TEUCHOS_ASSERT(is_initialized_);
-      Kokkos::deep_copy(*view_device_,*view_host_unmanaged_);
+      if (view_host_unmanaged_ != view_device_) {
+        Kokkos::deep_copy(*view_device_,*view_host_unmanaged_);
+      }
       device_view_is_synced_ = true;
     }
 
@@ -395,7 +397,9 @@ namespace PHX {
     void syncHostToDevice(const ExecSpace& e_space)
     {
       TEUCHOS_ASSERT(is_initialized_);
-      Kokkos::deep_copy(e_space,*view_device_,*view_host_unmanaged_);
+      if (view_host_unmanaged_ != view_device_) {
+        Kokkos::deep_copy(e_space,*view_device_,*view_host_unmanaged_);
+      }
       device_view_is_synced_ = true;
     }
 
