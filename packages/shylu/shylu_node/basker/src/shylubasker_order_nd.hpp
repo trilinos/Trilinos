@@ -107,7 +107,7 @@ namespace BaskerNS
    BASKER_TREE &BT
   )
   {
-    Int lvls = round(log(num_threads)/log(2));
+    Int lvls = round(log(num_leaves)/log(2));
     return nested_dissect(M, BT, lvls);
   }//end nested_dissect
 
@@ -118,13 +118,15 @@ namespace BaskerNS
   (
    BASKER_MATRIX &M,
    BASKER_TREE &BT,
-   Int num_domains
+   Int num_levels
   )
   {
-    Kokkos::Timer timer_scotch;
+    if (Options.verbose == BASKER_TRUE) {
+      std::cout << std::endl << " + ShyLUBasker::nested_dissect(num_levels = " << num_levels <<  ") +" << std::endl;
+    }
 
-    Int num_levels = num_domains; 
-    Int num_doms   = pow(2.0, (double)(num_levels+1)) - 1;
+    Kokkos::Timer timer_dissect;
+    Int num_doms = pow(2.0, (double)(num_levels+1)) - 1;
     partition_graph<graph_integral_type> sg;
 
     sg.m = M.nrow;
@@ -157,18 +159,18 @@ namespace BaskerNS
       #if defined (HAVE_SHYLU_NODEBASKER_METIS) || defined(HAVE_SHYLU_NODEBASKER_SCOTCH)
       if (Options.use_metis == BASKER_TRUE) {
         // using METIS
-        rval = nested_dissect_metis(M, BT, num_domains, sg);
+        rval = nested_dissect_metis(M, BT, num_levels, sg);
       } else {
         // using SCOTCH
-        rval = nested_dissect_scotch(M, BT, num_domains, sg);
+        rval = nested_dissect_scotch(M, BT, num_levels, sg);
       }
       #else
       BASKER_ASSERT(false, ">> BASKER ASSERT: needs Metis or Scotch to run with multiple threasds <<");
       #endif
     }
     if(Options.verbose == BASKER_TRUE) {
-      double time_scotch = timer_scotch.seconds();
-      std::cout << " > Time to compute ND : " << time_scotch << std::endl << std::endl;
+      double time_dissect = timer_dissect.seconds();
+      std::cout << " > Time to compute ND : " << time_dissect << std::endl << std::endl;
       for(Int i = 0; i < sg.cblk; i++) {
         printf( " dom-%d : size = %d (%d:%d), tab = %d\n",(int)i,(int)(sg.rangtab[i+1]-sg.rangtab[i]),(int)sg.rangtab[i],(int)(sg.rangtab[i+1]-1),(int)(sg.treetab[i]) );
       }
@@ -357,14 +359,13 @@ namespace BaskerNS
   (
    BASKER_MATRIX &M,
    BASKER_TREE &BT,
-   Int num_domains,
+   Int num_levels, 
    partition_graph<graph_integral_type>& sg
   )
   {
     if (Options.verbose == BASKER_TRUE) {
-      std::cout << std::endl << " + Calling Nested-dissection with METIS (# doms = " << num_domains << ") + " << std::endl;
+      std::cout << std::endl << " + Calling Nested-dissection with METIS (# levels = " << num_levels << ") + " << std::endl;
     }
-    Int num_levels = num_domains; 
     Int num_doms   = pow(2.0, (double)(num_levels+1)) - 1;
     bool run_nd_on_leaves  = Options.run_nd_on_leaves;
     bool run_amd_on_leaves = Options.run_amd_on_leaves;
@@ -414,8 +415,8 @@ namespace BaskerNS
     // id of the first leaf node (BF order, post_order maps from BF to ND)
     Int leaves_id = pow(2.0, (double)(num_levels)) - 1;
     if (Options.verbose == BASKER_TRUE) {
-      printf( " num_domains = %d: num_levels = %d, num_doms = %d, leves_id = %d\n",
-              int(num_domains),int(num_levels),int(num_doms),int(leaves_id) );
+      printf( " num_levels = %d, num_doms = %d, leves_id = %d\n",
+              int(num_levels),int(num_doms),int(leaves_id) );
     }
 
     // > insert root
@@ -1202,7 +1203,7 @@ namespace BaskerNS
   (
    BASKER_MATRIX &M,
    BASKER_TREE &BT,
-   Int num_domains,
+   Int num_levels,
    partition_graph<graph_integral_type>& sg
   )
   {
@@ -1253,6 +1254,7 @@ namespace BaskerNS
       sg.permtab[i] = 0;
       sg.peritab[i] = 0;
     }
+    Int num_doms = pow(2.0, (double)(num_levels+1)) - 1;
     for(Int i =0; i < num_doms; i++)
     {
       sg.rangtab[i] = 0;
@@ -1306,7 +1308,7 @@ namespace BaskerNS
 
     if(Options.verbose == BASKER_TRUE) {
       std::cout << " calling SCOTCH_graphOrder(" << M.nrow << " x " << M.ncol 
-                << ", num_levels = " << num_domains << ")" << std::endl;
+                << ", num_levels = " << num_levels << ")" << std::endl;
     }
     free(sg.Ap);
     free(sg.Ai);
@@ -1664,4 +1666,4 @@ namespace BaskerNS
 }//end namespace Basker
 
 #undef BASKER_TIMER
-#endif //ifndef basker_order_scotch_hpp
+#endif //ifndef basker_order_nd_hpp

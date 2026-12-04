@@ -17,7 +17,7 @@
 #include "shylubasker_util.hpp"
 
 #include "shylubasker_order_match.hpp"
-#include "shylubasker_order_scotch.hpp"
+#include "shylubasker_order_nd.hpp"
 #include "shylubasker_order_btf.hpp"
 #include "shylubasker_order_amd.hpp"
 
@@ -65,7 +65,8 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
   )
   {
     //init tree structure
-    init_tree(perm, nblks, parts, row_tabs, col_tabs, tree_tabs,0);
+    int info = init_tree(perm, nblks, parts, row_tabs, col_tabs, tree_tabs,0);
+    BASKER_ASSERT(info == 0, "ShyLUBasker: init_tree failed.");
 
     //Find 2D structure
     matrix_to_views_2D(A);
@@ -93,7 +94,7 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
     //currently finds matching and permutes
     //found bottle-neck to work best with circuit problems
    
-    //new for sfactor_copy2 replacement
+    // for sfactor_copy
     //this will store the composition of permutations and sorts due to btf with respect to the full val array
     btfd_nnz = 0;
     btfe_nnz = 0;
@@ -203,8 +204,8 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
         MALLOC_INT_1DARRAY(    vals_order_ndbtfa_array, BTF_A.nnz); //track nd perms
         MALLOC_INT_1DARRAY(inv_vals_order_ndbtfa_array, BTF_A.nnz);
 
-        MALLOC_INT_1DARRAY(vals_order_scotch_array, BTF_A.nnz);
-        MALLOC_INT_1DARRAY(vals_order_csym_array,   BTF_A.nnz);
+        MALLOC_INT_1DARRAY(vals_order_nd_array,   BTF_A.nnz);
+        MALLOC_INT_1DARRAY(vals_order_csym_array, BTF_A.nnz);
       }
       if ( BTF_B.nnz > 0 ) {
         MALLOC_INT_1DARRAY(    vals_order_ndbtfb_array, BTF_B.nnz); 
@@ -220,7 +221,7 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
         vals_order_ndbtfa_array(i) = i;
         inv_vals_order_ndbtfa_array(i) = i;
 
-        vals_order_scotch_array(i) = i;
+        vals_order_nd_array(i) = i;
         vals_order_csym_array(i) = i;
       }
       for (Int i = 0; i < BTF_B.nnz; ++i) {
@@ -243,9 +244,9 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
         BASKER_BOOL keep_zeros = true;
         BASKER_BOOL compute_nd = true;
         BASKER_BOOL apply_nd   = true; //!(Options.static_delayed_pivot);
-        int info_scotch = compute_partition(keep_zeros, compute_nd, apply_nd);
-        if (info_scotch != BASKER_SUCCESS) {
-          return info_scotch;
+        int info = compute_partition(keep_zeros, compute_nd, apply_nd);
+        if (info != BASKER_SUCCESS) {
+          return info;
         }
       }
     } //if btf_tabs_offset != 0
@@ -261,7 +262,7 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
     btfc_nnz = BTF_C.nnz;
     if ( btf_tabs_offset == 0 && BTF_C.nnz > 0 ) {
       // NDE: May need to add permutation for this case...
-      //new for sfactor_copy2 replacement
+      // for sfactor_copy
       MALLOC_INT_1DARRAY(vals_order_ndbtfc_array, BTF_C.nnz); //track nd perms; BTF_A must be declared here, else it does not exist
       MALLOC_INT_1DARRAY(inv_vals_order_ndbtfc_array, BTF_C.nnz);
       for (Int i = 0; i < BTF_C.nnz; ++i) {
@@ -293,12 +294,12 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
     //Option does nothing right now
     if(Options.btf == BASKER_FALSE)
     {
-      MALLOC_INT_1DARRAY(vals_order_scotch_array, A.nnz);
+      MALLOC_INT_1DARRAY(vals_order_nd_array, A.nnz);
       partition(A);
     }
     else
     {
-      MALLOC_INT_1DARRAY(vals_order_scotch_array, BTF_A.nnz);
+      MALLOC_INT_1DARRAY(vals_order_nd_array, BTF_A.nnz);
       partition(BTF_A);
     }
     return 0;
@@ -564,7 +565,7 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
     //AAT.print_matrix("AAT_.dat");
     #ifdef BASKER_TIMER
     double apat_time = scotch_timer.seconds();
-    std::cout << " ++ Basker apply_scotch : ++ AplusAT  : nnz = " << BTF_A.nnz << " -> " << AAT.nnz
+    std::cout << " ++ Basker compute_partition : AplusAT  : nnz = " << BTF_A.nnz << " -> " << AAT.nnz
               << " ( symmetric = " << Options.symmetric << ", keep_zeros = " << keep_zeros << " ) "
               << apat_time << " seconds" << std::endl;
     scotch_timer.reset();
@@ -573,15 +574,15 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
     // tree is prepped; permutation then applied to BTF_A
     /*printf(" Before permute:\n" );
     BTF_A.print_matrix("A1.dat");*/
-    int info_scotch = 0;
+    int info = 0;
     if (compute_nd) {
       if (Options.symmetric == BASKER_TRUE) {
-        info_scotch = partition(BTF_A, apply_nd);
+        info = partition(BTF_A, apply_nd);
       } else {
-        info_scotch = partition(BTF_A, AAT, apply_nd);
+        info = partition(BTF_A, AAT, apply_nd);
       }
     } else if (apply_nd) {
-      // permtab is applied inside partition (also stored in vals_order_scotch_array, which is not needed) if compute_nd
+      // permtab is applied inside partition (also stored in vals_order_nd_array, which is not needed) if compute_nd
       permute_row(BTF_A, part_tree.permtab);
       permute_col(BTF_A, part_tree.permtab);
     }
@@ -589,11 +590,11 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
     //for(Int j = 0; j < AAT.ncol; j++) printf( " %d %d %d\n",j,part_tree.permtab(j),part_tree.ipermtab(j) );
     //BTF_A.print_matrix("A2.dat");
 
-    if (info_scotch != BASKER_SUCCESS || !apply_nd) {
+    if (info != BASKER_SUCCESS || !apply_nd) {
       if(Options.verbose == BASKER_TRUE) {
-        std::cout << " > partition returned info = " << info_scotch << " with apply_nd = " << apply_nd << std::endl;
+        std::cout << " > partition returned info = " << info << " with apply_nd = " << apply_nd << std::endl;
       }
-      return info_scotch;
+      return info;
     }
     if (Options.symmetric != BASKER_TRUE) {
       // apply ND to AAT (partition applies to BTF_A, only)
@@ -622,7 +623,7 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
     }
     #ifdef BASKER_TIMER
     double scotch_time = scotch_timer.seconds();
-    std::cout << " ++ Basker apply_scotch : scotch partition time     : " << scotch_time << std::endl;
+    std::cout << " ++ Basker compute_partition : partition time     : " << scotch_time << std::endl;
     scotch_timer.reset();
     #endif
     /*printf(" After ND\n");
@@ -652,11 +653,17 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
     //4. Init tree structure
     //This reduces the ND ordering into that fits,
     //thread counts
-    init_tree_thread();
+    info = init_tree_thread();
+    if (info != 0) {
+      if(Options.verbose == BASKER_TRUE) {
+        std::cout << " ERROR: ShyLUBasker::compute_partition init_tree_thread returned info = " << info << std::endl;
+      }
+      return info;
+    }
     #ifdef BASKER_TIMER
     Kokkos::Timer scotch_amd_timer;
     double tree_time = scotch_timer.seconds();
-    std::cout << " ++ Basker apply_scotch : init tree time            : " << tree_time << std::endl;
+    std::cout << " ++ Basker compute_partition : init tree time            : " << tree_time << std::endl;
     scotch_timer.reset();
     double csymamd_time = 0.0;
     #endif
@@ -700,7 +707,7 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
         }
         #ifdef BASKER_TIMER
         csymamd_time += scotch_amd_timer.seconds();
-        std::cout << " ++ Basker apply_scotch : constrained symm amd time : " << csymamd_time
+        std::cout << " ++ Basker compute_partition : constrained symm amd time : " << csymamd_time
                   << " using amd" << std::endl;
         scotch_timer.reset();
         #endif
@@ -731,7 +738,7 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
         }
         #ifdef BASKER_TIMER
         double csymamd_tot_time = scotch_timer.seconds();
-        std::cout << " ++ Basker apply_scotch : constrained symm amd time : " << csymamd_tot_time
+        std::cout << " ++ Basker compute_partition : constrained symm amd time : " << csymamd_tot_time
                   << " (" << csymamd_time << ") using csymamd" << std::endl;
         scotch_timer.reset();
         #endif
@@ -749,7 +756,7 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
     }
     //sort_matrix(BTF_A); // unnecessary?
 
-    //new for sfactor_copy2 replacement
+    // for sfactor_copy
     permute_col_store_valperms(BTF_A, order_csym_array, vals_order_csym_array); //NDE: Track movement of vals (lin_ind of row,col) here
     if (Options.blk_matching == 0) {
       permute_inv(vals_order_ndbtfa_array, vals_order_csym_array, BTF_A.nnz);     //must permute the array holding the perms
@@ -776,7 +783,7 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
     #ifdef BASKER_TIMER
     double sortA_time = scotch_timer.seconds();
     double sortA_time1 = scotch_sort_timer.seconds();
-    std::cout << " ++ Basker apply_scotch : sort(A) time              : " << sortA_time
+    std::cout << " ++ Basker compute_partition : sort(A) time              : " << sortA_time
               << " ( " << sortA_time1 << " )" << std::endl;
     scotch_timer.reset();
     #endif
@@ -790,24 +797,24 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
     }
     if(btf_nblks > 1) {
       permute_row(BTF_B, order_csym_array);
-      //new for sfactor_copy2 replacement
+      // for sfactor_copy
       if ( BTF_B.nnz > 0 ) {
         #ifdef BASKER_TIMER
         double sortB_time = scotch_timer.seconds();
-        std::cout << " ++ Basker apply_scotch : sort(B) time              : " << sortB_time << std::endl;
+        std::cout << " ++ Basker compute_partition : sort(B) time              : " << sortB_time << std::endl;
         scotch_timer.reset();
         #endif
       }
       if ( BTF_C.nnz > 0 ) {
         #ifdef BASKER_TIMER
         double sortC_time = scotch_timer.seconds();
-        std::cout << " ++ Basker apply_scotch : sort(C) time              : " << sortC_time << std::endl;
+        std::cout << " ++ Basker compute_partition : sort(C) time              : " << sortC_time << std::endl;
         scotch_timer.reset();
         #endif
       }
     }
 
-    //new for sfactor_copy2 replacement
+    //for sfactor_copy
     // Steps below necessary for later use in Factor(...) to follow permutation convention used up to this point
     if (BTF_D.nnz > 0) {
       permute_inv(inv_vals_order_ndbtfd_array, vals_order_ndbtfd_array, BTF_D.nnz);
@@ -828,7 +835,7 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
     //printMTX("BTF_A.mtx", BTF_A);
     #ifdef BASKER_TIMER
     double perm_time = scotch_timer.seconds();
-    std::cout << " ++ Basker apply_scotch : perm matrix time          : " << perm_time << std::endl;
+    std::cout << " ++ Basker compute_partition : perm matrix time          : " << perm_time << std::endl;
     scotch_timer.reset();
     #endif
 
@@ -841,19 +848,19 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
     find_2D_convert(BTF_A);
     //now we can fill submatrices
     #ifdef BASKER_PARALLEL_INIT_2D
-     kokkos_order_init_2D<Int,Entry,Exe_Space> iO(this);
-     Kokkos::parallel_for(TeamPolicy(num_threads,1), iO);
+     kokkos_order_init_2D<Int,Entry,Exe_Space> init_2d_functor(this);
+     Kokkos::parallel_for(TeamPolicy(num_leaves,1), init_2d_functor);
      Kokkos::fence();
     #else
      bool alloc = true;
      //bool keep_zeros = true;
-     for (Int p = 0; p < num_threads; p++) {
+     for (Int p = 0; p < num_leaves; p++) {
        this->t_init_2DA(p, alloc, keep_zeros);
      }
     #endif
     #ifdef BASKER_TIMER
     double init_2d_time = scotch_timer.seconds();
-    std::cout << " ++ Basker apply_scotch : init 2D time              : " << init_2d_time << std::endl;
+    std::cout << " ++ Basker compute_partition : init 2D time              : " << init_2d_time << std::endl;
     scotch_timer.reset();
     #endif
 
@@ -864,12 +871,12 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
 
       #ifdef BASKER_TIMER
       double barrier_init_time = scotch_timer.seconds();
-      std::cout << " ++ Basker apply_scotch : barrier init time         : " << barrier_init_time << std::endl;
+      std::cout << " ++ Basker compute_partition : barrier init time         : " << barrier_init_time << std::endl;
       #endif
     }
     #endif
 
-    return 0;
+    return info;
   }
 
 
@@ -877,16 +884,16 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
   BASKER_INLINE
   int Basker<Int, Entry, Exe_Space>::partition(BASKER_MATRIX &M, BASKER_BOOL apply_nd)
   {
-    int info_scotch = 0;
+    int info = 0;
     if(Options.symmetric == BASKER_TRUE) {
-      info_scotch = partition(M, M, apply_nd);
+      info = partition(M, M, apply_nd);
     } else {
       BASKER_MATRIX MMT;
       AplusAT(M,MMT);
-      info_scotch = partition(M, MMT, apply_nd);
+      info = partition(M, MMT, apply_nd);
       FREE(MMT);
     }
-    return info_scotch;
+    return info;
   }
 
   template <class Int, class Entry, class Exe_Space>
@@ -895,14 +902,14 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
   {
     nd_flag = BASKER_FALSE;
 
-    int info_scotch = nested_dissect(MMT, part_tree);
-    if (info_scotch != BASKER_SUCCESS || !apply_nd) {
+    int info = nested_dissect(MMT, part_tree);
+    if (info != BASKER_SUCCESS || !apply_nd) {
       if(Options.verbose == BASKER_TRUE) {
-        std::cout << " > partition returned with info = " << info_scotch << " and apply_nd = " << apply_nd << std::endl;
+        std::cout << " > partition returned with info = " << info << " and apply_nd = " << apply_nd << std::endl;
       }
-      return info_scotch;
+      return info;
     } else if(Options.verbose == BASKER_TRUE) {
-      printf( "\n nested_dissect done (num_threads = %d,%lu)\n",int(num_threads),part_tree.leaf_nnz.extent(0) );
+      printf( "\n nested_dissect done (num_leaves = %d, num_threads = %d, nnz=%lu)\n",int(num_leaves),int(num_threads),part_tree.leaf_nnz.extent(0) );
       //for (Int i = 0; i < num_threads; i++) printf( " nnz_leaf[%d] = %d\n",i,part_tree.leaf_nnz[i] ); printf( "\n" );
     }
     nd_flag = BASKER_TRUE;
@@ -910,15 +917,12 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
     permute_row(M, part_tree.permtab);
     //for(Int i = 0; i < M.nrow; i++) printf("%d %d\n",i,part_tree.permtab(i));
 
-    // new sfactor_copy2 replacement changes
-    //permute_col(M, part_tree.permtab); //old, try the new below
-
     for (Int i = 0; i < M.nnz; ++i) {
-      vals_order_scotch_array(i) = i; //init
+      vals_order_nd_array(i) = i; //init
     }
-    permute_col_store_valperms(M, part_tree.permtab, vals_order_scotch_array); //NDE: Track movement of vals (lin_ind of row,col) here
+    permute_col_store_valperms(M, part_tree.permtab, vals_order_nd_array); //NDE: Track movement of vals (lin_ind of row,col) here
     if (Options.blk_matching == 0 || Options.static_delayed_pivot != 0) {
-      permute_inv(vals_order_ndbtfa_array, vals_order_scotch_array, M.nnz); //must permute the array holding the perms
+      permute_inv(vals_order_ndbtfa_array, vals_order_nd_array, M.nnz); //must permute the array holding the perms
     }
 
     //May need to sort row_idx
@@ -2316,7 +2320,7 @@ static int basker_sort_matrix_col(const void *arg1, const void *arg2)
     //printf( " nrow = %d, nblks = %d\n",M.nrow,nblks );
     //for(Int k = 0; k <= nblks; k++) printf( "tree[%d] = %d\n",k,tree.row_tabs[k] );
 
-    Int nids = num_threads;
+    Int nids = num_leaves;
     Kokkos::parallel_for(
       "ndsort_matrix_store_valperms", RangePolicy(0, nids),
       BASKER_LAMBDA(const int id) {
