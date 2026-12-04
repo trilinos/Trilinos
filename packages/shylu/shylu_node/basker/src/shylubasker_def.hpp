@@ -144,9 +144,8 @@ namespace BaskerNS
     }
     if(nd_flag == BASKER_TRUE)
     {
-      FREE_INT_1DARRAY(vals_order_scotch_array);
-
-      FREE_INT_1DARRAY(order_scotch_array);
+      FREE_INT_1DARRAY(vals_order_nd_array);
+      FREE_INT_1DARRAY(order_nd_array);
       nd_flag = BASKER_FALSE;
     }
     if(amd_flag == BASKER_TRUE)
@@ -1152,7 +1151,7 @@ namespace BaskerNS
         // reset tabs
         btf_tabs(1) = save_tab;
 
-        int info_scotch = 0;
+        int info = 0;
         BASKER_BOOL keep_zeros = true;
         Kokkos::Timer nd_nd_timer;
         if (Options.static_delayed_pivot != 0) {
@@ -1477,10 +1476,10 @@ namespace BaskerNS
         } else {
           // ----------------------------------------------------------------------------------------------
           // compute & apply ND on a big block A
-          info_scotch = compute_partition(keep_zeros);
+          info = compute_partition(keep_zeros);
         }
-        if (info_scotch != BASKER_SUCCESS) {
-          return info_scotch;
+        if (info != BASKER_SUCCESS) {
+          return info;
         }
         if(Options.verbose == BASKER_TRUE) {
           std::cout<< " > Basker Factor: Time to compute and apply ND on a big block A: " << nd_nd_timer.seconds() << std::endl;

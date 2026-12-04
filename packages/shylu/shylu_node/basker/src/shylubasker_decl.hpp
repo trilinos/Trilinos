@@ -377,7 +377,7 @@ namespace BaskerNS
     BASKER_INLINE
     int mc64(Int _job, INT_1DARRAY _perm, ENTRY_1DARRAY _scale_row, ENTRY_1DARRAY _scale_col);
 
-    //basker_order_scotch.hpp
+    //basker_order_nd.hpp
     BASKER_INLINE
     int AplusAT(BASKER_MATRIX &M, BASKER_MATRIX &C, BASKER_BOOL keep_zeros = BASKER_TRUE);
 
@@ -1109,7 +1109,7 @@ namespace BaskerNS
     // These store the permutation of indices of val during permute_col and sort calls
     INT_1DARRAY vals_order_btf_array;
     INT_1DARRAY vals_order_blk_amd_array;
-    INT_1DARRAY vals_order_scotch_array;
+    INT_1DARRAY vals_order_nd_array;
     INT_1DARRAY vals_order_csym_array;
 
     // These store the permutation indices of the block vals during ND permute_col and sort calls
@@ -1209,7 +1209,7 @@ namespace BaskerNS
     //This should be all compounded in the future
     INT_1DARRAY order_match_array;
     INT_1DARRAY order_btf_array;
-    INT_1DARRAY order_scotch_array;
+    INT_1DARRAY order_nd_array;
     INT_1DARRAY order_csym_array;
     INT_1DARRAY order_c_csym_array;
     INT_1DARRAY order_blk_mwm_array;
