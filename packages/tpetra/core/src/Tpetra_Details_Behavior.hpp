@@ -302,7 +302,7 @@ class Behavior {
 
   /// \brief Use new implementation of copyAndPermute
   ///
-  /// This is disabled by default.  You may control this at run time via the
+  /// This is enabled by default.  You may control this at run time via the
   /// <tt>TPETRA_USE_NEW_COPY_AND_PERMUTE</tt> environment variable.
   static bool useNewCopyAndPermute();
 
