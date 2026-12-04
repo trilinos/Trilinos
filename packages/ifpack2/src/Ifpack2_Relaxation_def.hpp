@@ -1717,10 +1717,12 @@ void Relaxation<MatrixType>::
 
   for (int sweep = 0; sweep < NumSweeps_; ++sweep) {
     if (!importer.is_null() && sweep > 0) {
+      Tpetra::Details::ProfilingRegion regionImport("Ifpack2::Relaxation::ApplyInverseSerialGS_CrsMatrix::import");
       // We already did the first Import for the zeroth sweep above,
       // if it was necessary.
       X_colMap->doImport(*X_domainMap, *importer, Tpetra::INSERT);
     }
+    Tpetra::Details::ProfilingRegion regionCompute("Ifpack2::Relaxation::ApplyInverseSerialGS_CrsMatrix::local_apply");
     // Do local Gauss-Seidel (forward, backward or symmetric)
     serialGaussSeidel_->apply(*X_colMap, B, direction);
   }
