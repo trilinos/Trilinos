@@ -12,7 +12,7 @@
 #include <Akri_Element.hpp>
 #include <Akri_SubElement.hpp>
 #include <Akri_DiagWriter.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshDebug.hpp>
 #include <Akri_RefinementManager.hpp>
 #include <stk_balance/balanceUtils.hpp>
 #include <stk_mesh/base/BulkData.hpp>
@@ -24,6 +24,7 @@
 #include <stk_util/util/ReportHandler.hpp>
 #include <utility>
 #include <vector>
+#include <Akri_FieldRef.hpp>
 
 
 namespace krino {

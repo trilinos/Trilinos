@@ -12,7 +12,7 @@
 #include <Akri_Eikonal_Calc.hpp>
 #include <Akri_FastIterativeMethod.hpp>
 #include <Akri_FieldRef.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_StkMeshEntities.hpp>
 #include <Akri_DiagWriter.hpp>
 #include <Akri_ParallelErrorMessage.hpp>
 #include <Akri_Sign.hpp>

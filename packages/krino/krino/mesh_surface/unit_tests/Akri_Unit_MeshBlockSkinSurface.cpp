@@ -15,6 +15,8 @@
 #include <stk_util/parallel/Parallel.hpp>
 #include <stk_util/parallel/ParallelReduce.hpp>
 
+#include <array>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -70,7 +72,73 @@ std::vector<stk::math::Vector3d> points_in_and_around_two_hexes()
   return points;
 }
 
+// Two unit hexes in block_1, sharing the quadrilateral x = 1, written to a file by processor 0, with that
+// quadrilateral, which is inside the block, in a sideset if isSharedSideInSideset.
+void write_two_hexes_of_one_block_file(const std::string & filename, const bool isSharedSideInSideset)
+{
+  if (0 == stk::parallel_machine_rank(MPI_COMM_WORLD))
+  {
+    std::shared_ptr<stk::mesh::MetaData> meta = stk::mesh::MeshBuilder().set_spatial_dimension(3).create_meta_data();
+    stk::mesh::Part & block = meta->declare_part_with_topology("block_1", stk::topology::HEXAHEDRON_8);
+    stk::io::put_io_part_attribute(block);
+    meta->set_part_id(block, 1);
+    stk::mesh::Part & sideset = meta->declare_part_with_topology("surface_1", stk::topology::QUAD_4);
+    stk::io::put_io_part_attribute(sideset);
+    meta->set_part_id(sideset, 1);
+    meta->set_surface_to_block_mapping(&sideset, {&block});
+    auto & coords = meta->declare_field<double>(stk::topology::NODE_RANK, "coordinates", 1);
+    stk::mesh::put_field_on_mesh(coords, meta->universal_part(), 3, nullptr);
+    meta->set_coordinate_field(&coords);
+    meta->commit();
+
+    std::unique_ptr<stk::mesh::BulkData> mesh = stk::mesh::MeshBuilder(MPI_COMM_SELF).create(meta);
+    mesh->modification_begin();
+    // ids 1-6 at z=0 and 7-12 at z=1, at (0,0) (1,0) (1,1) (0,1) (2,0) (2,1); the shared side is 2, 3, 9, 8.
+    const stk::mesh::Entity hex1 = stk::mesh::declare_element(*mesh, block, 1, stk::mesh::EntityIdVector{1, 2, 3, 4, 7, 8, 9, 10});
+    stk::mesh::declare_element(*mesh, block, 2, stk::mesh::EntityIdVector{2, 5, 6, 3, 8, 11, 12, 9});
+    if (isSharedSideInSideset)
+      mesh->declare_element_side(hex1, 1, stk::mesh::PartVector{&sideset});
+    mesh->modification_end();
+
+    const std::array<std::array<double, 2>, 6> xy{{{0, 0}, {1, 0}, {1, 1}, {0, 1}, {2, 0}, {2, 1}}};
+    auto coordsData = coords.data<stk::mesh::ReadWrite>();
+    for (stk::mesh::EntityId id = 1; id <= 12; ++id)
+    {
+      auto x = coordsData.entity_values(mesh->get_entity(stk::topology::NODE_RANK, id));
+      x(stk::mesh::ComponentIdx(0)) = xy[(id - 1) % 6][0];
+      x(stk::mesh::ComponentIdx(1)) = xy[(id - 1) % 6][1];
+      x(stk::mesh::ComponentIdx(2)) = (id <= 6) ? 0. : 1.;
+    }
+
+    stk::io::StkMeshIoBroker io(MPI_COMM_SELF);
+    io.set_bulk_data(*mesh);
+    const size_t output = io.create_output_mesh(filename, stk::io::WRITE_RESULTS);
+    io.write_output_mesh(output);
+  }
+  stk::parallel_machine_barrier(MPI_COMM_WORLD);
+}
+
 } // namespace
+
+// A side the file has inside a block, here in a sideset, is not on the block's skin: the skin is that of
+// the same file without the sideset, its 10 outer quadrilaterals.
+TEST(MeshBlockSkinSurface, sidesetSideInsideTheBlock_isNotOnItsSkin)
+{
+  const ScopedTestFile withSideset("MeshBlockSkinSurfaceTwoHexesWithSideset.e");
+  const ScopedTestFile withoutSideset("MeshBlockSkinSurfaceTwoHexesWithoutSideset.e");
+  write_two_hexes_of_one_block_file(withSideset.name(), true);
+  write_two_hexes_of_one_block_file(withoutSideset.name(), false);
+
+  const auto skin = build_prepared_block_skin(get_block_skin_mesh_file(MPI_COMM_WORLD, withSideset.name()), {"block_1"}, 1);
+  const auto expectedSkin = build_prepared_block_skin(get_block_skin_mesh_file(MPI_COMM_WORLD, withoutSideset.name()), {"block_1"}, 1);
+
+  EXPECT_EQ(20u, global_count_of_owned_facets(*skin));
+  EXPECT_EQ(global_count_of_owned_facets(*expectedSkin), global_count_of_owned_facets(*skin));
+  for (auto & x : points_in_and_around_two_hexes())
+  {
+    EXPECT_DOUBLE_EQ(expectedSkin->point_signed_distance(x), skin->point_signed_distance(x)) << "at " << x;
+  }
+}
 
 // Reading the file gives the skins of the mesh it was written from: of each block and of both, with any
 // sign, the same number of facets and vertices and the same signed distances.

@@ -2,7 +2,9 @@
 #include <stk_mesh/base/BulkData.hpp>
 #include <stk_mesh/base/MetaData.hpp>
 #include <Akri_FieldRef.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_ElementMeasures.hpp>
+#include <Akri_MeshFieldAccess.hpp>
+#include <Akri_StkMeshEntities.hpp>
 #include <stk_math/StkVector.hpp>
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_DiagWriter.hpp>

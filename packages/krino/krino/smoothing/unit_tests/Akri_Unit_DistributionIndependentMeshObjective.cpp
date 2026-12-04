@@ -23,7 +23,6 @@
 
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_BoundingBoxMesh.hpp>
-#include <Akri_MeshHelpers.hpp>
 #include <Akri_Objective_MeanRatioNorm.hpp>
 #include <Akri_Objective_Mesh.hpp>
 #include <Akri_Smoothing_Utils.hpp>

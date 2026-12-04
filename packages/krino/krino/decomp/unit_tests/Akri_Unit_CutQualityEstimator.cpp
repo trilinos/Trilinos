@@ -20,28 +20,6 @@
 namespace krino
 {
 
-TEST(ClipIntersectionPointWeights, weightsBelowTolerance_raisedToItWithTheOthersScaledToKeepTheSum)
-{
-  std::vector<double> weights{0.01, 0.99};
-  clip_intersection_point_weights(weights, 0.1);
-  EXPECT_NEAR(0.1, weights[0], 1.e-12);
-  EXPECT_NEAR(0.9, weights[1], 1.e-12);
-
-  weights = {0.02, 0.08, 0.9};
-  clip_intersection_point_weights(weights, 0.1);
-  EXPECT_NEAR(0.1, weights[0], 1.e-12);
-  EXPECT_NEAR(0.1, weights[1], 1.e-12);
-  EXPECT_NEAR(0.8, weights[2], 1.e-12);
-}
-
-TEST(ClipIntersectionPointWeights, noWeightBelowTolerance_unchanged)
-{
-  std::vector<double> weights{0.3, 0.7};
-  clip_intersection_point_weights(weights, 0.1);
-  EXPECT_EQ(0.3, weights[0]);
-  EXPECT_EQ(0.7, weights[1]);
-}
-
 // Triangles with nodes 0 (0,0), 1 (1,0), 2 (0,1) and, for TwoRightTris, 3 (-1,0) in the second
 // triangle (0,2,3).  The original node, the one that would be snapped, is node 0.
 template <typename MESHSPEC> class CutQualityEstimatorTriFixture : public StkMeshTriFixture
@@ -58,13 +36,17 @@ public:
 protected:
   stk::mesh::Entity node(const unsigned index) const { return get_assigned_node_for_index(index); }
 
+  // Two surfaces in 2D, one domain of each dimension each.
+  const DomainInfo myDomainInfo = DomainInfo::one_domain_of_each_dimension_per_surface(2, 2);
+
   CutQualityEstimator estimator(const double minIntPtWeight = 1.e-6) const
   {
     return CutQualityEstimator(mMesh,
+        myDomainInfo,
         mMesh.mesh_meta_data().universal_part(),
         mMesh.mesh_meta_data().coordinate_field(),
         qualityMetric,
-        minIntPtWeight,
+        CaptureTolerance::relative(minIntPtWeight),
         true);
   }
 
@@ -79,12 +61,17 @@ protected:
     return qualityMetric.get_element_quality_metric(2, triCoords);
   }
 
+  DomainsOfPoint domains(const std::vector<int> & sortedSurfacesWithRepeats) const
+  {
+    return domains_of_point_from_sorted_surfaces_with_repeats(myDomainInfo, sortedSurfacesWithRepeats);
+  }
+
   IntersectionPoint edge_point(const unsigned index0,
       const unsigned index1,
       const double weight0,
-      const std::vector<int> & domains = {0}) const
+      const std::vector<int> & sortedSurfaces = {0}) const
   {
-    return IntersectionPoint(true, {node(index0), node(index1)}, {weight0, 1. - weight0}, domains);
+    return IntersectionPoint(true, {node(index0), node(index1)}, {weight0, 1. - weight0}, domains(sortedSurfaces));
   }
 
   // The first triangle (0,1,2), with only node 0, or also node 1, on the interface or original.
@@ -180,10 +167,10 @@ TEST_F(CutQualityEstimatorRightTri, sortedPointsForNode_moreDomainsFirstThenSmal
 
   EXPECT_EQ((std::vector<size_t>{2, 1, 0}),
       estimator().sorted_intersection_point_indices_for_node_for_domains(
-          points, nodePoints, node(0), {0, 1}));
+          points, nodePoints, node(0), domains({0, 1})));
   EXPECT_EQ((std::vector<size_t>{1, 0}),
       estimator().sorted_intersection_point_indices_for_node_for_domains(
-          points, nodePoints, node(0), {0}));
+          points, nodePoints, node(0), domains({0})));
 }
 
 // Each set of domains of a node's points gets its own estimate, from the points with those domains.
@@ -202,9 +189,9 @@ TEST_F(CutQualityEstimatorRightTri, qualityPerNodePerDomain_oneEstimatePerSetOfD
   const stk::mesh::EntityId nodeId = mMesh.identifier(node(0));
   ASSERT_EQ(2u, domainsToNodesToQuality.size());
   EXPECT_DOUBLE_EQ(quality({location(0), stk::math::Vector3d(0.3, 0., 0.), location(2)}),
-      domainsToNodesToQuality.at({0}).at(nodeId));
+      domainsToNodesToQuality.at(domains({0})).at(nodeId));
   EXPECT_DOUBLE_EQ(quality({location(0), location(1), stk::math::Vector3d(0., 0.5, 0.)}),
-      domainsToNodesToQuality.at({1}).at(nodeId));
+      domainsToNodesToQuality.at(domains({1})).at(nodeId));
 }
 
 } // namespace krino

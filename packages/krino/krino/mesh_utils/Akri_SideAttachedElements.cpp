@@ -1,6 +1,11 @@
 #include <Akri_SideAttachedElements.hpp>
 
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshCommunication.hpp>
+#include <Akri_StkMeshEntities.hpp>
+#include <Akri_FieldRef.hpp>
+#include <Akri_MeshFieldAccess.hpp>
+#include <stk_math/StkVector.hpp>
+#include <stk_mesh/base/Relation.hpp>
 #include <stk_mesh/base/BulkData.hpp>
 #include <stk_mesh/base/Entity.hpp>
 #include <stk_mesh/base/GetEntities.hpp>
@@ -9,6 +14,16 @@
 #include <stk_util/parallel/ParallelReduceBool.hpp>
 #include <stk_util/parallel/ParallelVectorConcat.hpp>
 #include <vector>
+#include <stk_mesh/base/FieldParallel.hpp>
+#include <stk_mesh/base/FEMHelpers.hpp>
+#include <stk_util/parallel/CommSparse.hpp>
+#include <Akri_ReportHandler.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <algorithm>
+#include <array>
+#include <limits>
+#include <map>
+#include <utility>
 
 namespace krino {
 
@@ -84,7 +99,7 @@ static void parallel_sync_is_element_attached(const stk::mesh::BulkData &mesh,
 
 std::vector<bool> are_elements_side_attached_to_selected_sides(const stk::mesh::BulkData & mesh, const stk::mesh::Selector & elementSelector, const stk::mesh::Selector & sideSelector)
 {
-  std::vector<bool> isElemAttached = create_vector_indexable_by_entity_offset(mesh, stk::topology::ELEMENT_RANK, false);
+  std::vector<bool> isElemAttached = create_vector_indexable_by_entity_offset(mesh, false);
 
   std::vector<stk::mesh::Entity> attachedElemStack;
   for ( auto & bucket : mesh.get_buckets(mesh.mesh_meta_data().side_rank(), sideSelector & mesh.mesh_meta_data().locally_owned_part()) )
@@ -307,13 +322,86 @@ static std::map<size_t,size_t> get_global_group_ids_sizes(const stk::mesh::BulkD
   return groupIdSizes;
 }
 
-static size_t find_id_of_largest_group(const stk::mesh::BulkData & mesh,
-    const std::vector<stk::mesh::Entity> & /*ownedSelectedElements*/,
-    const std::vector<size_t> & elementGroupIds)
+// The size of a group and the lexicographically smallest centroid of its elements, which breaks ties
+// between groups of the same size independently of the element ids and the parallel decomposition.
+struct GroupSizeAndSmallestCentroid
 {
-  std::map<size_t,size_t> groupIdSizes = get_global_group_ids_sizes(mesh, elementGroupIds);
-  const auto iter = std::max_element(groupIdSizes.begin(), groupIdSizes.end(), [](const std::pair<size_t, size_t>& a, const std::pair<size_t, size_t>& b){ return a.second < b.second; });
-  STK_ThrowRequire(iter != groupIdSizes.end());
+  size_t size{0};
+  std::array<double,3> smallestCentroid{{std::numeric_limits<double>::max(), std::numeric_limits<double>::max(), std::numeric_limits<double>::max()}};
+};
+
+static std::array<double,3> compute_element_vertex_centroid(const stk::mesh::BulkData & mesh, const FieldRef coordsField, const stk::mesh::Entity elem)
+{
+  const unsigned dim = mesh.mesh_meta_data().spatial_dimension();
+  const unsigned numVertices = mesh.bucket(elem).topology().num_vertices();
+  const stk::mesh::Entity * elemNodes = mesh.begin_nodes(elem);
+  std::array<double,3> centroid{{0., 0., 0.}};
+  for (unsigned n=0; n<numVertices; ++n)
+  {
+    const stk::math::Vector3d nodeCoords = get_vector_field(mesh, coordsField, elemNodes[n], dim);
+    for (unsigned d=0; d<3; ++d)
+      centroid[d] += nodeCoords[d];
+  }
+  for (unsigned d=0; d<3; ++d)
+    centroid[d] /= numVertices;
+  return centroid;
+}
+
+static std::map<size_t,GroupSizeAndSmallestCentroid> get_global_group_sizes_and_smallest_centroids(const stk::mesh::BulkData & mesh, const std::vector<size_t> & elementGroupIds)
+{
+  const FieldRef coordsField(mesh.mesh_meta_data().coordinate_field());
+  std::map<size_t,GroupSizeAndSmallestCentroid> groups;
+  for (size_t i=0; i<elementGroupIds.size(); ++i)
+  {
+    if (elementGroupIds[i] != 0)
+    {
+      const stk::mesh::Entity elem(i);
+      if (mesh.bucket(elem).owned())
+      {
+        GroupSizeAndSmallestCentroid & group = groups[elementGroupIds[i]];
+        ++group.size;
+        group.smallestCentroid = std::min(group.smallestCentroid, compute_element_vertex_centroid(mesh, coordsField, elem));
+      }
+    }
+  }
+
+  if (mesh.parallel_size() == 1)
+    return groups;
+
+  std::vector<size_t> localIdsAndSizes;
+  std::vector<double> localCentroids;
+  for (auto & [groupId, group] : groups)
+  {
+    localIdsAndSizes.push_back(groupId);
+    localIdsAndSizes.push_back(group.size);
+    localCentroids.insert(localCentroids.end(), group.smallestCentroid.begin(), group.smallestCentroid.end());
+  }
+  std::vector<size_t> globalIdsAndSizes;
+  std::vector<double> globalCentroids;
+  stk::parallel_vector_concat(mesh.parallel(), localIdsAndSizes, globalIdsAndSizes);
+  stk::parallel_vector_concat(mesh.parallel(), localCentroids, globalCentroids);
+
+  groups.clear();
+  for (size_t i=0; 2*i<globalIdsAndSizes.size(); ++i)
+  {
+    GroupSizeAndSmallestCentroid & group = groups[globalIdsAndSizes[2*i]];
+    group.size += globalIdsAndSizes[2*i+1];
+    const std::array<double,3> centroid{{globalCentroids[3*i], globalCentroids[3*i+1], globalCentroids[3*i+2]}};
+    group.smallestCentroid = std::min(group.smallestCentroid, centroid);
+  }
+  return groups;
+}
+
+static size_t find_id_of_largest_group(const stk::mesh::BulkData & mesh, const std::vector<size_t> & elementGroupIds)
+{
+  const std::map<size_t,GroupSizeAndSmallestCentroid> groups = get_global_group_sizes_and_smallest_centroids(mesh, elementGroupIds);
+  const auto iter = std::max_element(groups.begin(), groups.end(), [](const auto & a, const auto & b)
+  {
+    if (a.second.size != b.second.size)
+      return a.second.size < b.second.size;
+    return b.second.smallestCentroid < a.second.smallestCentroid; // the smaller centroid is the larger group
+  });
+  STK_ThrowRequire(iter != groups.end());
   return iter->first;
 }
 
@@ -335,7 +423,7 @@ static std::vector<size_t> determine_element_group_ids(stk::mesh::BulkData & mes
   if (!isAuraOn) mesh.set_automatic_aura_option(stk::mesh::BulkData::AUTO_AURA, true);
 
   const size_t initialValue = 0;
-  std::vector<size_t> elementGroupIds = create_vector_indexable_by_entity_offset(mesh, stk::topology::ELEMENT_RANK, initialValue);
+  std::vector<size_t> elementGroupIds = create_vector_indexable_by_entity_offset(mesh, initialValue);
   assign_local_group_id_for_each_element(mesh, elementSelector, ownedSelectedElements, elementGroupIds);
   make_group_ids_parallel_consistent(mesh, ownedSelectedElements, elementGroupIds);
 
@@ -350,7 +438,7 @@ std::vector<stk::mesh::Entity> find_owned_elements_that_are_not_in_the_largest_g
 
   const std::vector<size_t> elementGroupIds = determine_element_group_ids(mesh, elementSelector, ownedSelectedElements);
 
-  const size_t groupIdOfLargestGroup = find_id_of_largest_group(mesh, ownedSelectedElements, elementGroupIds);
+  const size_t groupIdOfLargestGroup = find_id_of_largest_group(mesh, elementGroupIds);
   return get_elements_not_in_given_group(mesh, ownedSelectedElements, groupIdOfLargestGroup, elementGroupIds);
 }
 
@@ -389,6 +477,39 @@ std::vector<stk::mesh::Entity> find_selected_owned_elements_that_are_in_a_side_a
   const std::vector<size_t> elementGroupIds = determine_element_group_ids(mesh, elementSelector, ownedSelectedElements);
   const std::vector<size_t> sortedSmallGroups = get_sorted_ids_of_groups_with_global_size_less_than_size(mesh, elementGroupIds, smallGroupSize);
   return gather_elements_in_sorted_groups(ownedSelectedElements, elementGroupIds, sortedSmallGroups);
+}
+
+void fill_selected_side_attached_elements(const stk::mesh::BulkData &mesh,
+  const stk::mesh::Selector & elementSelector,
+  const stk::mesh::Entity elem,
+  std::vector<stk::mesh::Entity> & sideNbrs)
+{
+  sideNbrs.clear();
+  std::vector<stk::mesh::Entity> elemNbrs;
+  std::vector<stk::mesh::Entity> elemSideNodes;
+
+  const stk::mesh::Entity* elemNodes = mesh.begin_nodes(elem);
+  const stk::topology elemTopology = mesh.bucket(elem).topology();
+  const unsigned numSides = elemTopology.num_sides();
+  sideNbrs.reserve(numSides);
+  for (unsigned iside=0; iside<numSides; ++iside)
+  {
+    fill_side_nodes(mesh, elemTopology, elemNodes, iside, elemSideNodes);
+
+    stk::mesh::get_entities_through_relations(mesh, elemSideNodes, stk::topology::ELEMENT_RANK, elemNbrs);
+    for (auto nbr : elemNbrs)
+      if (nbr != elem && elementSelector(mesh.bucket(nbr)))
+        sideNbrs.push_back(nbr);
+  }
+}
+
+std::vector<stk::mesh::Entity> get_selected_side_attached_elements(const stk::mesh::BulkData &mesh,
+  const stk::mesh::Selector & elementSelector,
+  const stk::mesh::Entity elem)
+{
+  std::vector<stk::mesh::Entity> sideNbrs;
+  fill_selected_side_attached_elements(mesh, elementSelector, elem, sideNbrs);
+  return sideNbrs;
 }
 
 }

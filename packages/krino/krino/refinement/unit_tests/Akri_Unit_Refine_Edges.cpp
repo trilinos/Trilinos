@@ -2,7 +2,7 @@
 #include <vector>
 
 #include <Akri_AllReduce.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshCommunication.hpp>
 #include <Akri_SecondOrderMeshSpecs.hpp>
 #include <Akri_Unit_RefinementFixture_Edges.hpp>
 #include <Akri_Unit_RefinementFixture_Tet.hpp>

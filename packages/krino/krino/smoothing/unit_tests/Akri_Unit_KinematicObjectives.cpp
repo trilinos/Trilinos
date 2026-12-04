@@ -9,7 +9,6 @@
 #include <gtest/gtest.h>
 
 #include <MiniTensor_Tensor.h>
-#include <Akri_MeshHelpers.hpp>
 #include <Akri_KinematicElement.hpp>
 #include <Akri_KinematicObjectives.hpp>
 #include <Akri_KinematicUtils.hpp>

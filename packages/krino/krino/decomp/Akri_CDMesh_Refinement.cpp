@@ -15,7 +15,6 @@
 #include <Akri_FieldRef.hpp>
 #include <Akri_InterfaceGeometry.hpp>
 #include <Akri_Intersection_Points.hpp>
-#include <Akri_MeshHelpers.hpp>
 #include <Akri_NodeMarker.hpp>
 #include <Akri_NodeToCapturedDomains.hpp>
 #include <Akri_Phase_Support.hpp>
@@ -124,10 +123,10 @@ mark_interface_elements_for_adaptivity(const stk::mesh::BulkData& mesh,
   const bool isDefaultCoarsen = should_continue_to_coarsen(numRefinements, interfaceMinRefineLevel);
 
   FieldRef nodeMarkerField = refinementSupport.get_nonconforming_refinement_node_marker_field();
-  mark_nodes_near_edge_intersections(mesh, edgeIntersections, nodeMarkerField);
+  mark_nodes_near_edge_intersections(mesh, interfaceGeometry.get_domain_info(), edgeIntersections, nodeMarkerField);
 
   std::unique_ptr<CurvatureErrorEstimator> errorEstimator;
-  if (interfaceMaxRefineLevel > interfaceMinRefineLevel)
+  if (does_interface_refinement_use_error_estimator(refinementSupport))
     errorEstimator = build_curvature_error_estimator(refinementSupport, interfaceGeometry, refinementSupport.get_timer());
   if (errorEstimator)
     errorEstimator->precompute(mesh, coordsField, !refinement.parent_part(), nodeMarkerField);

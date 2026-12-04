@@ -63,7 +63,7 @@ public:
           *cutter,
           keep_all_intersection_points_filter(),
           points);
-    return reduced_intersection_points_of_codimension(this->mMesh, points, codimension, tol);
+    return reduced_intersection_points_of_codimension(this->mMesh, geometry.get_domain_info(), points, codimension, CaptureTolerance::relative(tol));
   }
 
   // The points whose stencil is the nodes with these indices.

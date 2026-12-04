@@ -8,6 +8,7 @@
 
 #ifndef KRINO_INCLUDE_AKRI_ELEMENT_CUTTER_H_
 #define KRINO_INCLUDE_AKRI_ELEMENT_CUTTER_H_
+#include <Akri_DomainInfo.hpp>
 #include <Akri_InterfaceID.hpp>
 #include <Akri_ParametricElement.hpp>
 #include <stk_math/StkVector.hpp>
@@ -23,20 +24,20 @@ class Cutting_Surface;
 class CDFEM_Parent_Edge;
 struct ElementIntersection;
 
-typedef std::function<bool(const std::vector<int> &)> ElementIntersectionPointFilter;
+typedef std::function<bool(const DomainsOfPoint &)> ElementIntersectionPointFilter;
 typedef std::map<InterfaceID, std::shared_ptr<Cutting_Surface>> InterfaceToSurface;
 
 class Element_Cutter
 {
 public:
-  Element_Cutter(const ParametricElement & parametricElement) : myParametricElem(parametricElement) {}
+  Element_Cutter(const DomainInfo & domainInfo, const ParametricElement & parametricElement) : myDomainInfo(domainInfo), myParametricElem(parametricElement) {}
   virtual ~Element_Cutter() {}
   double interface_crossing_position(const InterfaceID interface, const std::array<stk::math::Vector3d,2> & edgeNodeCoords) const;
   int sign_at_position(const InterfaceID interface, const stk::math::Vector3d & p_coords) const;
   virtual bool have_crossing(const InterfaceID interface, const std::array<stk::math::Vector3d,2> & edgeNodeCoords) const = 0;
   virtual int get_ls_per_interface_phase_at_location(const stk::math::Vector3d & pCoords) const = 0;
   virtual void add_interfaces_with_uncaptured_intersection_within_element(const std::vector<stk::math::Vector3d> & elemNodesCoords,
-    const std::vector<const std::vector<int> *> & elemNodesSnappedDomains,
+    const std::vector<const DomainsOfPoint *> & elemNodesSnappedDomains,
     std::set<InterfaceID> & interfacesWithUncapturedCrossings) const = 0;
 
   int get_num_cutting_surfaces() const {return cutting_surfaces.size(); }
@@ -68,6 +69,13 @@ public:
 
 protected:
   stk::topology topology() const { return myParametricElem.get_topology(); }
+  // The domains of a point found as the sorted surfaces (phases or level sets) that meet there, with repeats.
+  DomainsOfPoint domains_of_point_from_surfaces(const std::vector<int> & sortedSurfacesWithRepeats) const
+  {
+    return domains_of_point_from_sorted_surfaces_with_repeats(myDomainInfo, sortedSurfacesWithRepeats);
+  }
+
+  const DomainInfo & myDomainInfo;
 
   const ParametricElement & myParametricElem;
   InterfaceToSurface cutting_surfaces;
@@ -81,7 +89,8 @@ private:
 class LS_Per_Interface_Cutter : public Element_Cutter
 {
 public:
-  LS_Per_Interface_Cutter(const ParametricElement & parametricElem,
+  LS_Per_Interface_Cutter(const DomainInfo & domainInfo,
+    const ParametricElement & parametricElem,
     const std::vector<const CDFEM_Parent_Edge *> & parentEdges,
     const std::vector<bool> & areParentEdgesOrientedSameAsElementEdges,
     const std::function<bool(const std::array<unsigned,4> &)> & intersectingPlanesDiagonalPicker);
@@ -89,7 +98,7 @@ public:
   virtual bool have_crossing(const InterfaceID interface, const std::array<stk::math::Vector3d,2> & edgeNodeCoords) const override;
   virtual int get_ls_per_interface_phase_at_location(const stk::math::Vector3d & pCoords) const override;
   virtual void add_interfaces_with_uncaptured_intersection_within_element(const std::vector<stk::math::Vector3d> & elemNodesCoords,
-    const std::vector<const std::vector<int> *> & elemNodesSnappedDomains,
+    const std::vector<const DomainsOfPoint *> & elemNodesSnappedDomains,
     std::set<InterfaceID> & interfacesWithUncapturedCrossings) const override;
 private:
   virtual bool intersection_point_is_real(const stk::math::Vector3d & /*intersection*/, const std::vector<int> & /*sortedDomains*/) const override { return true; }
@@ -101,7 +110,8 @@ private:
 class One_LS_Per_Phase_Cutter : public Element_Cutter
 {
 public:
-  One_LS_Per_Phase_Cutter(const ParametricElement & parametricElem,
+  One_LS_Per_Phase_Cutter(const DomainInfo & domainInfo,
+    const ParametricElement & parametricElem,
     const std::vector<const CDFEM_Parent_Edge *> & parentEdges,
     const std::vector<bool> & areParentEdgesOrientedSameAsElementEdges,
     const std::function<bool(const std::array<unsigned,4> &)> & intersectingPlanesDiagonalPicker);
@@ -109,7 +119,7 @@ public:
   virtual bool have_crossing(const InterfaceID interface, const std::array<stk::math::Vector3d,2> & edgeNodeCoords) const override;
   virtual int get_ls_per_interface_phase_at_location(const stk::math::Vector3d & pCoords) const override;
   virtual void add_interfaces_with_uncaptured_intersection_within_element(const std::vector<stk::math::Vector3d> & elemNodesCoords,
-    const std::vector<const std::vector<int> *> & elemNodesSnappedDomains,
+    const std::vector<const DomainsOfPoint *> & elemNodesSnappedDomains,
     std::set<InterfaceID> & interfacesWithUncapturedCrossings) const override;
   virtual std::string visualize() const override { return visualize_cutting_surfaces(myParametricElem, all_cutting_surfaces); }
 
@@ -131,7 +141,8 @@ private:
   InterfaceToSurface all_cutting_surfaces;
 };
 
-std::unique_ptr<Element_Cutter> create_element_cutter(const bool oneLSPerPhase,
+std::unique_ptr<Element_Cutter> create_element_cutter(const DomainInfo & domainInfo,
+    const bool oneLSPerPhase,
     const ParametricElement & parametricElem,
     const std::vector<const CDFEM_Parent_Edge *> & elementParentEdges,
     const std::vector<bool> & areParentEdgesAreOrientedSameAsElementEdges,

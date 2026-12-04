@@ -9,6 +9,7 @@
 #ifndef KRINO_INCLUDE_AKRI_ELEMENT_INTERSECTIONS_H_
 #define KRINO_INCLUDE_AKRI_ELEMENT_INTERSECTIONS_H_
 
+#include <Akri_DomainInfo.hpp>
 #include <stk_math/StkVector.hpp>
 #include <stk_topology/topology.hpp>
 #include <vector>
@@ -19,12 +20,12 @@ class Element_Cutter;
 
 struct ElementIntersection
 {
-  ElementIntersection(const stk::math::Vector3d & coords, const std::vector<int> & domains)
+  ElementIntersection(const stk::math::Vector3d & coords, const DomainsOfPoint & domainsOfPoint)
   : parametricCoords(coords),
-    sortedDomains(domains) {}
+    domains(domainsOfPoint) {}
 
   stk::math::Vector3d parametricCoords;
-  std::vector<int> sortedDomains;
+  DomainsOfPoint domains;
 };
 
 std::ostream & operator<<(std::ostream & os, const ElementIntersection& elementIntersection);

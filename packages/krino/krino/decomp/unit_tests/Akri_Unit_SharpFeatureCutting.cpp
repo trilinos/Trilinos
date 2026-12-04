@@ -17,6 +17,7 @@
 
 #include <gtest/gtest.h>
 
+#include <Akri_Unit_DomainsOfPoint.hpp>
 #include <Akri_AnalyticSurf.hpp>
 #include <Akri_AnalyticSurfaceInterfaceGeometry.hpp>
 #include <Akri_AuxMetaData.hpp>
@@ -27,13 +28,14 @@
 #include <Akri_Element_Intersections.hpp>
 #include <Akri_Intersection_Points.hpp>
 #include <Akri_MeshFacetedSurface.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshOwnership.hpp>
 #include <Akri_MultipleEdgeCrossings.hpp>
 #include <Akri_MeshSpecs.hpp>
 #include <Akri_NodeToCapturedDomains.hpp>
 #include <Akri_Phase_Support.hpp>
 #include <Akri_SubElement.hpp>
 #include <Akri_Unit_DecompositionFixture.hpp>
+#include <Akri_Unit_FacetedSlab.hpp>
 #include <stk_util/parallel/ParallelReduce.hpp>
 
 namespace krino
@@ -41,6 +43,9 @@ namespace krino
 
 namespace
 {
+
+// The capture tolerance (the default) of the tests whose geometry is sized by it, set explicitly by them.
+constexpr double sharpFeatureCuttingTestEdgeTol = 1.e-3;
 
 // procSizes are the processor counts the tests run on; empty for 1 up to the number of elements,
 // each element on its own processor.
@@ -96,6 +101,15 @@ public:
   // All of the sharp-feature cutting (CDMesh::cut_sharp_features): corners, rounds of sharp-edge
   // crossings and swaps, and multiple edge crossings.
   void cut_sharp_features() { this->cdmesh->cut_sharp_features(*myGeometry); }
+  // The domains of the node as the sorted surfaces with repeats.
+  std::vector<int> node_surfaces(const SubElementNode * node) const
+  {
+    return sorted_surfaces_with_repeats_from_domains_of_point(this->cdmesh->get_domain_info(), node->get_node_domains());
+  }
+  void set_node_surfaces(const SubElementNode * node, const std::vector<int> & surfaces) const
+  {
+    node->set_node_domains(domains_of_point_from_sorted_surfaces_with_repeats(this->cdmesh->get_domain_info(), surfaces));
+  }
 
   Mesh_Element & element(const size_t elemIndex)
   {
@@ -121,7 +135,7 @@ public:
     std::vector<stk::mesh::Entity> nodes;
     for (size_t nodeIndex : nodeIndices)
       nodes.push_back(this->get_assigned_node_for_index(nodeIndex));
-    return IntersectionPoint(true, nodes, weights, sortedDomains);
+    return IntersectionPoint(true, nodes, weights, domains_of_point_from_sorted_surfaces_with_repeats(this->cdmesh->get_domain_info(), sortedDomains));
   }
 
   std::vector<const SubElement *> leaves(const size_t elemIndex)
@@ -281,7 +295,7 @@ public:
     size_t numNear = 0;
     for (auto && childNode : this->cdmesh->nodes)
     {
-      if (childNode->is_mesh_node() || childNode->get_sorted_node_domains().empty()) continue;
+      if (childNode->is_mesh_node() || node_surfaces(childNode.get()).empty()) continue;
       NodeSet ancestors;
       childNode->get_ancestors(ancestors);
       if (ancestors == NodeSet{edgeNode0, edgeNode1} &&
@@ -291,12 +305,34 @@ public:
     return numNear;
   }
 
+  // The domains of the child nodes here on the mesh edge between the nodes, in order along it from edgeNode0.
+  std::vector<DomainsOfPoint> domains_of_child_nodes_on_mesh_edge(const SubElementNode * edgeNode0,
+      const SubElementNode * edgeNode1)
+  {
+    std::vector<std::pair<double, DomainsOfPoint>> distancesAndDomains;
+    for (auto && childNode : this->cdmesh->nodes)
+    {
+      if (childNode->is_mesh_node() || childNode->get_node_domains().is_empty()) continue;
+      NodeSet ancestors;
+      childNode->get_ancestors(ancestors);
+      if (ancestors == NodeSet{edgeNode0, edgeNode1})
+        distancesAndDomains.emplace_back(
+            (childNode->coordinates() - edgeNode0->coordinates()).length(), childNode->get_node_domains());
+    }
+    std::sort(distancesAndDomains.begin(), distancesAndDomains.end(),
+        [](const auto & a, const auto & b) { return a.first < b.first; });
+    std::vector<DomainsOfPoint> domains;
+    for (auto & [distance, nodeDomains] : distancesAndDomains)
+      domains.push_back(nodeDomains);
+    return domains;
+  }
+
   // The child nodes here with domains within this distance of the node.
   size_t num_child_nodes_with_domains_near(const SubElementNode * meshNode, const double distance)
   {
     size_t numNear = 0;
     for (auto && childNode : this->cdmesh->nodes)
-      if (!childNode->is_mesh_node() && !childNode->get_sorted_node_domains().empty() &&
+      if (!childNode->is_mesh_node() && !node_surfaces(childNode.get()).empty() &&
           (childNode->coordinates() - meshNode->coordinates()).length() < distance)
         ++numNear;
     return numNear;
@@ -320,7 +356,7 @@ public:
   {
     std::vector<const SubElementNode *> childNodes;
     for (auto && meshNode : this->cdmesh->nodes)
-      if (!meshNode->is_mesh_node() && !meshNode->get_sorted_node_domains().empty())
+      if (!meshNode->is_mesh_node() && !node_surfaces(meshNode.get()).empty())
         childNodes.push_back(meshNode.get());
     return childNodes;
   }
@@ -363,7 +399,7 @@ public:
     size_t numCrossed = 0;
     for (auto & [sortedFace, faceNodes] : facesNodes)
       if (numLeavesWithFace[sortedFace] == 2 &&
-          !element(elemIndex).get_uncaptured_sharp_edge_crossings_of_tet_face(faceNodes, this->cdfem_support().get_snapper().get_edge_tolerance()).empty())
+          !element(elemIndex).get_uncaptured_sharp_edge_crossings_of_tet_face(this->cdmesh->get_domain_info(), faceNodes, this->cdfem_support().get_capture_tolerance()).empty())
         ++numCrossed;
     return numCrossed;
   }
@@ -470,7 +506,7 @@ TEST_F(RightTetSharpFeatureCutting, insertInteriorPoint_fourLeavesJoinedAtNewNod
     const SubElementNode * newNode =
         SubElementNode::common_child({node(0), node(1), node(2), node(3)});
     ASSERT_TRUE(newNode);
-    EXPECT_EQ(cornerDomains, newNode->get_sorted_node_domains());
+    EXPECT_EQ(cornerDomains, node_surfaces(newNode));
     for (auto * leaf : elemLeaves)
     {
       EXPECT_EQ(1, std::count(leaf->get_nodes().begin(), leaf->get_nodes().end(), newNode));
@@ -488,7 +524,7 @@ TEST_F(RightTetSharpFeatureCutting, insertFacePoint_threeLeavesAndFaceNode)
     EXPECT_EQ(3u, leaves(0).size());
     const SubElementNode * faceNode = SubElementNode::common_child({node(1), node(2), node(3)});
     ASSERT_TRUE(faceNode);
-    EXPECT_EQ(cornerDomains, faceNode->get_sorted_node_domains());
+    EXPECT_EQ(cornerDomains, node_surfaces(faceNode));
     EXPECT_EQ(1u, leaf_nodes(0).count(faceNode));
     EXPECT_EQ(0u, num_hanging_nodes(0));
   }
@@ -504,7 +540,7 @@ TEST_F(RightTetSharpFeatureCutting, insertEdgePoint_twoLeavesAndEdgeNode)
     EXPECT_EQ(2u, leaves(0).size());
     const SubElementNode * edgeNode = SubElementNode::common_child({node(1), node(2)});
     ASSERT_TRUE(edgeNode);
-    EXPECT_EQ(cornerDomains, edgeNode->get_sorted_node_domains());
+    EXPECT_EQ(cornerDomains, node_surfaces(edgeNode));
     EXPECT_EQ(0u, num_hanging_nodes(0));
   }
 }
@@ -519,7 +555,7 @@ TEST_F(RightTetSharpFeatureCutting, insertPointAtNode_noCutAndDomainsAddedCounti
     element(0).insert_intersection_point(*cdmesh, point({0}, {1.}, {0, 0}));
 
     EXPECT_EQ(1u, leaves(0).size());
-    EXPECT_EQ(cornerDomains, node(0)->get_sorted_node_domains());
+    EXPECT_EQ(cornerDomains, node_surfaces(node(0)));
   }
 }
 
@@ -583,7 +619,7 @@ TEST_F(TwoRightTetsSharpFeatureCorners, cornerNearSharedFace_bothTetsSplitAtFace
       if (is_owned_element(elemIndex))
       {
         const SubElementNode * faceNode = SubElementNode::common_child({node(0), node(2), node(4)});
-        EXPECT_TRUE(faceNode && cornerDomains == faceNode->get_sorted_node_domains());
+        EXPECT_TRUE(faceNode && cornerDomains == node_surfaces(faceNode));
         EXPECT_EQ(3u, leaves(elemIndex).size()) << "element " << elemIndex;
       }
     }
@@ -632,7 +668,7 @@ TEST_F(TwoRightTetsSharpFeatureCorners, cornerNearNode_nodeCapturesCorner)
       EXPECT_FALSE(element(1).have_subelements());
     }
     ASSERT_TRUE(node(0));
-    EXPECT_EQ(cornerDomains, node(0)->get_sorted_node_domains());
+    EXPECT_EQ(cornerDomains, node_surfaces(node(0)));
   }
 }
 
@@ -677,7 +713,7 @@ TEST_F(FourRightTetsSharpFeatureCorners, cornerNearSharedEdge_allTetsBisected)
       if (is_owned_element(elemIndex))
       {
         const SubElementNode * edgeNode = SubElementNode::common_child({node(0), node(5)});
-        EXPECT_TRUE(edgeNode && cornerDomains == edgeNode->get_sorted_node_domains());
+        EXPECT_TRUE(edgeNode && cornerDomains == node_surfaces(edgeNode));
         EXPECT_EQ(2u, leaves(elemIndex).size()) << "element " << elemIndex;
       }
     }
@@ -704,7 +740,7 @@ TEST_F(TwoRightTetsSharpFeatureEdges, sharpEdgeCrossingSharedFace_bothTetsSplitA
       if (is_owned_element(elemIndex))
       {
         const SubElementNode * faceNode = SubElementNode::common_child({node(0), node(2), node(4)});
-        EXPECT_TRUE(faceNode && (std::vector<int>{0, 0} == faceNode->get_sorted_node_domains()));
+        EXPECT_TRUE(faceNode && (std::vector<int>{0, 0} == node_surfaces(faceNode)));
         EXPECT_EQ(5u, leaves(elemIndex).size()) << "element " << elemIndex;
       }
     }
@@ -763,7 +799,7 @@ TEST_F(
     const std::vector<const SubElementNode *> sharpNodes = sharp_feature_child_nodes();
     ASSERT_EQ(1u, sharpNodes.size());
     EXPECT_EQ(sharpNodes[0], SubElementNode::common_child({node(1), node(2), node(3)}));
-    EXPECT_EQ(cornerDomains, sharpNodes[0]->get_sorted_node_domains());
+    EXPECT_EQ(cornerDomains, node_surfaces(sharpNodes[0]));
     EXPECT_EQ(3u, leaves(0).size());
   }
 }
@@ -784,8 +820,8 @@ TEST_F(
     EXPECT_EQ(1,
         std::count_if(sharpNodes.begin(),
             sharpNodes.end(),
-            [](const SubElementNode * sharpNode)
-            { return sharpNode->get_sorted_node_domains().size() == 3; }));
+            [this](const SubElementNode * sharpNode)
+            { return node_surfaces(sharpNode).size() == 3; }));
     EXPECT_EQ(10u, leaves(0).size());
   }
 }
@@ -810,7 +846,7 @@ TEST_F(RightTetSharpFeatureEdges, cornerNearTetEdge_cornerNodeOnEdgeCapturesItsC
     const std::vector<const SubElementNode *> sharpNodes = sharp_feature_child_nodes();
     ASSERT_EQ(1u, sharpNodes.size());
     EXPECT_EQ(sharpNodes[0], SubElementNode::common_child({node(1), node(2)}));
-    EXPECT_EQ(cornerDomains, sharpNodes[0]->get_sorted_node_domains());
+    EXPECT_EQ(cornerDomains, node_surfaces(sharpNodes[0]));
     EXPECT_EQ(2u, leaves(0).size());
   }
 }
@@ -830,7 +866,7 @@ TEST_F(TwoRightTets3LSPerPhaseSharpFeatureEdges, triplePointOnSharedFace_bothTet
       if (is_owned_element(elemIndex))
       {
         const SubElementNode * faceNode = SubElementNode::common_child({node(0), node(2), node(4)});
-        EXPECT_TRUE(faceNode && (std::vector<int>{0, 1, 2} == faceNode->get_sorted_node_domains()));
+        EXPECT_TRUE(faceNode && (std::vector<int>{0, 1, 2} == node_surfaces(faceNode)));
       }
     }
     expect_no_hanging_nodes();
@@ -854,10 +890,10 @@ TEST_F(RightTet4LSPerPhaseSharpFeatureEdges,
     const SubElementNode * quadrupleNode =
         SubElementNode::common_child({node(1), node(2), node(3)});
     ASSERT_TRUE(quadrupleNode);
-    EXPECT_EQ((std::vector<int>{0, 1, 2, 3}), quadrupleNode->get_sorted_node_domains());
+    EXPECT_EQ((std::vector<int>{0, 1, 2, 3}), node_surfaces(quadrupleNode));
     for (auto * sharpNode : sharp_feature_child_nodes())
     {
-      EXPECT_NE((std::vector<int>{1, 2, 3}), sharpNode->get_sorted_node_domains());
+      EXPECT_NE((std::vector<int>{1, 2, 3}), node_surfaces(sharpNode));
     }
   }
 }
@@ -886,7 +922,7 @@ TEST_F(RightTet4LSPerPhaseSharpFeatureEdges, tripleLineCrossingInternalLeafEdge_
     const std::vector<int> tripleLineDomains{1, 2, 3};
     std::vector<const SubElementNode *> tripleLineNodes;
     for (auto * leafNode : leaf_nodes(0))
-      if (leafNode->get_sorted_node_domains() == tripleLineDomains) tripleLineNodes.push_back(leafNode);
+      if (node_surfaces(leafNode) == tripleLineDomains) tripleLineNodes.push_back(leafNode);
     ASSERT_EQ(2u, tripleLineNodes.size());
     bool isLeafEdge = false;
     for (auto * leaf : leaves(0))
@@ -915,7 +951,7 @@ TEST_F(FourRightTetsSharpFeatureSharing, pointsOnSharedEdgesFoundByDifferentTets
     std::vector<IntersectionPoint> foundPoints;
     if (is_owned_element(0)) foundPoints.push_back(point({0, 5}, {0.6, 0.4}, {0, 0}));
     if (is_owned_element(1)) foundPoints.push_back(point({2, 5}, {0.7, 0.3}, {0, 0}));
-    cdmesh->share_and_insert_intersection_points(foundPoints, 1.e-12);
+    cdmesh->share_and_insert_intersection_points(foundPoints, CaptureTolerance::relative(1.e-12));
 
     const std::array<size_t, 4> numLeaves{{3, 3, 2, 2}};
     for (size_t elemIndex = 0; elemIndex < 4; ++elemIndex)
@@ -941,10 +977,10 @@ TEST_F(FourRightTetsSharpFeatureSharing, pointAtSharedNode_domainsAddedEverywher
     prepare_to_cut(cuboidWithCornerInsideRightTet);
     std::vector<IntersectionPoint> foundPoints;
     if (is_owned_element(0)) foundPoints.push_back(point({0}, {1.}, cornerDomains));
-    cdmesh->share_and_insert_intersection_points(foundPoints, 1.e-12);
+    cdmesh->share_and_insert_intersection_points(foundPoints, CaptureTolerance::relative(1.e-12));
 
     ASSERT_TRUE(node(0));
-    EXPECT_EQ(cornerDomains, node(0)->get_sorted_node_domains());
+    EXPECT_EQ(cornerDomains, node_surfaces(node(0)));
   }
 }
 
@@ -1054,7 +1090,7 @@ public:
   {
     std::vector<const SubElementNode *> nearNodes;
     for (auto * leafNode : leaf_nodes(0))
-      if (leafNode->get_sorted_node_domains() == sharpEdgeDomains &&
+      if (node_surfaces(leafNode) == sharpEdgeDomains &&
           (leafNode->coordinates() - crossingOfLeafEdge).length() < distance)
         nearNodes.push_back(leafNode);
     return nearNodes;
@@ -1110,7 +1146,7 @@ TEST_F(RightTetSegmentAroundInteriorNode, sharpEdgeThroughNodeWithItsDomains_cap
           if (i != iOmit) faceNodes.push_back(leafNodes[i]);
         if (std::count(faceNodes.begin(), faceNodes.end(), bottom) == 0) continue;
         ++numFacesAtNode;
-        EXPECT_TRUE(element(0).get_uncaptured_sharp_edge_crossings_of_tet_face(faceNodes, cdfem_support().get_snapper().get_edge_tolerance()).empty());
+        EXPECT_TRUE(element(0).get_uncaptured_sharp_edge_crossings_of_tet_face(this->cdmesh->get_domain_info(), faceNodes, cdfem_support().get_capture_tolerance()).empty());
       }
     }
     EXPECT_LT(0u, numFacesAtNode);
@@ -1143,7 +1179,7 @@ TEST_F(RightTetSharpFeatureEdges, edgesAcrossSlab_twoCrossingsOnEach)
     const stk::mesh::Entity node1 = get_assigned_node_for_index(1);
     for (auto & point : points)
     {
-      EXPECT_EQ(surfaceDomains, point.get_sorted_domains());
+      EXPECT_EQ(surfaceDomains, sorted_surfaces_with_repeats_from_domains_of_point(this->cdmesh->get_domain_info(), point.get_domains()));
       ASSERT_EQ(2u, point.get_nodes().size());
       const auto iter = std::find(point.get_nodes().begin(), point.get_nodes().end(), node1);
       ASSERT_TRUE(iter != point.get_nodes().end());
@@ -1165,7 +1201,7 @@ TEST_F(RightTetSharpFeatureEdges, slabWithinToleranceOfNode_nodeGetsTheDomains)
     prepare_to_cut(slab);
     cut_multiple_edge_crossings();
 
-    EXPECT_EQ(surfaceDomains, node(0)->get_sorted_node_domains());
+    EXPECT_EQ(surfaceDomains, node_surfaces(node(0)));
     EXPECT_EQ(0u, num_child_nodes_with_domains_near(node(0), 0.1));
     EXPECT_EQ(0u, global_num_multiple_edge_crossing_points());
   }
@@ -1179,7 +1215,7 @@ static void expect_slab_beside_node_cut_on_edge01(RightTetSharpFeatureEdges & fi
   fixture.prepare_to_cut(slab);
   fixture.cut_multiple_edge_crossings();
 
-  EXPECT_TRUE(fixture.node(0)->get_sorted_node_domains().empty());
+  EXPECT_TRUE(fixture.node_surfaces(fixture.node(0)).empty());
   for (const double position : {0.2, 0.6})
   {
     const stk::math::Vector3d slabFaceOnEdge01 =
@@ -1208,7 +1244,7 @@ TEST_F(RightTetSharpFeatureEdges, slabBesideNodeCapturingSharpFeaturesOnlyDuring
     prepare_to_cut(slab);
     cut_sharp_features();
 
-    EXPECT_EQ(surfaceDomains, node(0)->get_sorted_node_domains());
+    EXPECT_EQ(surfaceDomains, node_surfaces(node(0)));
     const stk::math::Vector3d nearFaceOnEdge01 = 0.8 * node(0)->coordinates() + 0.2 * node(1)->coordinates();
     const stk::math::Vector3d farFaceOnEdge01 = 0.4 * node(0)->coordinates() + 0.6 * node(1)->coordinates();
     EXPECT_EQ(0u, num_child_nodes_with_domains_on_mesh_edge_near(node(0), node(1), nearFaceOnEdge01, 0.05));
@@ -1247,9 +1283,10 @@ TEST_F(RightTetSharpFeatureEdges, crossingBesideEndOnTheSurface_bothFacesCut)
 {
   if (is_valid_proc_size_for_test())
   {
-    const Cuboid slab = slab_normal_to_x(3. * cdfem_support().get_snapper().get_edge_tolerance(), 0.6);
+    cdfem_support().set_capture_tolerance(CaptureTolerance::relative(sharpFeatureCuttingTestEdgeTol));
+    const Cuboid slab = slab_normal_to_x(3. * sharpFeatureCuttingTestEdgeTol, 0.6);
     prepare_to_cut(slab);
-    node(0)->set_node_domains(surfaceDomains);
+    set_node_surfaces(node(0), surfaceDomains);
     cut_multiple_edge_crossings();
 
     EXPECT_EQ(1u, num_child_nodes_with_domains_near(node(0), 0.1));
@@ -1304,14 +1341,15 @@ TEST_F(TwoRightTetsSharpFeatureRepeats, pointsOnSharedEdgeWithinTolerance_oneNod
 {
   if (is_valid_proc_size_for_test())
   {
+    cdfem_support().set_capture_tolerance(CaptureTolerance::relative(sharpFeatureCuttingTestEdgeTol));
     prepare_to_cut(cuboidWithCornerInsideRightTet);
-    const double edgeTol = cdfem_support().get_snapper().get_edge_tolerance();
+    const double edgeTol = sharpFeatureCuttingTestEdgeTol;
     const double offset = 0.5 * edgeTol;
     std::vector<IntersectionPoint> foundPoints;
     if (is_owned_element(0)) foundPoints.push_back(point({0, 4}, {0.6, 0.4}, {0, 0}));
     if (is_owned_element(1))
       foundPoints.push_back(point({0, 4}, {0.6 + offset, 0.4 - offset}, {0, 0}));
-    cdmesh->share_and_insert_intersection_points(foundPoints, edgeTol);
+    cdmesh->share_and_insert_intersection_points(foundPoints, CaptureTolerance::relative(edgeTol));
 
     const std::vector<const SubElementNode *> sharpNodes = sharp_feature_child_nodes();
     ASSERT_EQ(1u, sharpNodes.size());
@@ -1328,14 +1366,15 @@ TEST_F(TwoRightTetsSharpFeatureRepeats, pointsOnSharedEdgeBeyondTolerance_twoNod
 {
   if (is_valid_proc_size_for_test())
   {
+    cdfem_support().set_capture_tolerance(CaptureTolerance::relative(sharpFeatureCuttingTestEdgeTol));
     prepare_to_cut(cuboidWithCornerInsideRightTet);
-    const double edgeTol = cdfem_support().get_snapper().get_edge_tolerance();
+    const double edgeTol = sharpFeatureCuttingTestEdgeTol;
     const double offset = 2. * edgeTol;
     std::vector<IntersectionPoint> foundPoints;
     if (is_owned_element(0)) foundPoints.push_back(point({0, 4}, {0.6, 0.4}, {0, 0}));
     if (is_owned_element(1))
       foundPoints.push_back(point({0, 4}, {0.6 + offset, 0.4 - offset}, {0, 0}));
-    cdmesh->share_and_insert_intersection_points(foundPoints, edgeTol);
+    cdmesh->share_and_insert_intersection_points(foundPoints, CaptureTolerance::relative(edgeTol));
 
     EXPECT_EQ(2u, sharp_feature_child_nodes().size());
     expect_no_hanging_nodes();
@@ -1350,18 +1389,19 @@ TEST_F(TwoRightTetsSharpFeatureRepeats, crossingWithinToleranceOfCornerOnSharedE
 {
   if (is_valid_proc_size_for_test())
   {
+    cdfem_support().set_capture_tolerance(CaptureTolerance::relative(sharpFeatureCuttingTestEdgeTol));
     prepare_to_cut(cuboidWithCornerInsideRightTet);
-    const double edgeTol = cdfem_support().get_snapper().get_edge_tolerance();
+    const double edgeTol = sharpFeatureCuttingTestEdgeTol;
     const double offset = 0.5 * edgeTol;
     std::vector<IntersectionPoint> foundPoints;
     if (is_owned_element(1))
       foundPoints.push_back(point({0, 4}, {0.6 + offset, 0.4 - offset}, {0, 0}));
     if (is_owned_element(0)) foundPoints.push_back(point({0, 4}, {0.6, 0.4}, cornerDomains));
-    cdmesh->share_and_insert_intersection_points(foundPoints, edgeTol);
+    cdmesh->share_and_insert_intersection_points(foundPoints, CaptureTolerance::relative(edgeTol));
 
     const std::vector<const SubElementNode *> sharpNodes = sharp_feature_child_nodes();
     ASSERT_EQ(1u, sharpNodes.size());
-    EXPECT_EQ(cornerDomains, sharpNodes[0]->get_sorted_node_domains());
+    EXPECT_EQ(cornerDomains, node_surfaces(sharpNodes[0]));
   }
 }
 
@@ -1371,30 +1411,7 @@ TEST_F(TwoRightTetsSharpFeatureRepeats, crossingWithinToleranceOfCornerOnSharedE
 static std::unique_ptr<MeshFacetedSurface> faceted_slab_normal_to_x_without_sharp_features(
     const double xLo, const double xHi)
 {
-  constexpr double w = 5.;
-  const std::vector<stk::math::Vector3d> vertices{{xLo, -w, -w},
-      {xHi, -w, -w},
-      {xHi, w, -w},
-      {xLo, w, -w},
-      {xLo, -w, w},
-      {xHi, -w, w},
-      {xHi, w, w},
-      {xLo, w, w}};
-  std::vector<std::array<unsigned, 3>> facets;
-  if (0 == stk::parallel_machine_rank(MPI_COMM_WORLD))
-    facets = {{{0, 4, 7}},
-        {{0, 7, 3}},
-        {{1, 2, 6}},
-        {{1, 6, 5}},
-        {{0, 1, 5}},
-        {{0, 5, 4}},
-        {{2, 3, 7}},
-        {{2, 7, 6}},
-        {{0, 3, 2}},
-        {{0, 2, 1}},
-        {{4, 5, 6}},
-        {{4, 6, 7}}};
-  return std::make_unique<MeshFacetedSurface>(MPI_COMM_WORLD, 3, vertices, facets);
+  return build_faceted_slab(stk::math::Vector3d(1., 0., 0.), stk::math::Vector3d(0., 1., 0.), xLo, xHi, 5., std::nullopt);
 }
 
 // The multiple crossings of a faceted surface without sharp features are cut too: both faces of a
@@ -1425,11 +1442,36 @@ TEST_F(RightTetSharpFeatureEdges, facetedSlabWithoutSharpFeaturesBesideNode_near
     prepare_to_cut(*slab);
     cut_multiple_edge_crossings();
 
-    EXPECT_EQ(surfaceDomains, node(0)->get_sorted_node_domains());
+    EXPECT_EQ(surfaceDomains, node_surfaces(node(0)));
     EXPECT_EQ(0u, num_child_nodes_with_domains_near(node(0), 0.3));
     const stk::math::Vector3d farFaceOnEdge01 = 0.4 * node(0)->coordinates() + 0.6 * node(1)->coordinates();
     EXPECT_EQ(1u, num_child_nodes_with_domains_on_mesh_edge_near(node(0), node(1), farFaceOnEdge01, 0.05));
     EXPECT_EQ(0u, global_num_multiple_edge_crossing_points());
+  }
+}
+
+// With sharp features the faceted slab's two faces are separate patches: the nodes where the edge 0-1 crosses them are
+// each on its own face's patch, the near face first, so what is captured can tell the two walls apart.
+TEST_F(RightTetSharpFeatureEdges, facetedSlabWithSharpFeaturesAcrossEdge_eachCrossingOnItsFacesPatch)
+{
+  if (is_valid_proc_size_for_test())
+  {
+    const auto slab = build_faceted_slab(
+        stk::math::Vector3d(1., 0., 0.), stk::math::Vector3d(0., 1., 0.), 0.4, 0.6, 5., 135.);
+    prepare_to_cut(*slab);
+    cut_multiple_edge_crossings();
+
+    const DomainInfo & info = cdmesh->get_domain_info();
+    ASSERT_EQ(26u, info.num_domains_of_surface(0));
+    const std::vector<DomainsOfPoint> crossings = domains_of_child_nodes_on_mesh_edge(node(0), node(1));
+    ASSERT_EQ(2u, crossings.size());
+    for (auto & crossing : crossings)
+    {
+      ASSERT_EQ(1u, crossing.get_sorted_domains().size());
+      EXPECT_EQ(1, crossing.get_codimension());
+      EXPECT_EQ(2, info.dimension(crossing.get_sorted_domains().front()));
+    }
+    EXPECT_NE(crossings[0], crossings[1]);
   }
 }
 
@@ -1469,7 +1511,8 @@ TEST_F(RightTetSharpFeatureEdges, slabThinnerThanTolerance_ignored)
 {
   if (is_valid_proc_size_for_test())
   {
-    const double thickness = 0.5 * cdfem_support().get_snapper().get_edge_tolerance();
+    cdfem_support().set_capture_tolerance(CaptureTolerance::relative(sharpFeatureCuttingTestEdgeTol));
+    const double thickness = 0.5 * sharpFeatureCuttingTestEdgeTol;
     const Cuboid slab = slab_normal_to_x(0.4, 0.4 + thickness);
     prepare_to_cut(slab);
     cut_multiple_edge_crossings();
@@ -1487,7 +1530,8 @@ TEST_F(RightTetSharpFeatureEdges, slabThickerThanTolerance_bothFacesCut)
 {
   if (is_valid_proc_size_for_test())
   {
-    const double thickness = 2. * cdfem_support().get_snapper().get_edge_tolerance();
+    cdfem_support().set_capture_tolerance(CaptureTolerance::relative(sharpFeatureCuttingTestEdgeTol));
+    const double thickness = 2. * sharpFeatureCuttingTestEdgeTol;
     const Cuboid slab = slab_normal_to_x(0.4, 0.4 + thickness);
     prepare_to_cut(slab);
     cut_multiple_edge_crossings();
@@ -1508,11 +1552,12 @@ TEST_F(RightTetSharpFeatureEdges, slabCrossingChordOfItsSurface_notCut)
 {
   if (is_valid_proc_size_for_test())
   {
-    const double thickness = 2. * cdfem_support().get_snapper().get_edge_tolerance();
+    cdfem_support().set_capture_tolerance(CaptureTolerance::relative(sharpFeatureCuttingTestEdgeTol));
+    const double thickness = 2. * sharpFeatureCuttingTestEdgeTol;
     const Cuboid slab = slab_normal_to_x(0.4, 0.4 + thickness);
     prepare_to_cut(slab);
-    node(0)->set_node_domains(surfaceDomains);
-    node(1)->set_node_domains(surfaceDomains);
+    set_node_surfaces(node(0), surfaceDomains);
+    set_node_surfaces(node(1), surfaceDomains);
     cut_multiple_edge_crossings();
 
     const stk::math::Vector3d slabOnEdge01 =
@@ -1535,7 +1580,7 @@ TEST_F(RightTriSharpFeatureCutting, insertInteriorPoint_threeLeavesJoinedAtNewNo
     ASSERT_EQ(3u, elemLeaves.size());
     const SubElementNode * newNode = SubElementNode::common_child({node(0), node(1), node(2)});
     ASSERT_TRUE(newNode);
-    EXPECT_EQ(cornerDomains2D, newNode->get_sorted_node_domains());
+    EXPECT_EQ(cornerDomains2D, node_surfaces(newNode));
     for (auto * leaf : elemLeaves)
     {
       EXPECT_EQ(1, std::count(leaf->get_nodes().begin(), leaf->get_nodes().end(), newNode));
@@ -1553,7 +1598,7 @@ TEST_F(RightTriSharpFeatureCutting, insertEdgePoint_twoLeavesAndEdgeNode)
     EXPECT_EQ(2u, leaves(0).size());
     const SubElementNode * edgeNode = SubElementNode::common_child({node(0), node(1)});
     ASSERT_TRUE(edgeNode);
-    EXPECT_EQ(cornerDomains2D, edgeNode->get_sorted_node_domains());
+    EXPECT_EQ(cornerDomains2D, node_surfaces(edgeNode));
   }
 }
 
@@ -1565,7 +1610,7 @@ TEST_F(RightTriSharpFeatureCutting, insertPointAtNode_noCutAndDomainsAdded)
     element(0).insert_intersection_point(*cdmesh, point({0}, {1.}, cornerDomains2D));
 
     EXPECT_EQ(1u, leaves(0).size());
-    EXPECT_EQ(cornerDomains2D, node(0)->get_sorted_node_domains());
+    EXPECT_EQ(cornerDomains2D, node_surfaces(node(0)));
   }
 }
 
@@ -1578,7 +1623,7 @@ TEST_F(TwoRightTrisSharpFeatureCutting, pointOnSharedEdge_bothTrisBisected)
     prepare_to_cut(rectangleWithCornerInsideRightTri);
     std::vector<IntersectionPoint> foundPoints;
     if (is_owned_element(0)) foundPoints.push_back(point({0, 2}, {0.5, 0.5}, cornerDomains2D));
-    cdmesh->share_and_insert_intersection_points(foundPoints, 1.e-12);
+    cdmesh->share_and_insert_intersection_points(foundPoints, CaptureTolerance::relative(1.e-12));
 
     for (size_t elemIndex = 0; elemIndex < 2; ++elemIndex)
     {
@@ -1607,7 +1652,7 @@ TEST_F(RightTriSharpFeatureCorners, cornerInsideTri_nodeInsideAndThreeLeaves)
     const std::vector<const SubElementNode *> sharpNodes = sharp_feature_child_nodes();
     ASSERT_EQ(1u, sharpNodes.size());
     EXPECT_EQ(sharpNodes[0], SubElementNode::common_child({node(0), node(1), node(2)}));
-    EXPECT_EQ(cornerDomains2D, sharpNodes[0]->get_sorted_node_domains());
+    EXPECT_EQ(cornerDomains2D, node_surfaces(sharpNodes[0]));
     EXPECT_EQ(3u, leaves(0).size());
   }
 }
@@ -1622,7 +1667,7 @@ TEST_F(RightTriSharpFeatureCorners, cornerWithinToleranceOfNode_nodeGetsTheDomai
     cut_corners();
 
     EXPECT_TRUE(sharp_feature_child_nodes().empty());
-    EXPECT_EQ(cornerDomains2D, node(0)->get_sorted_node_domains());
+    EXPECT_EQ(cornerDomains2D, node_surfaces(node(0)));
   }
 }
 
@@ -1638,7 +1683,7 @@ TEST_F(TwoRightTrisSharpFeatureCutting, cornerWithinToleranceOfSharedEdge_bothTr
 
     const SubElementNode * edgeNode = SubElementNode::common_child({node(0), node(2)});
     ASSERT_TRUE(edgeNode);
-    EXPECT_EQ(cornerDomains2D, edgeNode->get_sorted_node_domains());
+    EXPECT_EQ(cornerDomains2D, node_surfaces(edgeNode));
     for (size_t elemIndex = 0; elemIndex < 2; ++elemIndex)
     {
       if (is_owned_element(elemIndex))
@@ -1688,7 +1733,7 @@ TEST_F(
 
     const SubElementNode * edgeNode = SubElementNode::common_child({node(0), node(2)});
     ASSERT_TRUE(edgeNode);
-    EXPECT_EQ((std::vector<int>{0, 1, 2}), edgeNode->get_sorted_node_domains());
+    EXPECT_EQ((std::vector<int>{0, 1, 2}), node_surfaces(edgeNode));
     EXPECT_NEAR(0.,
         (edgeNode->coordinates() - 0.5 * (node(0)->coordinates() + node(2)->coordinates()))
             .length(),
@@ -1712,7 +1757,7 @@ TEST_F(RightTriMultipleEdgeCrossings, edgesAcrossBand_twoCrossingsOnEach)
     const stk::mesh::Entity node1 = get_assigned_node_for_index(1);
     for (auto & point : points)
     {
-      EXPECT_EQ(surfaceDomains, point.get_sorted_domains());
+      EXPECT_EQ(surfaceDomains, sorted_surfaces_with_repeats_from_domains_of_point(this->cdmesh->get_domain_info(), point.get_domains()));
       ASSERT_EQ(2u, point.get_nodes().size());
       const auto iter = std::find(point.get_nodes().begin(), point.get_nodes().end(), node1);
       ASSERT_TRUE(iter != point.get_nodes().end());
@@ -1734,9 +1779,34 @@ TEST_F(RightTriMultipleEdgeCrossings, bandWithinToleranceOfNode_nodeGetsTheDomai
     prepare_to_cut(band);
     cut_multiple_edge_crossings();
 
-    EXPECT_EQ(surfaceDomains, node(0)->get_sorted_node_domains());
+    EXPECT_EQ(surfaceDomains, node_surfaces(node(0)));
     EXPECT_EQ(0u, num_child_nodes_with_domains_near(node(0), 0.1));
     EXPECT_EQ(0u, global_num_multiple_edge_crossing_points());
+  }
+}
+
+// A 3D faceted slab with sharp features, sliced by the 2D mesh: the nodes where the edge 0-1 crosses its faces are each
+// on its own face's patch of the slice.
+TEST_F(RightTriMultipleEdgeCrossings, facetedSlabWithSharpFeaturesSlicedAcrossEdge_eachCrossingOnItsFacesPatch)
+{
+  if (is_valid_proc_size_for_test())
+  {
+    const auto slab = build_faceted_slab(
+        stk::math::Vector3d(1., 0., 0.), stk::math::Vector3d(0., 1., 0.), 0.4, 0.6, 5., 135.);
+    prepare_to_cut(*slab);
+    cut_multiple_edge_crossings();
+
+    const DomainInfo & info = cdmesh->get_domain_info();
+    ASSERT_EQ(18u, info.num_domains_of_surface(0)); // 6 patches and 12 corners of the slice
+    const std::vector<DomainsOfPoint> crossings = domains_of_child_nodes_on_mesh_edge(node(0), node(1));
+    ASSERT_EQ(2u, crossings.size());
+    for (auto & crossing : crossings)
+    {
+      ASSERT_EQ(1u, crossing.get_sorted_domains().size());
+      EXPECT_EQ(1, crossing.get_codimension());
+      EXPECT_EQ(1, info.dimension(crossing.get_sorted_domains().front()));
+    }
+    EXPECT_NE(crossings[0], crossings[1]);
   }
 }
 
@@ -1747,7 +1817,8 @@ TEST_F(RightTriMultipleEdgeCrossings, bandThinnerThanTolerance_ignored)
 {
   if (is_valid_proc_size_for_test())
   {
-    const double thickness = 0.5 * cdfem_support().get_snapper().get_edge_tolerance();
+    cdfem_support().set_capture_tolerance(CaptureTolerance::relative(sharpFeatureCuttingTestEdgeTol));
+    const double thickness = 0.5 * sharpFeatureCuttingTestEdgeTol;
     const Cuboid band = slab_normal_to_x(0.4, 0.4 + thickness);
     prepare_to_cut(band);
     cut_multiple_edge_crossings();
@@ -1765,7 +1836,8 @@ TEST_F(RightTriMultipleEdgeCrossings, bandThickerThanTolerance_bothFacesCut)
 {
   if (is_valid_proc_size_for_test())
   {
-    const double thickness = 2. * cdfem_support().get_snapper().get_edge_tolerance();
+    cdfem_support().set_capture_tolerance(CaptureTolerance::relative(sharpFeatureCuttingTestEdgeTol));
+    const double thickness = 2. * sharpFeatureCuttingTestEdgeTol;
     const Cuboid band = slab_normal_to_x(0.4, 0.4 + thickness);
     prepare_to_cut(band);
     cut_multiple_edge_crossings();
@@ -1807,9 +1879,9 @@ TEST(MultipleCrossingPositionsToCut, closeCrossings_sameCutWalkingTheEdgeEitherW
     positionsFromOther.push_back(1. - *it);
 
   const std::vector<double> cutFromOrigin =
-      multiple_crossing_positions_to_cut(positionsFromOrigin, xOrigin, xOther, 0.1, 0.1);
+      multiple_crossing_positions_to_cut(positionsFromOrigin, xOrigin, xOther, CaptureTolerance::relative(0.1), CaptureTolerance::relative(0.1), std::nullopt);
   const std::vector<double> cutFromOther =
-      multiple_crossing_positions_to_cut(positionsFromOther, xOther, xOrigin, 0.1, 0.1);
+      multiple_crossing_positions_to_cut(positionsFromOther, xOther, xOrigin, CaptureTolerance::relative(0.1), CaptureTolerance::relative(0.1), std::nullopt);
 
   ASSERT_EQ(1u, cutFromOrigin.size());
   EXPECT_NEAR(0.13, cutFromOrigin[0], 1.e-12);
@@ -1817,23 +1889,76 @@ TEST(MultipleCrossingPositionsToCut, closeCrossings_sameCutWalkingTheEdgeEitherW
   EXPECT_NEAR(1. - 0.13, cutFromOther[0], 1.e-12);
 }
 
-// A crossing within the end tolerance of an end is that end, from either end.
+// Two crossings 0.15 apart on a leaf edge 1 long, in a mesh edge 2 long: close relative to the mesh edge (0.1 of 2),
+// as for the signs at its ends, but not on a mesh edge 1 long.
+TEST(MultipleCrossingPositionsToCut, closeCrossingsOnLeafEdge_relativeToTheMeshEntity)
+{
+  const stk::math::Vector3d x0(0., 0., 0.);
+  const stk::math::Vector3d x1(1., 0., 0.);
+  const std::vector<stk::math::Vector3d> meshEdge{{0., 0., 0.}, {2., 0., 0.}};
+  const CaptureTolerance tolerance = CaptureTolerance::relative(0.1);
+  const CaptureTolerance noEndTolerance = CaptureTolerance::relative(0.);
+  EXPECT_TRUE(multiple_crossing_positions_to_cut({0.4, 0.55}, x0, x1, tolerance, noEndTolerance, meshEdge).empty());
+  EXPECT_EQ(std::vector<double>({0.4, 0.55}),
+      multiple_crossing_positions_to_cut({0.4, 0.55}, x0, x1, tolerance, noEndTolerance, std::nullopt));
+}
+
+// With an end tolerance of more than half of a leaf edge (0.33 of a mesh edge 2 long, on a leaf edge 1 long), a
+// crossing is at the nearer end, walking the edge either way, as for the signs at the ends.
+TEST(MultipleCrossingPositionsToCut, endToleranceOverHalfOfLeafEdge_nearerEnd)
+{
+  const stk::math::Vector3d x0(0., 0., 0.);
+  const stk::math::Vector3d x1(1., 0., 0.);
+  const std::vector<stk::math::Vector3d> meshEdge{{0., 0., 0.}, {2., 0., 0.}};
+  const CaptureTolerance noCloseTolerance = CaptureTolerance::relative(0.);
+  const CaptureTolerance endTolerance = CaptureTolerance::relative(0.33);
+  EXPECT_EQ(std::vector<double>({1.}), multiple_crossing_positions_to_cut({0.6}, x0, x1, noCloseTolerance, endTolerance, meshEdge));
+  EXPECT_EQ(std::vector<double>({0.}), multiple_crossing_positions_to_cut({0.4}, x1, x0, noCloseTolerance, endTolerance, meshEdge));
+}
+
+// With a capture length scale, the tolerances are the same length on edges of any size (0.05 of a length 1): a
+// crossing 0.04 from an end is at it, and two 0.04 apart are close, on mesh edges 1 and 0.2 long; relative to the
+// short edge, they are 0.2 of it, not within 0.05.
+TEST(MultipleCrossingPositionsToCut, captureLengthScale_sameTolerancesOnLongAndShortEdges)
+{
+  const CaptureTolerance lengthTolerance = CaptureTolerance::relative_to_length_scale(0.05, 1.);
+  const CaptureTolerance noTolerance = CaptureTolerance::relative(0.);
+  const stk::math::Vector3d x0(0., 0., 0.);
+  const stk::math::Vector3d xLong(1., 0., 0.);
+  const stk::math::Vector3d xShort(0.2, 0., 0.);
+
+  EXPECT_EQ(std::vector<double>({0., 0.5}), multiple_crossing_positions_to_cut({0.04, 0.5}, x0, xLong, noTolerance, lengthTolerance, std::nullopt));
+  EXPECT_EQ(std::vector<double>({0.06, 0.5}), multiple_crossing_positions_to_cut({0.06, 0.5}, x0, xLong, noTolerance, lengthTolerance, std::nullopt));
+  EXPECT_EQ(std::vector<double>({0.}), multiple_crossing_positions_to_cut({0.2}, x0, xShort, noTolerance, lengthTolerance, std::nullopt));
+  EXPECT_EQ(std::vector<double>({0.2}),
+      multiple_crossing_positions_to_cut({0.2}, x0, xShort, noTolerance, CaptureTolerance::relative(0.05), std::nullopt));
+
+  EXPECT_TRUE(multiple_crossing_positions_to_cut({0.4, 0.44}, x0, xLong, lengthTolerance, noTolerance, std::nullopt).empty());
+  EXPECT_TRUE(multiple_crossing_positions_to_cut({0.4, 0.6}, x0, xShort, lengthTolerance, noTolerance, std::nullopt).empty());
+  EXPECT_EQ(std::vector<double>({0.4, 0.6}),
+      multiple_crossing_positions_to_cut({0.4, 0.6}, x0, xShort, CaptureTolerance::relative(0.05), noTolerance, std::nullopt));
+}
+
+// A crossing within the end tolerance of an end is that end, from either end: 0.08 from an end of a mesh edge 2 long,
+// within 0.05 of it.
 TEST(MultipleCrossingPositionsToCut, crossingWithinEndTolerance_isTheEnd)
 {
   const stk::math::Vector3d x0(0., 0., 0.);
   const stk::math::Vector3d x1(2., 0., 0.);
-  EXPECT_EQ(std::vector<double>({0., 0.5}), multiple_crossing_positions_to_cut({0.04, 0.5}, x0, x1, 0.01, 0.1));
-  EXPECT_EQ(std::vector<double>({0.5, 1.}), multiple_crossing_positions_to_cut({0.5, 0.96}, x1, x0, 0.01, 0.1));
+  EXPECT_EQ(std::vector<double>({0., 0.5}), multiple_crossing_positions_to_cut({0.04, 0.5}, x0, x1, CaptureTolerance::relative(0.005), CaptureTolerance::relative(0.05), std::nullopt));
+  EXPECT_EQ(std::vector<double>({0.5, 1.}), multiple_crossing_positions_to_cut({0.5, 0.96}, x1, x0, CaptureTolerance::relative(0.005), CaptureTolerance::relative(0.05), std::nullopt));
 }
 
-// An edge whose ends both have the interface's domains is a chord of it; one end is not.
+// An edge whose ends are both on each of the interface's surfaces is a chord of it; one end is not.
 TEST(MultipleCrossingPositionsToInsert, edgeWithBothEndsOnInterface_isChord)
 {
-  const std::vector<int> interfaceDomains{0, 1};
-  const std::vector<int> noDomains;
-  EXPECT_TRUE(edge_is_chord_of_interface({0, 1}, {0, 1, 2}, interfaceDomains));
-  EXPECT_FALSE(edge_is_chord_of_interface({0, 1}, noDomains, interfaceDomains));
-  EXPECT_FALSE(edge_is_chord_of_interface({0, 2}, {0, 1}, interfaceDomains));
+  const DomainInfo & info = test_domain_info_3d();
+  const auto domains = [&](const std::vector<int> & surfaces) { return domains_of_point_from_sorted_surfaces_with_repeats(info, surfaces); };
+  const std::vector<int> interfaceSurfaces{0, 1};
+  const DomainsOfPoint noDomains;
+  EXPECT_TRUE(edge_is_chord_of_interface(info, domains({0, 1}), domains({0, 1, 2}), interfaceSurfaces));
+  EXPECT_FALSE(edge_is_chord_of_interface(info, domains({0, 1}), noDomains, interfaceSurfaces));
+  EXPECT_FALSE(edge_is_chord_of_interface(info, domains({0, 2}), domains({0, 1}), interfaceSurfaces));
 }
 
 // A crossing within the end tolerance of an end is not inserted where that end's node already has
@@ -1842,14 +1967,16 @@ TEST(MultipleCrossingPositionsToInsert, crossingAtEndWithTheDomains_isTheNode)
 {
   const stk::math::Vector3d x0(0., 0., 0.);
   const stk::math::Vector3d x1(2., 0., 0.);
-  const std::vector<int> interfaceDomains{0, 1};
-  const std::vector<int> noDomains;
+  const DomainInfo & info = test_domain_info_3d();
+  const std::vector<int> interfaceSurfaces{0, 1};
+  const DomainsOfPoint interfaceDomains = domains_of_point_from_sorted_surfaces_with_repeats(info, interfaceSurfaces);
+  const DomainsOfPoint noDomains;
   EXPECT_EQ(std::vector<double>({0., 0.5}),
-      multiple_crossing_positions_to_insert({0.04, 0.5}, x0, x1, noDomains, noDomains, interfaceDomains, 0.01, 0.1));
+      multiple_crossing_positions_to_insert({0.04, 0.5}, x0, x1, info, noDomains, noDomains, interfaceSurfaces, CaptureTolerance::relative(0.005), CaptureTolerance::relative(0.05), std::nullopt));
   EXPECT_EQ(std::vector<double>({0.5}),
-      multiple_crossing_positions_to_insert({0.04, 0.5}, x0, x1, interfaceDomains, noDomains, interfaceDomains, 0.01, 0.1));
+      multiple_crossing_positions_to_insert({0.04, 0.5}, x0, x1, info, interfaceDomains, noDomains, interfaceSurfaces, CaptureTolerance::relative(0.005), CaptureTolerance::relative(0.05), std::nullopt));
   EXPECT_EQ(std::vector<double>({0., 0.5}),
-      multiple_crossing_positions_to_insert({0.04, 0.5}, x0, x1, noDomains, interfaceDomains, interfaceDomains, 0.01, 0.1));
+      multiple_crossing_positions_to_insert({0.04, 0.5}, x0, x1, info, noDomains, interfaceDomains, interfaceSurfaces, CaptureTolerance::relative(0.005), CaptureTolerance::relative(0.05), std::nullopt));
 }
 
 } // namespace krino

@@ -33,7 +33,11 @@
 #include <Akri_MeshClone.hpp>
 #include <Akri_MeshDiagnostics.hpp>
 #include <Akri_MeshFacetedSurface.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_ChildNodeCreator.hpp>
+#include <Akri_ElementMeasures.hpp>
+#include <Akri_MeshChecks.hpp>
+#include <Akri_MeshModification.hpp>
+#include <Akri_StkMeshEntities.hpp>
 #include <Akri_MeshQuality.hpp>
 #include <Akri_MeshSpecs.hpp>
 #include <Akri_OutputUtils.hpp>
@@ -381,7 +385,7 @@ public:
 
     if (parallel_size != 2) return;
 
-    cdfemSupport.set_cdfem_edge_tol(0.1);
+    cdfemSupport.set_capture_tolerance(CaptureTolerance::relative(0.1));
     cdfemSupport.set_simplex_generation_method(CUT_QUADS_BY_GLOBAL_IDENTIFIER);
 
     const stk::topology tet4 = stk::topology::TETRAHEDRON_4;
@@ -805,7 +809,7 @@ TEST_F(TwoRightTrisOn1Or2ProcsSingleLSDecompositionFixture, periodic_decompose)
   if(stk::parallel_machine_size(mComm) > 2) return;
   setup_ls_fields();
 
-  cdfem_support().set_cdfem_edge_tol(0.1);
+  cdfem_support().set_capture_tolerance(CaptureTolerance::relative(0.1));
 
   set_level_set({0,1,2,3} ,{-0.99, -0.8, 0.2, 0.01});
 
@@ -887,7 +891,7 @@ TEST_F(FourDisconnectedTrisOn2Or4ProcsDecompositionFixture, PeriodicParallelNonS
   const unsigned goldNumElems = 4/stk::parallel_machine_size(mComm);
   EXPECT_EQ(goldNumElems, stk::mesh::count_selected_entities(mMesh.mesh_meta_data().universal_part(), mMesh.buckets(stk::topology::ELEMENT_RANK)));
 
-  cdfem_support().set_cdfem_edge_tol(0.1);
+  cdfem_support().set_capture_tolerance(CaptureTolerance::relative(0.1));
 
   setup_ghosting();
 
@@ -1270,7 +1274,7 @@ TEST_F(TwoRightTetsWith2BlocksOn1or2ProcsDecompositionFixture, Random_TwoTet4_In
   build_mesh_with_optional_sideset(true);
 
   // Use a large snap tolerance to make snapping more common since it is a frequent source of parallel bugs
-  cdfem_support().set_cdfem_edge_tol(0.1);
+  cdfem_support().set_capture_tolerance(CaptureTolerance::relative(0.1));
   cdfem_support().set_simplex_generation_method(CUT_QUADS_BY_GLOBAL_IDENTIFIER);
 
   std::mt19937 mt(std::mt19937::default_seed + stk::parallel_machine_rank(mComm));
@@ -1479,6 +1483,64 @@ TEST_F(CDMeshTestsBboxMesh2DLSPerPhase, Random_SnapMesh)
 }
 
 typedef CompleteDecompositionFixture<BoundingBoxMeshTet4, LSPerInterfacePolicy, 1> CDMeshTestsBboxMesh3D;
+
+// A level set's facets pass through the nodes where the level set is within the contouring tolerance of 0
+// (ContourSubElement), here a plane of nodes with their roundoff, so those nodes are on the facets (distance 0,
+// positive side) whatever the level set's sign there.  The node signs filled from the facets' crossings must
+// still be consistent (the node across from one, on the negative side, can be just beyond an edge length from
+// the facets), and the negative phase is the slab below the plane.
+TEST_F(CDMeshTestsBboxMesh3D, levelSetFacetsThroughPlaneOfNodes_cuttingOnly_exactVolume)
+{
+  stk::mesh::MetaData & meta = fixture.meta_data();
+  AuxMetaData & aux_meta = AuxMetaData::get(meta);
+
+  cdfemSupport.set_cdfem_edge_degeneracy_handling(SNAP_TO_NODE);
+  cdfemSupport.set_use_facets_instead_of_levelset_fields(true);
+
+  auto & block1_part = aux_meta.get_part("block_1");
+  register_ls_on_blocks({&block1_part});
+
+  fixture.set_mesh_structure_type(FLAT_WALLED_BCC_BOUNDING_BOX_MESH);
+  // A column a few elements across, enough for every arrangement of the BCC tets at a plane of nodes.
+  const double width = 0.4;
+  typename BoundingBoxMesh::BoundingBoxType domain(stk::math::Vector3d::ZERO, stk::math::Vector3d(width, width, 0.6));
+  const double meshSize = 0.1;
+  fixture.set_domain(domain, meshSize);
+  fixture.populate_mesh();
+  stk::mesh::BulkData & mesh = fixture.bulk_data();
+  stk::mesh::create_exposed_block_boundary_sides(
+      mesh, meta.universal_part(), {&aux_meta.exposed_boundary_part(), &aux_meta.active_part()});
+
+  const double planeZ = 0.3; // a plane of nodes, 3 mesh sizes up, to roundoff
+  const FieldRef lsField = get_ls_field();
+  const Phase_Support & phaseSupport = Phase_Support::get(meta);
+  for (const double offset : {0., 1.e-12, -1.e-12, -1.e-6})
+  {
+    MeshClone::stash_or_restore_mesh(mesh, 0); // restore the uncut mesh
+    commit();
+
+    auto coordsData = coord_field.data<double>();
+    auto lsData = lsField.data<double, stk::mesh::ReadWrite>();
+    for (auto * bucket : mesh.get_buckets(stk::topology::NODE_RANK, stk::mesh::selectField(lsField)))
+      for (auto node : *bucket)
+        lsData.entity_values(node)() = coordsData.entity_values(node)(2_comp) - (planeZ + offset);
+
+    ASSERT_NO_THROW(decompose_mesh()) << "offset " << offset;
+
+    const double localNegativeVolume = compute_volume_or_surface_area(mesh,
+        stk::topology::ELEMENT_RANK,
+        phaseSupport.get_negative_levelset_block_selector(levelset_fields()[0].identifier) &
+            meta.locally_owned_part() & aux_meta.active_part());
+    double negativeVolume = 0.;
+    stk::all_reduce_sum(mesh.parallel(), &localNegativeVolume, &negativeVolume, 1);
+    // The facets are where the contouring put them: within its edge_linear_tolerance (1e-4, the default of
+    // ContourElement::compute_subelement_decomposition) of a mesh size of the level set's zero.
+    constexpr double contouringEdgeTol = 1.e-4;
+    EXPECT_NEAR(width * width * (planeZ + offset), negativeVolume, width * width * contouringEdgeTol * meshSize)
+        << "offset " << offset;
+  }
+}
+
 TEST_F(CDMeshTestsBboxMesh3D, Random_SnapMesh)
 {
   stk::ParallelMachine pm = MPI_COMM_WORLD;
@@ -1692,7 +1754,7 @@ TEST_F(CDMeshTestsRightTri3LSPerPhase, Tri3_3LS_SnappedTriplePoint)
 {
   if (stk::parallel_machine_size(mComm) > 1) return;
 
-  cdfem_support().set_cdfem_edge_tol(0.15);
+  cdfem_support().set_capture_tolerance(CaptureTolerance::relative(0.15));
 
   set_level_sets(mMesh, levelset_fields(),
       get_ids_of_nodes_with_given_indices({0, 1, 2}),
@@ -1723,7 +1785,7 @@ TEST_F(CDMeshTestsRightTri3LSPerPhase, Tri3_3LS_TriplePointDebug)
 {
   if (stk::parallel_machine_size(mComm) > 1) return;
 
-  cdfem_support().set_cdfem_edge_tol(0.01);
+  cdfem_support().set_capture_tolerance(CaptureTolerance::relative(0.01));
 
   set_level_sets(mMesh, levelset_fields(),
       get_ids_of_nodes_with_given_indices({0, 1, 2}),
@@ -1971,7 +2033,7 @@ TEST_F(CDMeshTests3DLSPerInterface, Random_OneTet4)
 
   // Use a large snap tolerance to make snapping more common since it is a frequent source
   // of parallel bugs
-  cdfemSupport.set_cdfem_edge_tol(0.1);
+  cdfemSupport.set_capture_tolerance(CaptureTolerance::relative(0.1));
   cdfemSupport.set_simplex_generation_method(CUT_QUADS_BY_GLOBAL_IDENTIFIER);
 
   const stk::topology tet4 = stk::topology::TETRAHEDRON_4;
@@ -2048,7 +2110,7 @@ TEST_F(CDMeshTests3DLSPerInterface, OneTet4_CutBasedOnNearestEdgeCut)
 
   // Use a large snap tolerance to make snapping more common since it is a frequent source
   // of parallel bugs
-  cdfemSupport.set_cdfem_edge_tol(0.001);
+  cdfemSupport.set_capture_tolerance(CaptureTolerance::relative(0.001));
   cdfemSupport.set_simplex_generation_method(CUT_QUADS_BY_NEAREST_EDGE_CUT);
 
   const stk::topology tet4 = stk::topology::TETRAHEDRON_4;
@@ -2114,7 +2176,7 @@ decompose_random_levelsets_on_two_tet4_with_internal_sideset(CDMeshTests3DLSPerP
 
   // Use a large snap tolerance to make snapping more common since it is a frequent source
   // of parallel bugs
-  test.cdfemSupport.set_cdfem_edge_tol(0.1);
+  test.cdfemSupport.set_capture_tolerance(CaptureTolerance::relative(0.1));
   test.cdfemSupport.set_simplex_generation_method(CUT_QUADS_BY_GLOBAL_IDENTIFIER);
 
   const stk::topology tet4 = stk::topology::TETRAHEDRON_4;
@@ -2276,7 +2338,7 @@ TEST_F(CDMeshTests3DLSPerPhase, RestoreAfterFailedStep)
 
   // Use a large snap tolerance to make snapping more common since it is a frequent source
   // of parallel bugs
-  cdfemSupport.set_cdfem_edge_tol(0.1);
+  cdfemSupport.set_capture_tolerance(CaptureTolerance::relative(0.1));
   cdfemSupport.set_simplex_generation_method(CUT_QUADS_BY_GLOBAL_IDENTIFIER);
 
   const stk::topology tet4 = stk::topology::TETRAHEDRON_4;
@@ -2482,7 +2544,7 @@ TEST_F(CDMeshTestsStackofSixRightTrisLSPerPhase, snapAndCutLSPerPhase_CheckUncut
 {
   if (stk::parallel_machine_size(mComm) > 1) return;
 
-  cdfem_support().set_cdfem_edge_tol(0.1);
+  cdfem_support().set_capture_tolerance(CaptureTolerance::relative(0.1));
   cdfem_support().set_cdfem_edge_degeneracy_handling(SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE);
 
   const double eps = 0.001;
@@ -2532,7 +2594,7 @@ public:
     // Along the edges of its neighbors, the base nodes of element 0 are within the edge tolerance
     // of the interface and snap to it, so every node of element 0 captures the interface.
     this->cdfem_support().set_cdfem_edge_degeneracy_handling(SNAP_TO_NODE);
-    this->cdfem_support().set_cdfem_edge_tol(0.05);
+    this->cdfem_support().set_capture_tolerance(CaptureTolerance::relative(0.05));
   }
 
   double signed_distance_to_interface(const stk::mesh::Entity node) const

@@ -22,15 +22,13 @@ namespace krino {
 class SubElementNode;
 
 template <typename NODE>
-SharpEdgeRecoveryBySwaps<NODE>::SharpEdgeRecoveryBySwaps(const double edgeTol,
+SharpEdgeRecoveryBySwaps<NODE>::SharpEdgeRecoveryBySwaps(std::function<bool(NODE, NODE, const Face &, const stk::math::Vector3d &)> isCrossingNearSegment,
     std::function<stk::math::Vector3d(NODE)> coordinates,
-    std::function<stk::math::Vector3d(NODE)> ownerCoordinates,
-    std::function<bool(NODE, const std::vector<int> &)> nodeHasDomains,
+    std::function<bool(NODE, const DomainsOfPoint &)> nodeHasDomains,
     std::function<Face(NODE, NODE, NODE)> canonicalFace,
     std::function<std::vector<FaceCrossing>(const Face &)> uncapturedFaceCrossings)
-    : myEdgeTol(edgeTol),
+    : myIsCrossingNearSegment(std::move(isCrossingNearSegment)),
       myCoordinates(std::move(coordinates)),
-      myOwnerCoordinates(std::move(ownerCoordinates)),
       myNodeHasDomains(std::move(nodeHasDomains)),
       myCanonicalFace(std::move(canonicalFace)),
       myUncapturedFaceCrossings(std::move(uncapturedFaceCrossings))
@@ -72,7 +70,7 @@ SharpEdgeRecoveryBySwaps<NODE>::fill_crossings_inside_face_and_crossed_edges(
   std::vector<FaceCrossing> insideCrossings;
   for (auto & crossing : myUncapturedFaceCrossings(canonicalFaceNodes))
   {
-    const LocationOnTetFace location = locate_crossing_on_tet_face(crossing.faceCoords, myEdgeTol);
+    const LocationOnTetFace & location = crossing.location;
     if (location.location == TetFaceCrossingLocation::INSIDE)
       insideCrossings.push_back(crossing);
     else if (location.location == TetFaceCrossingLocation::NEAR_EDGE)
@@ -120,18 +118,10 @@ SharpEdgeRecoveryBySwaps<NODE>::find_face_swap(const Face & canonicalFaceNodes,
       [&](const auto & a, const auto & b) { return is_less_in_coordinate_order(a.second, b.second); });
   const NODE p = tetsAndOppositeNodes[0].second;
   const NODE q = tetsAndOppositeNodes[1].second;
-  const stk::math::Vector3d pOwnerCoords = myOwnerCoordinates(p);
-  const stk::math::Vector3d pqOwnerCoords = myOwnerCoordinates(q) - pOwnerCoords;
   const auto is_crossing_of_segment = [&](const FaceCrossing & crossing)
   {
-    if (!myNodeHasDomains(p, crossing.sortedDomains) || !myNodeHasDomains(q, crossing.sortedDomains))
-      return false;
-    const stk::math::Vector3d & faceCoords = crossing.faceCoords;
-    const stk::math::Vector3d ownerCoords =
-        (1. - faceCoords[0] - faceCoords[1]) * myOwnerCoordinates(canonicalFaceNodes[0]) +
-        faceCoords[0] * myOwnerCoordinates(canonicalFaceNodes[1]) +
-        faceCoords[1] * myOwnerCoordinates(canonicalFaceNodes[2]);
-    return Cross(ownerCoords - pOwnerCoords, pqOwnerCoords).length() <= myEdgeTol * pqOwnerCoords.length();
+    return myNodeHasDomains(p, crossing.domains) && myNodeHasDomains(q, crossing.domains) &&
+        myIsCrossingNearSegment(p, q, canonicalFaceNodes, crossing.faceCoords);
   };
   if (std::none_of(crossings.begin(), crossings.end(), is_crossing_of_segment)) return std::nullopt;
 

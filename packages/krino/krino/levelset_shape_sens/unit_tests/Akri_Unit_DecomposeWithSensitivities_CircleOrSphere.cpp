@@ -7,7 +7,7 @@
 #include <Akri_CDFEM_Support.hpp>
 #include <Akri_FieldRef.hpp>
 #include <Akri_LevelSetShapeSensitivities.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_UnitTestUtils.hpp>
 #include <stk_util/environment/EnvData.hpp>
 
