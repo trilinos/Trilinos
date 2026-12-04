@@ -12,13 +12,13 @@
 #include "Tpetra_Core.hpp"
 #include "Tpetra_CrsMatrix.hpp"
 #include "Tpetra_MultiVector.hpp"
-#include "Tpetra_CreateCrsGraphFromStencil_decl.hpp"
+#include "Galeri_Elasticity2DWithTpetra.hpp"
+#include "Galeri_Elasticity3DWithTpetra.hpp"
+#include "Galeri_ElasticityTestUtilities.hpp"
 #include "Teuchos_TimeMonitor.hpp"
-#ifndef HAVE_TPETRA_EXPLICIT_INSTANTIATION
-#include "Tpetra_CreateCrsGraphFromStencil_def.hpp"
-#endif
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <stdexcept>
@@ -34,69 +34,32 @@ using vector_type = Tpetra::MultiVector<>;
 using graph_type  = Tpetra::CrsGraph<>;
 using LO          = typename map_type::local_ordinal_type;
 using GO          = typename map_type::global_ordinal_type;
-using offset_type = Tpetra::Experimental::StencilOffset;
 
 struct TestCase {
   std::string problem;
   Teuchos::Array<GO> globalDimensions;
-  Teuchos::Array<offset_type> offsets;
   LO dofsPerNode;
   int ranks;
 };
 
-Teuchos::Array<offset_type> cross(const int dimensions) {
-  Teuchos::Array<offset_type> offsets{{0, 0, 0}, {-1, 0, 0}, {1, 0, 0}};
-  if (dimensions > 1) {
-    offsets.push_back({0, -1, 0});
-    offsets.push_back({0, 1, 0});
-  }
-  if (dimensions > 2) {
-    offsets.push_back({0, 0, -1});
-    offsets.push_back({0, 0, 1});
-  }
-  return offsets;
-}
-
-Teuchos::Array<offset_type> box(const int dimensions) {
-  Teuchos::Array<offset_type> offsets;
-  for (int z = dimensions > 2 ? -1 : 0; z <= (dimensions > 2 ? 1 : 0); ++z)
-    for (int y = dimensions > 1 ? -1 : 0; y <= (dimensions > 1 ? 1 : 0); ++y)
-      for (int x = -1; x <= 1; ++x)
-        offsets.push_back({x, y, z});
-  return offsets;
-}
-
 TestCase getTestCase(const std::string& name) {
   if (name == "Serial1DThreePoint")
-    return {"Laplace1D", {8}, cross(1), 1, 1};
+    return {"Laplace1D", {8}, 1, 1};
   if (name == "Serial2DFivePoint")
-    return {"Laplace2D", {5, 4}, cross(2), 1, 1};
+    return {"Laplace2D", {5, 4}, 1, 1};
   if (name == "Serial3DSevenPoint")
-    return {"Laplace3D", {4, 3, 5}, cross(3), 1, 1};
+    return {"Laplace3D", {4, 3, 5}, 1, 1};
   if (name == "Serial2DNinePointTwoDofs")
-    return {"Elasticity2D", {5, 4}, box(2), 2, 1};
+    return {"Elasticity2D", {5, 4}, 2, 1};
   if (name == "Mpi2DFivePoint")
-    return {"Laplace2D", {8, 6}, cross(2), 1, 4};
+    return {"Laplace2D", {8, 6}, 1, 4};
+  if (name == "Mpi2DNinePointTwoDofs")
+    return {"Elasticity2D", {8, 6}, 2, 4};
   if (name == "Mpi3D27PointThreeDofs")
-    return {"Elasticity3D", {6, 4, 4}, box(3), 3, 4};
-  if (name == "Mpi2DBigStarRadiusTwo")
-    return {"BigStar2D", {14, 12}, {{0, 0, 0}, {-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {-1, -1, 0}, {1, -1, 0}, {-1, 1, 0}, {1, 1, 0}, {-2, 0, 0}, {2, 0, 0}, {0, -2, 0}, {0, 2, 0}}, 1, 4};
+    return {"Elasticity3D", {6, 4, 4}, 3, 4};
+  if (name == "Mpi3DBrick27Point")
+    return {"Brick3D", {6, 4, 4}, 1, 4};
   throw std::invalid_argument("Unknown test case: " + name);
-}
-
-Teuchos::RCP<const map_type> expandMap(
-    const Teuchos::RCP<const map_type>& nodeMap, const LO dofsPerNode) {
-  Teuchos::Array<GO> gids(nodeMap->getLocalNumElements() * dofsPerNode);
-  size_t output       = 0;
-  const auto nodeGids = nodeMap->getMyGlobalIndices();
-  for (size_t i = 0; i < nodeGids.extent(0); ++i) {
-    const GO node = nodeGids(i);
-    for (LO dof = 0; dof < dofsPerNode; ++dof)
-      gids[output++] = node * dofsPerNode + dof;
-  }
-  return Teuchos::rcp(new map_type(
-      nodeMap->getGlobalNumElements() * dofsPerNode, gids(), 0,
-      nodeMap->getComm()));
 }
 
 std::vector<GO> globalColumns(const graph_type& graph, const LO row) {
@@ -121,6 +84,36 @@ void compareGraphs(const graph_type& actual, const graph_type& expected) {
                                std::to_string(row));
 }
 
+auto globalEntries(const matrix_type& matrix, const LO row) {
+  matrix_type::local_inds_host_view_type columns;
+  matrix_type::values_host_view_type values;
+  matrix.getLocalRowView(row, columns, values);
+  std::vector<std::pair<GO, scalar_type>> entries;
+  entries.reserve(columns.size());
+  for (size_t i = 0; i < columns.size(); ++i)
+    entries.emplace_back(matrix.getColMap()->getGlobalElement(columns[i]), values[i]);
+  std::sort(entries.begin(), entries.end());
+  return entries;
+}
+
+void compareMatrices(const matrix_type& actual, const matrix_type& expected,
+                     const scalar_type relativeTolerance = 0.) {
+  if (!actual.isFillComplete())
+    throw std::runtime_error("Tpetra matrix is not fill complete");
+  compareGraphs(*actual.getCrsGraph(), *expected.getCrsGraph());
+  for (size_t row = 0; row < actual.getLocalNumRows(); ++row) {
+    const auto actualEntries   = globalEntries(actual, static_cast<LO>(row));
+    const auto expectedEntries = globalEntries(expected, static_cast<LO>(row));
+    scalar_type scale          = 1.;
+    for (const auto& entry : expectedEntries)
+      scale = std::max(scale, std::abs(entry.second));
+    for (size_t i = 0; i < actualEntries.size(); ++i)
+      if (!(std::abs(actualEntries[i].second - expectedEntries[i].second) <=
+            relativeTolerance * scale))
+        throw std::runtime_error("Matrix entries differ in local row " + std::to_string(row));
+  }
+}
+
 void runTest(const TestCase& test,
              const Teuchos::RCP<const Teuchos::Comm<int>>& comm) {
   if (comm->getSize() != test.ranks)
@@ -136,8 +129,9 @@ void runTest(const TestCase& test,
   auto nodeMap              = Galeri::Xpetra::CreateMap<LO, GO, map_type>(
       mapType, comm, parameters);
   Teuchos::RCP<const map_type> rowMap = nodeMap;
+  namespace experimental              = Galeri::Xpetra::WithTpetra;
   if (test.dofsPerNode != 1)
-    rowMap = expandMap(nodeMap, test.dofsPerNode);
+    rowMap = experimental::expandNodeMap(rowMap, test.dofsPerNode);
   auto problem = Galeri::Xpetra::BuildProblem<
       scalar_type, LO, GO, map_type, matrix_type, vector_type>(
       test.problem, rowMap, parameters);
@@ -150,25 +144,48 @@ void runTest(const TestCase& test,
     referenceMatrix = problem->BuildMatrix();
     Kokkos::fence();
   }
-  auto reference = referenceMatrix->getCrsGraph();
 
   Teuchos::Array<LO> localDimensions(dimensions);
   localDimensions[0] = parameters.get<LO>("lnx");
   if (dimensions > 1) localDimensions[1] = parameters.get<LO>("lny");
   if (dimensions > 2) localDimensions[2] = parameters.get<LO>("lnz");
   const Teuchos::Array<LO>& constLocalDimensions = localDimensions;
-  Teuchos::RCP<const graph_type> actual;
-  comm->barrier();
-  Kokkos::fence();
-  {
-    Teuchos::TimeMonitor timer(*Teuchos::TimeMonitor::getNewTimer(
-        "Tpetra: stencil graph construction"));
-    actual = Tpetra::Experimental::createCrsGraphFromStencil(
-        rowMap, constLocalDimensions(), test.offsets(), test.dofsPerNode,
-        Tpetra::Experimental::StencilNumbering::globalLexicographic, true);
-    Kokkos::fence();
+  if (test.dofsPerNode == 1) {
+    using namespace Galeri::Xpetra::WithTpetra;
+    const auto& dims = test.globalDimensions;
+    const auto local = constLocalDimensions();
+    const auto bc    = Galeri::Xpetra::DIR_ALL;
+    Teuchos::RCP<matrix_type> matrix;
+    if (test.problem == "Laplace1D")
+      matrix = TriDiag<scalar_type, LO, GO, map_type, matrix_type>(
+          rowMap, dims[0], 2., -1., -1., bc, false, "Laplace 1D", local);
+    else if (test.problem == "Laplace2D")
+      matrix = Cross2D<scalar_type, LO, GO, map_type, matrix_type>(
+          rowMap, dims[0], dims[1], 4., -1., -1., -1., -1., bc, false, "Laplace 2D", local);
+    else if (test.problem == "Brick3D")
+      matrix = Brick3D<scalar_type, LO, GO, map_type, matrix_type>(
+          rowMap, dims[0], dims[1], dims[2], 26., -1., -1., -1., -1., -1., -1.,
+          bc, false, "3D 27 point stencil", local);
+    else
+      matrix = Cross3D<scalar_type, LO, GO, map_type, matrix_type>(
+          rowMap, dims[0], dims[1], dims[2], 6., -1., -1., -1., -1., -1., -1.,
+          bc, false, "Laplace 3D", local);
+
+    compareMatrices(*matrix, *referenceMatrix);
+    return;
   }
-  compareGraphs(*actual, *reference);
+  Teuchos::RCP<matrix_type> matrix;
+  if (test.problem == "Elasticity2D") {
+    experimental::Elasticity2DProblem<scalar_type, LO, GO, map_type, matrix_type, vector_type>
+        elasticityProblem(parameters, rowMap);
+    matrix = elasticityProblem.BuildMatrix();
+  } else {
+    experimental::Elasticity3DProblem<scalar_type, LO, GO, map_type, matrix_type, vector_type>
+        elasticityProblem(parameters, rowMap);
+    matrix = elasticityProblem.BuildMatrix();
+  }
+  // The accumulation order can differ between dynamic and static graphs.
+  compareMatrices(*matrix, *referenceMatrix, 1.e-12);
 }
 
 }  // namespace
