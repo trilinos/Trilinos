@@ -353,6 +353,11 @@ namespace {
 
   TEUCHOS_UNIT_TEST_TEMPLATE_3_DECL( ShyLUBasker, Partial1, SCALAR, LO, GO )
   {
+    RCP<const Comm<int> > global_comm = Tpetra::getDefaultComm(); // just for printing
+    #if !defined(HAVE_AMESOS2_METIS)
+    if (global_comm->getRank()==0) printf( " Skipping partial-factorization 1 test because no METIS\n" );
+    TEST_ASSERT( true );
+    #else
     typedef CrsMatrix<SCALAR,LO,GO,Node> MAT;
     typedef ScalarTraits<SCALAR> ST;
     typedef MultiVector<SCALAR,LO,GO,Node> MV;
@@ -367,8 +372,6 @@ namespace {
       const size_t myRank = comm->getRank();
       const size_t numRanks = comm->getSize();
 
-      RCP<const Comm<int> > global_comm = Tpetra::getDefaultComm(); // just for printing
-
       for (int p = 0; p < 2; p++) {
         if (global_comm->getRank()==0) {
           std::cout << std::endl
@@ -377,10 +380,6 @@ namespace {
                     << " and " << p+1 << " threads" << std::endl << std::endl;
         }
 
-        #if !defined(HAVE_AMESOS2_METIS)
-        if (myRank==0) printf( " Skipping partial-factorization 1 test because no METIS\n" );
-        TEST_ASSERT( true );
-        #else
         // Construct matrix
         // NOTE: with serial-comm, every process construct its own 10-by-10 matrix, independently
         //       with global-comm, all the process construct a (10*numRanks)-by-(10*numRanks) matrix, jointly
@@ -466,13 +465,18 @@ namespace {
           if (myRank==0) printf( " Skipping partial-factorization test 1 because (max_num_threads = %d) < (requested num_threads = %d)\n",max_num_threads,p+1 );
           TEST_ASSERT( true );
         }
-        #endif
       }
     }
+    #endif
   }
 
   TEUCHOS_UNIT_TEST_TEMPLATE_3_DECL( ShyLUBasker, Partial2, SCALAR, LO, GO )
   {
+    RCP<const Comm<int> > global_comm = Tpetra::getDefaultComm(); // just for printing
+    #if !defined(HAVE_AMESOS2_METIS)
+    if (global_comm->getRank()==0) printf( " Skipping partial-factorization 2 test because no METIS\n" );
+    TEST_ASSERT( true );
+    #else
     typedef ScalarTraits<SCALAR> ST;
 
     for (int test = 0; test < 2; test++) {
@@ -482,7 +486,6 @@ namespace {
                                                 Teuchos::rcp_dynamic_cast<const Comm<int>>(rcp(new Teuchos::SerialComm<int>())));
       const size_t myRank = comm->getRank();
 
-      RCP<const Comm<int> > global_comm = Tpetra::getDefaultComm(); // just for printing
       for (int p = 0; p < 2; p++) {
         if (global_comm->getRank()==0) {
           std::cout << std::endl
@@ -490,10 +493,6 @@ namespace {
                     << " using " << (test == 0 ? "DefaultComm" : "SerialComm")
                     << " and " << p+1 << " threads" << std::endl << std::endl;
         }
-        #if !defined(HAVE_AMESOS2_METIS)
-        if (myRank==0) printf( " Skipping partial-factorization 2 test because no METIS\n" );
-        TEST_ASSERT( true );
-        #else
         typedef CrsMatrix<SCALAR,LO,GO,Node> MAT;
         typedef MultiVector<SCALAR,LO,GO,Node> MV;
         const size_t numRanks = comm->getSize();
@@ -599,9 +598,9 @@ namespace {
           if (myRank==0) printf( " Skipping partial-factorization test 2 because (max_num_threads = %d) < (requested num_threads = %d)\n",max_num_threads,p+1 );
           TEST_ASSERT( true );
         }
-        #endif
       }
     }
+    #endif
   }
 
   TEUCHOS_UNIT_TEST_TEMPLATE_3_DECL( ShyLUBasker, SolveTrans, SCALAR, LO, GO )
