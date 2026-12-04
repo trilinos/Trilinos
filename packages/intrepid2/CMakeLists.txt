@@ -30,6 +30,27 @@ ELSE()
     OFF)
 ENDIF()   
 
+# Defines Intrepid2_SHOW_DEPRECATED_WARNINGS and Intrepid2_HIDE_DEPRECATED_CODE
+# (defaults taken from the corresponding Trilinos_* options); used by
+# TRIBITS_CONFIGURE_FILE to define INTREPID2_DEPRECATED, INTREPID2_DEPRECATED_MSG
+# and INTREPID2_HIDE_DEPRECATED_CODE in Intrepid2_config.h.
+TRIBITS_ADD_SHOW_DEPRECATED_WARNINGS_OPTION()
+
+# Basis and Cubature are moving to a single value-type template argument, and
+# OrientationTools, ProjectionTools and LagrangianInterpolation to a single
+# value type for their input and output views.  When ON, using different value
+# types is a compile error; when OFF, it compiles with a deprecation warning.
+TRIBITS_ADD_OPTION_AND_DEFINE(${PACKAGE_NAME}_ENFORCE_SINGLE_VALUE_TYPE
+  HAVE_INTREPID2_ENFORCE_SINGLE_VALUE_TYPE
+  "Require a single value type for the template arguments of Basis (output/point) and Cubature (point/weight), and for the input and output views of OrientationTools, ProjectionTools and LagrangianInterpolation."
+  ON
+  )
+IF(${PACKAGE_NAME}_HIDE_DEPRECATED_CODE AND NOT ${PACKAGE_NAME}_ENFORCE_SINGLE_VALUE_TYPE)
+  MESSAGE(STATUS "${PACKAGE_NAME}_HIDE_DEPRECATED_CODE=ON forces ${PACKAGE_NAME}_ENFORCE_SINGLE_VALUE_TYPE=ON")
+  SET(${PACKAGE_NAME}_ENFORCE_SINGLE_VALUE_TYPE ON)
+  SET(HAVE_INTREPID2_ENFORCE_SINGLE_VALUE_TYPE ON)
+ENDIF()
+
 #
 # C) Add the libraries, tests, and examples
 #
