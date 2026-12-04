@@ -13,7 +13,9 @@
 #include <Akri_Smoothing_Utils.hpp>
 #include <Akri_QualityMetric.hpp>
 #include <Akri_QualityMetricWithSensitivities.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_MeshFieldAccess.hpp>
+#include <Akri_StkMeshEntities.hpp>
 
 namespace krino {
 

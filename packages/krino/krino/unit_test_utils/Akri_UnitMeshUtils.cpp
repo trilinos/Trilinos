@@ -3,7 +3,8 @@
 #include <Akri_UnitMeshUtils.hpp>
 
 #include <Akri_FieldRef.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshFieldAccess.hpp>
+#include <Akri_MeshParts.hpp>
 #include <Akri_OutputUtils.hpp>
 #include <stk_mesh/base/BulkData.hpp>
 #include <stk_mesh/base/MetaData.hpp>

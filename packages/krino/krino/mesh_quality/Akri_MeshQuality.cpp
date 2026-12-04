@@ -4,7 +4,8 @@
 #include <stk_mesh/base/MetaData.hpp>
 #include <stk_util/parallel/ParallelReduce.hpp>
 #include <Akri_FieldRef.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshFieldAccess.hpp>
+#include <Akri_StkMeshEntities.hpp>
 #include <Akri_QualityMetric.hpp>
 
 #include <vector>

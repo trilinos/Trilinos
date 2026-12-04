@@ -8,6 +8,7 @@
 #ifndef KRINO_KRINO_KRINO_LIB_AKRI_OUTPUTUTILS_CPP_
 #define KRINO_KRINO_KRINO_LIB_AKRI_OUTPUTUTILS_CPP_
 #include <Akri_DiagWriter.hpp>
+#include <Akri_ExodusNameLength.hpp>
 #include <Akri_OutputUtils.hpp>
 #include <Akri_config.hpp>
 
@@ -24,7 +25,7 @@
 #include <Akri_Facet.hpp>
 #include <Akri_FacetMesh.hpp>
 #include <Akri_FacetsFromSides.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshOwnership.hpp>
 #include <Ioss_SubSystem.h>
 #include <Ioss_PropertyManager.h>
 #include <Ioss_DynamicTopologyFileControl.h>
@@ -64,6 +65,9 @@ static void enable_io_parts(const stk::mesh::PartVector & parts)
 void output_mesh_with_fields_and_properties(const stk::mesh::BulkData & mesh, const stk::mesh::Selector & outputSelector, const std::string & fileName, int step, double time, Ioss::PropertyManager &properties, stk::io::DatabasePurpose purpose)
 {
   const stk::mesh::PartVector emptyIoParts = turn_off_output_for_empty_io_parts(mesh, outputSelector);
+
+  if (!properties.exists("MAXIMUM_NAME_LENGTH"))
+    properties.add(Ioss::Property("MAXIMUM_NAME_LENGTH", MAXIMUM_EXODUS_NAME_LENGTH));
 
   stk::io::StkMeshIoBroker stkIo;
   stk::mesh::BulkData & workAroundNonConstMesh = const_cast<stk::mesh::BulkData &>(mesh);

@@ -11,7 +11,11 @@
 #include <Akri_ChildNodeStencil.hpp>
 #include <Akri_FieldRef.hpp>
 #include <Akri_InterfaceInverseGradientArea.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_ChildNodeCreator.hpp>
+#include <Akri_MeshCommunication.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_MeshFieldAccess.hpp>
+#include <Akri_StkMeshEntities.hpp>
 #include <Akri_NodalMotionConstraint.hpp>
 #include <Akri_Phase_Support.hpp>
 #include <Akri_OrientedSideNodes.hpp>
@@ -802,7 +806,7 @@ ConformingDecompositionWithSensitivities::ConformingDecompositionWithSensitiviti
     // for small level set perturbations, so use the smallest tolerance the parser allows rather
     // than the default 1e-3.  Callers can still set another tolerance after this.
     constexpr double edgeTolWithoutSnapping = 1.e-12;
-    cdfemSupport.set_cdfem_edge_tol(edgeTolWithoutSnapping);
+    cdfemSupport.set_capture_tolerance(CaptureTolerance::relative(edgeTolWithoutSnapping));
   }
 
   const Phase_Support & phaseSupport = Phase_Support::get(meta);

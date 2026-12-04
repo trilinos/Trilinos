@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <numeric>
+#include <span>
 #include <vector>
 
 #include <stk_math/StkVector.hpp>
@@ -42,14 +43,19 @@ namespace krino {
 //     smaller than FacetClusterApproximation).
 //
 // FacetOps is the facet-ops policy (see Akri_WindingNumberFacetOps.hpp): it
-// names the facet type and supplies the centroid / bbox / winding / approximation
-// operations. See WindingNumberFacetArrayBottomUpTree (below) for the plain
+// names the facet and approximation types (triangles in 3D, segments in 2D) and
+// supplies the centroid / bbox / winding / approximation operations.
+//
+// The median split breaks ties in the split coordinate by the centroid's x, then
+// y, then z (detail::is_centroid_before_in_split), so the tree (which facets each
+// node holds) depends only on the set of facets, not on their order (up to facets
+// with the same centroid). See WindingNumberFacetArrayBottomUpTree (below) for the plain
 // vertex-triple instantiation.
 template <typename FacetOps>
 class WindingNumberBottomUpTree
-    : public WindingNumberTreeBase<WindingNumberBottomUpTree<FacetOps>, ClusterApproximation, FacetOps>
+    : public WindingNumberTreeBase<WindingNumberBottomUpTree<FacetOps>, typename FacetOps::ApproximationType, FacetOps>
 {
-  using Base = WindingNumberTreeBase<WindingNumberBottomUpTree<FacetOps>, ClusterApproximation, FacetOps>;
+  using Base = WindingNumberTreeBase<WindingNumberBottomUpTree<FacetOps>, typename FacetOps::ApproximationType, FacetOps>;
 
 public:
   using typename Base::Facet;
@@ -78,6 +84,19 @@ public:
       const FacetVector & facets,
       std::size_t leafSize = 16,
       const FacetOps & ops = detail::default_facet_ops<FacetOps>());
+
+  // The multipole approximation of node nodeIndex (every node has one).
+  const ApproximationType & node_approximation(const std::size_t nodeIndex) const
+  {
+    return myApproximations[nodeIndex];
+  }
+
+  // The facets of node nodeIndex, as positions in the facet vector the tree was built from.
+  std::span<const std::size_t> node_facet_positions(const std::size_t nodeIndex) const
+  {
+    const Node & node = myNodes[nodeIndex];
+    return std::span<const std::size_t>(myFacetIndices.data() + node.begin, node.end - node.begin);
+  }
 
 private:
   // CRTP hook used by WindingNumberTreeBase's query path. Every node carries an
@@ -214,7 +233,7 @@ std::size_t WindingNumberBottomUpTree<FacetOps>::build_node(
         const stk::math::Vector3d lhsCentroid = myOps->get_centroid(facets[lhs]);
         const stk::math::Vector3d rhsCentroid = myOps->get_centroid(facets[rhs]);
 
-        return lhsCentroid[axis] < rhsCentroid[axis];
+        return detail::is_centroid_before_in_split(lhsCentroid, rhsCentroid, axis);
       });
 
   const std::size_t leftIndex = build_node(begin, mid);
@@ -239,6 +258,9 @@ std::size_t WindingNumberBottomUpTree<FacetOps>::build_node(
 
 // Bottom-up tree over plain vertex-triple facets (std::array<Vector3d,3>).
 using WindingNumberFacetArrayBottomUpTree = WindingNumberBottomUpTree<WindingNumberArrayFacetOps>;
+
+// Bottom-up tree over plain endpoint-pair segments (std::array<Vector3d,2>), in 2D.
+using WindingNumberSegmentArrayBottomUpTree = WindingNumberBottomUpTree<WindingNumberArraySegmentOps>;
 
 }
 

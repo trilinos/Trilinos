@@ -1,6 +1,8 @@
 #include <Akri_EdgeMarkerUtils.hpp>
 
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_StkMeshEntities.hpp>
+#include <Akri_TopologyData.hpp>
 #include <Akri_Refinement.hpp>
 #include <stk_util/util/SortAndUnique.hpp>
 
@@ -51,7 +53,7 @@ static void fill_refined_edge_nodes_for_marked_edges(const stk::mesh::BulkData &
   const stk::mesh::Entity * entityNodes = mesh.begin_nodes(elem);
   for (unsigned iEdge = 0; iEdge < elemNumEdges; ++iEdge)
   {
-    const unsigned * edgeNodeOrdinals = get_edge_node_ordinals(elemTopology, iEdge);
+    const NodeOrdinals edgeNodeOrdinals = get_edge_node_ordinals(elemTopology, iEdge);
     const Edge edge = edge_from_edge_nodes(mesh, entityNodes[edgeNodeOrdinals[0]], entityNodes[edgeNodeOrdinals[1]]);
     const stk::mesh::Entity refinedEdgeNode = nodeRefiner.get_edge_child_node(edge);
     if (mesh.is_valid(refinedEdgeNode))
@@ -145,7 +147,7 @@ static void fill_in_existing_refined_edge_nodes_and_caseIds(const stk::mesh::Bul
     const stk::mesh::Entity * entityNodes = mesh.begin_nodes(elem);
     for (unsigned iEdge = 0; iEdge < elemNumEdges; ++iEdge)
     {
-      const unsigned * edgeNodeOrdinals = get_edge_node_ordinals(elemTopology, iEdge);
+      const NodeOrdinals edgeNodeOrdinals = get_edge_node_ordinals(elemTopology, iEdge);
       const std::array<stk::mesh::EntityId,2> edgeNodeIds = get_sorted_edge_node_ids(mesh, entityNodes[edgeNodeOrdinals[0]], entityNodes[edgeNodeOrdinals[1]]);
       const auto iter = std::find(refinedEdgeParentNodeIds.begin(), refinedEdgeParentNodeIds.end(), edgeNodeIds);
       if (iter != refinedEdgeParentNodeIds.end())
@@ -182,7 +184,7 @@ static void fill_post_unrefinement_edge_nodes_and_caseIds(const stk::mesh::BulkD
   const stk::mesh::Entity * entityNodes = mesh.begin_nodes(elem);
   for (unsigned iEdge = 0; iEdge < elemNumEdges; ++iEdge)
   {
-    const unsigned * edgeNodeOrdinals = get_edge_node_ordinals(elemTopology, iEdge);
+    const NodeOrdinals edgeNodeOrdinals = get_edge_node_ordinals(elemTopology, iEdge);
     const std::array<stk::mesh::EntityId,2> edgeNodeIds = get_sorted_edge_node_ids(mesh, entityNodes[edgeNodeOrdinals[0]], entityNodes[edgeNodeOrdinals[1]]);
     const auto iter = std::find(refinedEdgeParentNodeIds.begin(), refinedEdgeParentNodeIds.end(), edgeNodeIds);
     if (iter != refinedEdgeParentNodeIds.end())

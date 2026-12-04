@@ -6,7 +6,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshCommunication.hpp>
 #include <Akri_NodeToCapturedDomains.hpp>
 #include <stk_mesh/base/BulkData.hpp>
 #include <stk_util/parallel/CommSparse.hpp>
@@ -15,7 +15,7 @@ namespace krino {
 
 static void pack_node_captured_domains_for_sharing_or_ghosting_procs(const stk::mesh::BulkData & mesh,
     const stk::mesh::Entity node,
-    const std::vector<int> & nodeCapturedDomains,
+    const DomainsOfPoint & nodeCapturedDomains,
     std::vector<int> procsThatNeedToKnowAboutNode,
     stk::CommSparse &commSparse)
 {
@@ -25,8 +25,9 @@ static void pack_node_captured_domains_for_sharing_or_ghosting_procs(const stk::
     if (procId != mesh.parallel_rank())
     {
       commSparse.send_buffer(procId).pack(mesh.identifier(node));
-      commSparse.send_buffer(procId).pack(nodeCapturedDomains.size());
-      for (int domain : nodeCapturedDomains)
+      commSparse.send_buffer(procId).pack(nodeCapturedDomains.get_codimension());
+      commSparse.send_buffer(procId).pack(nodeCapturedDomains.get_sorted_domains().size());
+      for (const DomainId domain : nodeCapturedDomains.get_sorted_domains())
         commSparse.send_buffer(procId).pack(domain);
     }
   }
@@ -77,7 +78,7 @@ void unpack_snap_node_domains(const stk::mesh::BulkData & mesh,
     NodeToCapturedDomainsMap & nodesToSnappedDomains,
     stk::CommSparse &commSparse)
 {
-  std::vector<int> nodeSnappedDomains;
+  std::vector<DomainId> nodeSnappedDomains;
 
   stk::unpack_communications(commSparse, [&](int procId)
   {
@@ -87,14 +88,16 @@ void unpack_snap_node_domains(const stk::mesh::BulkData & mesh,
     {
       stk::mesh::EntityId nodeId;
       commSparse.recv_buffer(procId).unpack(nodeId);
-      size_t numNodes;
-      commSparse.recv_buffer(procId).unpack(numNodes);
-      nodeSnappedDomains.resize(numNodes);
+      int codimension = 0;
+      commSparse.recv_buffer(procId).unpack(codimension);
+      size_t numDomains;
+      commSparse.recv_buffer(procId).unpack(numDomains);
+      nodeSnappedDomains.resize(numDomains);
       for (auto && domain : nodeSnappedDomains)
         commSparse.recv_buffer(procId).unpack(domain);
 
       stk::mesh::Entity snapNode = mesh.get_entity(stk::topology::NODE_RANK, nodeId);
-      nodesToSnappedDomains[snapNode] = nodeSnappedDomains;
+      nodesToSnappedDomains[snapNode] = DomainsOfPoint(nodeSnappedDomains, codimension);
     }
   });
 }

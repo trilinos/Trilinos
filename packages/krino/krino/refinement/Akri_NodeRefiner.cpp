@@ -1,4 +1,5 @@
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_StkMeshEntities.hpp>
 #include <Akri_NodeRefiner.hpp>
 
 #include <stk_util/parallel/CommSparse.hpp>

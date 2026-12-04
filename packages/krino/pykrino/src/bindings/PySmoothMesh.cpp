@@ -15,7 +15,7 @@
 #include <Akri_ROLOptimize.hpp>
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_KinematicMeshUtils.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_KinematicObjectives.hpp>
 #include <Akri_Objective_KinematicMesh.hpp>
 #include <Akri_Objective_MeanRatioNorm.hpp>
@@ -23,6 +23,7 @@
 #include <string>
 #include <stdexcept>
 #include <memory>
+#include <Akri_FieldRef.hpp>
 
 namespace pykrino {
 

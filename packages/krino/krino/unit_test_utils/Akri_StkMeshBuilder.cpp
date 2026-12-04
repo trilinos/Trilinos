@@ -1,6 +1,7 @@
 #include <Akri_StkMeshBuilder.hpp>
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_FieldRef.hpp>
+#include <Akri_ExodusNameLength.hpp>
 #include <Akri_Phase_Support.hpp>
 #include <stk_util/util/ReportHandler.hpp>
 #include <stk_util/util/SortAndUnique.hpp>
@@ -476,7 +477,7 @@ void StkMeshBuilder<TOPO>::write_mesh(const std::string & fileName)
   Ioss::PropertyManager properties;
   properties.add(Ioss::Property("INTEGER_SIZE_API", 8));
   properties.add(Ioss::Property("INTEGER_SIZE_DB", 8));
-  properties.add(Ioss::Property("MAXIMUM_NAME_LENGTH", 180));
+  properties.add(Ioss::Property("MAXIMUM_NAME_LENGTH", MAXIMUM_EXODUS_NAME_LENGTH));
   size_t outputFileIndex = stkIo.create_output_mesh(fileName, stk::io::WRITE_RESULTS, properties);
   const stk::mesh::FieldVector fields = stkIo.bulk_data().mesh_meta_data().get_fields();
   for(stk::mesh::FieldBase* field : fields)

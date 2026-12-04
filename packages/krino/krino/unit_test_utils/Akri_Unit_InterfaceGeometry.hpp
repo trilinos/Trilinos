@@ -9,6 +9,7 @@
 #define KRINO_KRINO_UNIT_TESTS_AKRI_UNIT_INTERFACEGEOMETRY_HPP_
 #include <Akri_InterfaceGeometry.hpp>
 #include <Akri_PhaseTag.hpp>
+#include <stk_mesh/base/MetaData.hpp>
 
 namespace krino {
 
@@ -16,12 +17,16 @@ class TestInterfaceGeometry : public InterfaceGeometry
 {
 public:
   virtual ~TestInterfaceGeometry() {}
-  virtual void prepare_to_decompose_elements(const stk::mesh::BulkData &, const NodeToCapturedDomainsMap &) const override {}
-    virtual void prepare_to_intersect_elements(const stk::mesh::BulkData &) const override {}
-    virtual void prepare_to_intersect_elements(const stk::mesh::BulkData &, const NodeToCapturedDomainsMap &) const override {}
-    virtual void prepare_to_intersect_elements(const stk::mesh::BulkData &,
+  virtual void prepare_to_decompose_elements(const stk::mesh::BulkData & mesh, const NodeToCapturedDomainsMap &) const override
+    { prepare_domain_info(mesh.mesh_meta_data().spatial_dimension()); }
+    virtual void prepare_to_intersect_elements(const stk::mesh::BulkData & mesh) const override
+    { prepare_domain_info(mesh.mesh_meta_data().spatial_dimension()); }
+    virtual void prepare_to_intersect_elements(const stk::mesh::BulkData & mesh, const NodeToCapturedDomainsMap &) const override
+    { prepare_domain_info(mesh.mesh_meta_data().spatial_dimension()); }
+    virtual void prepare_to_intersect_elements(const stk::mesh::BulkData & mesh,
       const std::vector<stk::mesh::Entity> &,
-      const NodeToCapturedDomainsMap &) const override {}
+      const NodeToCapturedDomainsMap &) const override
+    { prepare_domain_info(mesh.mesh_meta_data().spatial_dimension()); }
 
   virtual std::vector<stk::mesh::Entity> get_possibly_cut_elements(const stk::mesh::BulkData &) const override
     { STK_ThrowRequireMsg(false, "Unimplemented"); std::vector<stk::mesh::Entity> empty; return empty; }
@@ -84,8 +89,12 @@ public:
 
   void set_nodal_levelset(const stk::mesh::BulkData & mesh, const std::vector<stk::mesh::EntityId> & nodeIds, const std::vector<double> & nodeLs);
 
+  // The one level set.
+  virtual const std::vector<Surface_Identifier> & get_surface_identifiers() const override { return mySurfaceIdentifiers; }
+
 private:
   std::map<stk::mesh::Entity, double> nodeLSValues;
+  std::vector<Surface_Identifier> mySurfaceIdentifiers{Surface_Identifier(0)};
 };
 
 class PhasePerElementInterfaceGeometry : public TestInterfaceGeometry

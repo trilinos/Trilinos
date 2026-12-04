@@ -36,7 +36,8 @@
 #include <Akri_FieldRef.hpp>
 #include <Akri_LevelSetPolicy.hpp>
 #include <Akri_MeshFacetedSurface.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_Unit_FacetedSlab.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_Phase_Support.hpp>
 #include <Akri_UnitMeshUtils.hpp>
 #include <Akri_Unit_DecompositionSignature.hpp>
@@ -80,7 +81,8 @@ public:
       const unsigned numSurfaces,
       const InvarianceLevelSetPolicy levelSetPolicy,
       const Edge_Degeneracy_Handling edgeDegeneracyHandling,
-      const MeshVariation & variation)
+      const MeshVariation & variation,
+      const std::optional<double> captureLengthScale = std::nullopt)
       : myBBoxMesh(elemTopology, MPI_COMM_WORLD)
   {
     stk::mesh::MetaData & meta = myBBoxMesh.meta_data();
@@ -94,6 +96,7 @@ public:
     CDFEM_Support & cdfemSupport = CDFEM_Support::get(meta);
     cdfemSupport.set_coords_field(meta.coordinate_field());
     cdfemSupport.set_cdfem_edge_degeneracy_handling(edgeDegeneracyHandling);
+    if (captureLengthScale) cdfemSupport.set_capture_length_scale(*captureLengthScale);
     cdfemSupport.register_cdfem_snap_displacements_field();
     cdfemSupport.register_parent_node_ids_field();
     cdfemSupport.finalize_fields();
@@ -171,15 +174,22 @@ void expect_decomposition_of_each_variation_the_same(const stk::topology elemTop
     const unsigned numLevelSets,
     const InvarianceLevelSetPolicy levelSetPolicy,
     const Edge_Degeneracy_Handling edgeDegeneracyHandling,
-    const std::function<std::vector<ElementSignature>(VariedMeshDecomposition &)> & decompose_and_gather_signature)
+    const std::function<std::vector<ElementSignature>(VariedMeshDecomposition &)> & decompose_and_gather_signature,
+    const std::optional<double> captureLengthScale = std::nullopt)
 {
   for (const std::vector<MeshVariation> & variations : invarianceMeshVariationGroups)
   {
     std::vector<ElementSignature> firstSignature;
     for (const MeshVariation & variation : variations)
     {
-      VariedMeshDecomposition decomposition(
-          elemTopology, domain, meshSize, numLevelSets, levelSetPolicy, edgeDegeneracyHandling, variation);
+      VariedMeshDecomposition decomposition(elemTopology,
+          domain,
+          meshSize,
+          numLevelSets,
+          levelSetPolicy,
+          edgeDegeneracyHandling,
+          variation,
+          captureLengthScale);
       const std::vector<ElementSignature> signature = decompose_and_gather_signature(decomposition);
       if (&variation == &variations.front())
       {
@@ -201,12 +211,14 @@ void expect_decomposition_independent_of_ids_and_processor_decomposition(const s
     const double meshSize,
     const Edge_Degeneracy_Handling edgeDegeneracyHandling,
     const std::vector<const Surface *> & surfaces,
-    const InvarianceLevelSetPolicy levelSetPolicy = InvarianceLevelSetPolicy::PER_INTERFACE)
+    const InvarianceLevelSetPolicy levelSetPolicy = InvarianceLevelSetPolicy::PER_INTERFACE,
+    const std::optional<double> captureLengthScale = std::nullopt)
 {
   expect_decomposition_of_each_variation_the_same(elemTopology, domain, meshSize, surfaces.size(),
       levelSetPolicy, edgeDegeneracyHandling,
       [&surfaces](VariedMeshDecomposition & decomposition)
-      { return decomposition.decompose_and_gather_signature(surfaces); });
+      { return decomposition.decompose_and_gather_signature(surfaces); },
+      captureLengthScale);
 }
 
 const BoundingBoxMesh::BoundingBoxType invarianceCubeDomain(stk::math::Vector3d(-1., -1., -1.), stk::math::Vector3d(1., 1., 1.));
@@ -224,74 +236,49 @@ Cuboid rotated_rectangle_for_invariance_test()
 }
 
 // A slab thin against the mesh (its two faces cross many mesh edges close together, and some
-// within the edge tolerance of each other), tilted to the mesh, as a connected faceted surface
-// without sharp features.  The facets are all owned by processor 0.
-std::unique_ptr<MeshFacetedSurface> tilted_thin_faceted_slab_for_invariance_test()
+// within the edge tolerance of each other), tilted to the mesh, as a connected faceted surface,
+// without sharp features unless given a feature angle (then its faces are separate patches).  The
+// facets are all owned by processor 0.  A 2D mesh slices it by z = 0.
+std::unique_ptr<MeshFacetedSurface> tilted_thin_faceted_slab_for_invariance_test(
+    const std::optional<double> sharpFeatureAngleInDegrees = std::nullopt)
 {
   const stk::math::Vector3d normal = stk::math::Vector3d(1., 0.3, 0.2).unit_vector();
   const stk::math::Vector3d u = Cross(normal, stk::math::Vector3d(0., 0., 1.)).unit_vector();
-  const stk::math::Vector3d v = Cross(normal, u);
-  const double lo = 0.05;
-  const double hi = 0.09;
-  constexpr double w = 5.;
-  const auto point = [&](const double x, const double y, const double z) { return x * normal + y * u + z * v; };
-  const std::vector<stk::math::Vector3d> vertices{point(lo, -w, -w),
-      point(hi, -w, -w),
-      point(hi, w, -w),
-      point(lo, w, -w),
-      point(lo, -w, w),
-      point(hi, -w, w),
-      point(hi, w, w),
-      point(lo, w, w)};
-  std::vector<std::array<unsigned, 3>> facets;
-  if (0 == stk::parallel_machine_rank(MPI_COMM_WORLD))
-    facets = {{{0, 4, 7}},
-        {{0, 7, 3}},
-        {{1, 2, 6}},
-        {{1, 6, 5}},
-        {{0, 1, 5}},
-        {{0, 5, 4}},
-        {{2, 3, 7}},
-        {{2, 7, 6}},
-        {{0, 3, 2}},
-        {{0, 2, 1}},
-        {{4, 5, 6}},
-        {{4, 6, 7}}};
-  return std::make_unique<MeshFacetedSurface>(MPI_COMM_WORLD, 3, vertices, facets);
+  return build_faceted_slab(normal, u, 0.05, 0.09, 5., sharpFeatureAngleInDegrees);
 }
 
 } // namespace
 
 // The sharp features of a rotated cuboid, cut by rank before the surface, then snapping.
-TEST(DecompositionInvariance, snappingRotatedCuboid_independentOfIdsAndProcessorDecomposition)
+TEST(HeavyDecompositionInvariance, snappingRotatedCuboid_independentOfIdsAndProcessorDecomposition)
 {
   const Cuboid cuboid = rotated_cuboid_for_invariance_test();
   expect_decomposition_independent_of_ids_and_processor_decomposition(stk::topology::TETRAHEDRON_4,
       invarianceCubeDomain, invarianceMeshSize, SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE, {&cuboid});
 }
 
-TEST(DecompositionInvariance, cuttingOnlyRotatedCuboid_independentOfIdsAndProcessorDecomposition)
+TEST(HeavyDecompositionInvariance, cuttingOnlyRotatedCuboid_independentOfIdsAndProcessorDecomposition)
 {
   const Cuboid cuboid = rotated_cuboid_for_invariance_test();
   expect_decomposition_independent_of_ids_and_processor_decomposition(
       stk::topology::TETRAHEDRON_4, invarianceCubeDomain, invarianceMeshSize, SNAP_TO_NODE, {&cuboid});
 }
 
-TEST(DecompositionInvariance, snappingRotatedCuboidOnTet10_independentOfIdsAndProcessorDecomposition)
+TEST(HeavyDecompositionInvariance, snappingRotatedCuboidOnTet10_independentOfIdsAndProcessorDecomposition)
 {
   const Cuboid cuboid = rotated_cuboid_for_invariance_test();
   expect_decomposition_independent_of_ids_and_processor_decomposition(stk::topology::TETRAHEDRON_10,
       invarianceCubeDomain, invarianceMeshSize, SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE, {&cuboid});
 }
 
-TEST(DecompositionInvariance, snappingRotatedRectangle_independentOfIdsAndProcessorDecomposition)
+TEST(HeavyDecompositionInvariance, snappingRotatedRectangle_independentOfIdsAndProcessorDecomposition)
 {
   const Cuboid rectangle = rotated_rectangle_for_invariance_test();
   expect_decomposition_independent_of_ids_and_processor_decomposition(stk::topology::TRIANGLE_3_2D,
       invarianceSquareDomain, invarianceMeshSize, SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE, {&rectangle});
 }
 
-TEST(DecompositionInvariance, snappingRotatedRectangleOnTri6_independentOfIdsAndProcessorDecomposition)
+TEST(HeavyDecompositionInvariance, snappingRotatedRectangleOnTri6_independentOfIdsAndProcessorDecomposition)
 {
   const Cuboid rectangle = rotated_rectangle_for_invariance_test();
   expect_decomposition_independent_of_ids_and_processor_decomposition(stk::topology::TRIANGLE_6_2D,
@@ -300,7 +287,7 @@ TEST(DecompositionInvariance, snappingRotatedRectangleOnTri6_independentOfIdsAnd
 
 // The multiple crossings of a surface without sharp features, with close crossings: the order in
 // which an element's crossings are cut must not depend on the ids.
-TEST(DecompositionInvariance, cuttingOnlyThinFacetedSlab_independentOfIdsAndProcessorDecomposition)
+TEST(HeavyDecompositionInvariance, cuttingOnlyThinFacetedSlab_independentOfIdsAndProcessorDecomposition)
 {
   const auto slab = tilted_thin_faceted_slab_for_invariance_test();
   ASSERT_FALSE(slab->has_sharp_features());
@@ -308,15 +295,49 @@ TEST(DecompositionInvariance, cuttingOnlyThinFacetedSlab_independentOfIdsAndProc
       stk::topology::TETRAHEDRON_4, invarianceCubeDomain, invarianceMeshSize, SNAP_TO_NODE, {slab.get()});
 }
 
-TEST(DecompositionInvariance, snappingThinFacetedSlab_independentOfIdsAndProcessorDecomposition)
+TEST(HeavyDecompositionInvariance, snappingThinFacetedSlab_independentOfIdsAndProcessorDecomposition)
 {
   const auto slab = tilted_thin_faceted_slab_for_invariance_test();
   expect_decomposition_independent_of_ids_and_processor_decomposition(stk::topology::TETRAHEDRON_4,
       invarianceCubeDomain, invarianceMeshSize, SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE, {slab.get()});
 }
 
+// With a capture length scale (the mesh size), every tolerance is the same length (0.05 of it when snapping, 0.015,
+// less than the slab's thickness 0.04) on every processor, whatever the entity.
+TEST(HeavyDecompositionInvariance, snappingThinFacetedSlabWithCaptureLengthScale_independentOfIdsAndProcessorDecomposition)
+{
+  const auto slab = tilted_thin_faceted_slab_for_invariance_test();
+  expect_decomposition_independent_of_ids_and_processor_decomposition(stk::topology::TETRAHEDRON_4,
+      invarianceCubeDomain, invarianceMeshSize, SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE, {slab.get()},
+      InvarianceLevelSetPolicy::PER_INTERFACE, invarianceMeshSize);
+}
+
+TEST(HeavyDecompositionInvariance, cuttingOnlyRotatedCuboidWithCaptureLengthScale_independentOfIdsAndProcessorDecomposition)
+{
+  const Cuboid cuboid = rotated_cuboid_for_invariance_test();
+  expect_decomposition_independent_of_ids_and_processor_decomposition(stk::topology::TETRAHEDRON_4,
+      invarianceCubeDomain, invarianceMeshSize, SNAP_TO_NODE, {&cuboid}, InvarianceLevelSetPolicy::PER_INTERFACE,
+      invarianceMeshSize);
+}
+
+// With sharp features the slab's two faces are separate patches, each crossing labeled with its own.
+TEST(HeavyDecompositionInvariance, snappingThinFacetedSlabWithSharpFeatures_independentOfIdsAndProcessorDecomposition)
+{
+  const auto slab = tilted_thin_faceted_slab_for_invariance_test(135.);
+  expect_decomposition_independent_of_ids_and_processor_decomposition(stk::topology::TETRAHEDRON_4,
+      invarianceCubeDomain, invarianceMeshSize, SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE, {slab.get()});
+}
+
+// The same slab sliced by a 2D mesh: its faces are patches of the slice, its edges crossing the plane corners.
+TEST(HeavyDecompositionInvariance, snappingThinFacetedSlabWithSharpFeaturesSlicedBy2dMesh_independentOfIdsAndProcessorDecomposition)
+{
+  const auto slab = tilted_thin_faceted_slab_for_invariance_test(135.);
+  expect_decomposition_independent_of_ids_and_processor_decomposition(stk::topology::TRIANGLE_3_2D,
+      invarianceSquareDomain, invarianceMeshSize, SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE, {slab.get()});
+}
+
 // A smooth surface with nodes snapped onto it, and crossings beside them.
-TEST(DecompositionInvariance, snappingSphere_independentOfIdsAndProcessorDecomposition)
+TEST(HeavyDecompositionInvariance, snappingSphere_independentOfIdsAndProcessorDecomposition)
 {
   const Sphere sphere(stk::math::Vector3d(0.04, -0.03, 0.02), 0.62);
   expect_decomposition_independent_of_ids_and_processor_decomposition(stk::topology::TETRAHEDRON_4,
@@ -324,7 +345,7 @@ TEST(DecompositionInvariance, snappingSphere_independentOfIdsAndProcessorDecompo
 }
 
 // Two surfaces crossing each other, along a line where four phases meet.
-TEST(DecompositionInvariance, snappingTwoCrossingSpheres_independentOfIdsAndProcessorDecomposition)
+TEST(HeavyDecompositionInvariance, snappingTwoCrossingSpheres_independentOfIdsAndProcessorDecomposition)
 {
   const Sphere sphere0(stk::math::Vector3d(-0.21, -0.03, 0.02), 0.55);
   const Sphere sphere1(stk::math::Vector3d(0.24, 0.05, -0.04), 0.5);
@@ -356,25 +377,25 @@ void expect_level_set_phases_of_two_spheres_independent_of_ids_and_processor_dec
 
 // Level sets as phases, as the sphere-and-binder problems are set up, cut only, on tet4 and tet10, and
 // snapped.
-TEST(DecompositionInvariance, cuttingOnlyLevelSetPhasesOfTwoSpheres_independentOfIdsAndProcessorDecomposition)
+TEST(HeavyDecompositionInvariance, cuttingOnlyLevelSetPhasesOfTwoSpheres_independentOfIdsAndProcessorDecomposition)
 {
   expect_level_set_phases_of_two_spheres_independent_of_ids_and_processor_decomposition(
       stk::topology::TETRAHEDRON_4, SNAP_TO_NODE);
 }
 
-TEST(DecompositionInvariance, cuttingOnlyLevelSetPhasesOfTwoSpheresOnTet10_independentOfIdsAndProcessorDecomposition)
+TEST(HeavyDecompositionInvariance, cuttingOnlyLevelSetPhasesOfTwoSpheresOnTet10_independentOfIdsAndProcessorDecomposition)
 {
   expect_level_set_phases_of_two_spheres_independent_of_ids_and_processor_decomposition(
       stk::topology::TETRAHEDRON_10, SNAP_TO_NODE);
 }
 
-TEST(DecompositionInvariance, snappingLevelSetPhasesOfTwoSpheres_independentOfIdsAndProcessorDecomposition)
+TEST(HeavyDecompositionInvariance, snappingLevelSetPhasesOfTwoSpheres_independentOfIdsAndProcessorDecomposition)
 {
   expect_level_set_phases_of_two_spheres_independent_of_ids_and_processor_decomposition(
       stk::topology::TETRAHEDRON_4, SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE);
 }
 
-TEST(DecompositionInvariance, snappingLevelSetPhasesOfTwoSpheresOnTet10_independentOfIdsAndProcessorDecomposition)
+TEST(HeavyDecompositionInvariance, snappingLevelSetPhasesOfTwoSpheresOnTet10_independentOfIdsAndProcessorDecomposition)
 {
   expect_level_set_phases_of_two_spheres_independent_of_ids_and_processor_decomposition(
       stk::topology::TETRAHEDRON_10, SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE);
@@ -405,24 +426,24 @@ void expect_mating_halves_independent_of_ids_and_processor_decomposition(
 
 // Mating faceted bounding surfaces, whose intersection points are on both surfaces where they mate,
 // snapped and cut only, in 3D and 2D.
-TEST(DecompositionInvariance, snappingMatingHalvesOfRotatedCuboid_independentOfIdsAndProcessorDecomposition)
+TEST(HeavyDecompositionInvariance, snappingMatingHalvesOfRotatedCuboid_independentOfIdsAndProcessorDecomposition)
 {
   expect_mating_halves_independent_of_ids_and_processor_decomposition(
       stk::topology::TETRAHEDRON_4, SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE);
 }
 
-TEST(DecompositionInvariance, cuttingOnlyMatingHalvesOfRotatedCuboid_independentOfIdsAndProcessorDecomposition)
+TEST(HeavyDecompositionInvariance, cuttingOnlyMatingHalvesOfRotatedCuboid_independentOfIdsAndProcessorDecomposition)
 {
   expect_mating_halves_independent_of_ids_and_processor_decomposition(stk::topology::TETRAHEDRON_4, SNAP_TO_NODE);
 }
 
-TEST(DecompositionInvariance, snappingMatingHalvesOfRotatedRectangle_independentOfIdsAndProcessorDecomposition)
+TEST(HeavyDecompositionInvariance, snappingMatingHalvesOfRotatedRectangle_independentOfIdsAndProcessorDecomposition)
 {
   expect_mating_halves_independent_of_ids_and_processor_decomposition(
       stk::topology::TRIANGLE_3_2D, SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE);
 }
 
-TEST(DecompositionInvariance, cuttingOnlyMatingHalvesOfRotatedRectangle_independentOfIdsAndProcessorDecomposition)
+TEST(HeavyDecompositionInvariance, cuttingOnlyMatingHalvesOfRotatedRectangle_independentOfIdsAndProcessorDecomposition)
 {
   expect_mating_halves_independent_of_ids_and_processor_decomposition(stk::topology::TRIANGLE_3_2D, SNAP_TO_NODE);
 }

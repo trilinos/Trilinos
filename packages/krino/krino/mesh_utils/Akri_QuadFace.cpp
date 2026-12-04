@@ -5,7 +5,6 @@
 #include <stk_mesh/base/Entity.hpp>
 #include <stk_mesh/base/BulkData.hpp>
 #include <stk_mesh/base/EntityLess.hpp>
-#include <Akri_MeshHelpers.hpp>
 
 namespace krino {
 

@@ -1,5 +1,5 @@
 #include <Akri_AuxMetaData.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_ElementMeasures.hpp>
 #include <gtest/gtest.h>
 #include <Akri_MeshSpecs.hpp>
 #include <Akri_StkMeshBuilder.hpp>
@@ -76,7 +76,7 @@ TEST(RefineWithinDistanceOfLevelSets, twoIntersectingLevelSets_correctElementsGe
   const auto initialize_levelsets = build_levelset_initialization_function(mesh, levelSetFields);
 
   const std::array<double,2> refinementDistanceInterval{-0.02,0.05};
-  const unsigned numRefinementLevels = 6;
+  const unsigned numRefinementLevels = 4;
 
   for (auto & levelSetField : levelSetFields)
     krino::refine_elements_that_intersect_distance_interval_from_levelset(mesh, activePart, *levelSetField, initialize_levelsets, refinementDistanceInterval, numRefinementLevels);

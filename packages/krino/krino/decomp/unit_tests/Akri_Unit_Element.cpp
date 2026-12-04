@@ -20,7 +20,8 @@
 #include <Akri_CreateInterfaceGeometry.hpp>
 #include <Akri_LevelSetInterfaceGeometry.hpp>
 #include <Akri_ParametricElementLibrary.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_TopologyData.hpp>
 #include <Akri_NodeToCapturedDomains.hpp>
 #include <stk_math/StkVector.hpp>
 
@@ -67,8 +68,12 @@ public:
     krino_mesh.clear();
     krino_mesh.generate_nonconformal_elements();
   }
+  // The tests set the level sets after the geometry was prepared, so the cutters prepare its domains again.
+  void prepare_domains() { interfaceGeometry->prepare_domain_info(stk_meta().spatial_dimension()); }
+
   void triangulate()
   {
+    prepare_domains();
     Mesh_Element & meshElem = get_mesh_element();
     meshElem.create_cutter(krino_mesh, *interfaceGeometry); // update cutter with for edges that now have crossings found
     get_mesh_element().create_cutter(krino_mesh, *interfaceGeometry);
@@ -77,6 +82,7 @@ public:
 
   LevelSetElementCutter & get_cutter()
   {
+    prepare_domains();
     Mesh_Element & meshElem = get_mesh_element();
     meshElem.create_cutter(krino_mesh, *interfaceGeometry);
     LevelSetElementCutter * cutter = dynamic_cast<LevelSetElementCutter *>(meshElem.get_cutter());
@@ -90,7 +96,7 @@ public:
     LevelSetElementCutter & cutter = get_cutter();
     for (unsigned iEdge=0; iEdge<get_mesh_element().topology().num_edges(); ++iEdge)
     {
-      const unsigned * edgeNodeOrdinals = get_edge_node_ordinals(elem_fixture.my_topology, iEdge);
+      const NodeOrdinals edgeNodeOrdinals = get_edge_node_ordinals(elem_fixture.my_topology, iEdge);
       nodesIsovar[0].assign(1, node_LS_values[edgeNodeOrdinals[0]]);
       nodesIsovar[1].assign(1, node_LS_values[edgeNodeOrdinals[1]]);
       cutter.update_edge_crossings(iEdge, nodesIsovar);
@@ -104,7 +110,7 @@ public:
     LevelSetElementCutter & cutter = get_cutter();
     for (unsigned iEdge=0; iEdge<get_mesh_element().topology().num_edges(); ++iEdge)
     {
-      const unsigned * edgeNodeOrdinals = get_edge_node_ordinals(elem_fixture.my_topology, iEdge);
+      const NodeOrdinals edgeNodeOrdinals = get_edge_node_ordinals(elem_fixture.my_topology, iEdge);
       nodesIsovar[0] = node_LS_values[edgeNodeOrdinals[0]];
       nodesIsovar[1] = node_LS_values[edgeNodeOrdinals[1]];
       cutter.update_edge_crossings(iEdge, nodesIsovar);
@@ -132,7 +138,7 @@ public:
   std::array<const SubElementNode *,2> get_edge_nodes(const unsigned edgeOrdinal)
   {
     const auto & nodes = get_mesh_element().get_nodes();
-    const unsigned * edge_node_ordinals = get_edge_node_ordinals(elem_fixture.my_topology, edgeOrdinal);
+    const NodeOrdinals edge_node_ordinals = get_edge_node_ordinals(elem_fixture.my_topology, edgeOrdinal);
     return {{nodes[edge_node_ordinals[0]], nodes[edge_node_ordinals[1]]}};
   }
 
