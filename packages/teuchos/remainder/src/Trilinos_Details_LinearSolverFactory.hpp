@@ -348,7 +348,7 @@ bool haveLinearSolverFactoryRunTimeRegistration ();
 /// Trilinos_Details_LinearSolverFactory.cpp.
 ///
 /// \param key [in] Key built by LinearSolverFactoryRepository::factoryKey.
-/// \param factory [in] Factory to store.  Must be non-null.
+/// \param factory [in] Factory to store.
 void storeLinearSolverFactory (std::string_view key,
                                const std::shared_ptr<void>& factory);
 
