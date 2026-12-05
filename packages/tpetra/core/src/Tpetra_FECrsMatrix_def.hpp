@@ -10,6 +10,7 @@
 #ifndef TPETRA_FECRSMATRIX_DEF_HPP
 #define TPETRA_FECRSMATRIX_DEF_HPP
 #include <sstream>
+#include "Teuchos_ParameterList.hpp"
 #include "Tpetra_CrsMatrix.hpp"
 
 namespace Tpetra {
@@ -61,12 +62,14 @@ FECrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 void FECrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>::doOwnedPlusSharedToOwned(const CombineMode CM) {
+  auto params = Teuchos::rcp(new Teuchos::ParameterList());
+  params->set("No Nonlocal Changes", true);
   if (!inactiveCrsMatrix_.is_null() && *activeCrsMatrix_ == FE::ACTIVE_OWNED_PLUS_SHARED) {
     // Do a self-export in "restricted mode"
     this->doExport(*this, *feGraph_->ownedRowsImporter_, CM, true);
-    inactiveCrsMatrix_->fillComplete();
+    inactiveCrsMatrix_->fillComplete(params);
   }
-  crs_matrix_type::fillComplete();
+  crs_matrix_type::fillComplete(params);
 }  // end doOverlapToLocal
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
@@ -159,7 +162,10 @@ void FECrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>::endModify() {
     TEUCHOS_TEST_FOR_EXCEPTION_CLASS_FUNC(true, std::logic_error, errmsg.str());
   }
   *fillState_ = FE::FillState::closed;
-  this->fillComplete();
+
+  auto params = Teuchos::rcp(new Teuchos::ParameterList());
+  params->set("No Nonlocal Changes", true);
+  this->fillComplete(params);
 }
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>

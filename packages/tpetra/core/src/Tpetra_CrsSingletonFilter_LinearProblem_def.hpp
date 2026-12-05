@@ -1014,19 +1014,32 @@ void CrsSingletonFilter_LinearProblem<Scalar, LocalOrdinal, GlobalOrdinal, Node>
     // Create storage for temporary X values due to explicit elimination of rows
     tempExportX_ = Teuchos::rcp(new multivector_type(FullMatrixColMap(), NumVectors));
 
-    size_t NumEntries = 0;
-    Teuchos::ArrayView<const Scalar> Values;
-    Teuchos::Array<GlobalOrdinal> Indices;
+    // Check if ColSingletonPivotLIDs_, ColSingletonPivot_ can be accessed on host
+    bool canRunOnHost                = std::is_same_v<typename device_type::memory_space, Kokkos::HostSpace>;
     LocalOrdinal localNumRows        = FullMatrix()->getLocalNumRows();
     LocalOrdinal ColSingletonCounter = 0;
-
-    // Check if ColSingletonPivotLIDs_, ColSingletonPivot_ can be accessed on host
-    bool canRunOnHost = std::is_same_v<typename device_type::memory_space, Kokkos::HostSpace>;
     if (run_on_host_ && canRunOnHost) {
+      // Count nnz per row in FullCrsMatrix, and use it as nnz bound for Reduced Matrix
+      LocalOrdinal localNumRows_Reduced = ReducedMatrixRowMap()->getLocalNumElements();
+      const size_t INVALID              = Teuchos::OrdinalTraits<size_t>::invalid();
+      Teuchos::Array<size_t> numEntPerRowToAlloc(localNumRows_Reduced, INVALID);
+      for (LocalOrdinal i = 0; i < localNumRows; i++) {
+        GlobalOrdinal curGRID = FullMatrixRowMap()->getGlobalElement(i);
+        if (ReducedMatrixRowMap()->isNodeGlobalElement(curGRID)) {  // Check if this row should go into reduced matrix
+          LocalOrdinal curLRID         = ReducedMatrixRowMap()->getLocalElement(curGRID);
+          numEntPerRowToAlloc[curLRID] = FullCrsMatrix()->getNumEntriesInLocalRow(i);
+        }
+      }
+      for (LocalOrdinal i = 0; i < localNumRows_Reduced; i++) {
+        TEUCHOS_TEST_FOR_EXCEPTION_CLASS_FUNC(numEntPerRowToAlloc[i] == INVALID, std::runtime_error,
+                                              "CrsSingletonFilter::ConstructReducedProblem:: failed to find max nnz per row.");
+      }
       // Construct Reduced Matrix
-      LocalOrdinal maxNumEntries = FullCrsMatrix()->getLocalMaxNumRowEntries();
-      ReducedMatrix_             = Teuchos::rcp(new crs_matrix_type(ReducedMatrixRowMap(), ReducedMatrixColMap(), maxNumEntries));
+      ReducedMatrix_ = Teuchos::rcp(new crs_matrix_type(ReducedMatrixRowMap(), ReducedMatrixColMap(), numEntPerRowToAlloc.view(0, localNumRows_Reduced)));
 
+      size_t NumEntries = 0;
+      Teuchos::ArrayView<const Scalar> Values;
+      Teuchos::Array<GlobalOrdinal> Indices;
       for (LocalOrdinal i = 0; i < localNumRows; i++) {
         GlobalOrdinal curGRID = FullMatrixRowMap()->getGlobalElement(i);
         if (ReducedMatrixRowMap()->isNodeGlobalElement(curGRID)) {  // Check if this row should go into reduced matrix

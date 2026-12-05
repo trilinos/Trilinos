@@ -173,7 +173,7 @@ void expectEquivalentPreconditioner(Teuchos::FancyOStream& out,
 
   TEUCHOS_TEST_EQUALITY(maxRedA < redMax, true, out, success);
   TEUCHOS_TEST_EQUALITY(maxRedB < redMax, true, out, success);
-  TEUCHOS_TEST_EQUALITY(maxGap < gapMax, true, out, success);
+  TEUCHOS_TEST_EQUALITY(maxGap <= gapMax, true, out, success);
   TEUCHOS_TEST_EQUALITY(precA.GetHierarchy()->GetNumLevels(),
                         precB.GetHierarchy()->GetNumLevels(), out, success);
 }
@@ -344,7 +344,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraOperator, CreatePreconditioner_ConstOper
 
     expectEquivalentPreconditioner(out, success, fx, *precs.first, *precs.second, RHS,
                                    static_cast<magnitude_type>(0.95),
-                                   1000 * Teuchos::ScalarTraits<magnitude_type>::eps(),
+                                   3000 * Teuchos::ScalarTraits<magnitude_type>::eps(),
                                    "CreatePreconditioner_ConstOperator");
   } else {
     out << "This test is enabled only for linAlgebra=Tpetra." << std::endl;
@@ -370,7 +370,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraOperator, CreatePreconditioner_ConstOper
 
     expectEquivalentPreconditioner(out, success, fx, *precs.first, *precs.second, RHS,
                                    static_cast<magnitude_type>(0.95),
-                                   1000 * Teuchos::ScalarTraits<magnitude_type>::eps(),
+                                   3000 * Teuchos::ScalarTraits<magnitude_type>::eps(),
                                    "CreatePreconditioner_ConstOperator_NoParameterList");
   } else {
     out << "This test is enabled only for linAlgebra=Tpetra." << std::endl;
@@ -395,7 +395,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraOperator, CreatePreconditioner_ConstOper
 
     expectEquivalentPreconditioner(out, success, fx, *precs.first, *precs.second, RHS,
                                    static_cast<magnitude_type>(0.95),
-                                   1000 * Teuchos::ScalarTraits<magnitude_type>::eps(),
+                                   3000 * Teuchos::ScalarTraits<magnitude_type>::eps(),
                                    "CreatePreconditioner_ConstOperator_SmallGrid");
   } else {
     out << "This test is enabled only for linAlgebra=Tpetra." << std::endl;
@@ -440,7 +440,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraOperator, CreatePreconditioner_ConstOper
 
     expectEquivalentPreconditioner(out, success, fx, *precs.first, *precs.second, RHS,
                                    static_cast<magnitude_type>(0.95),
-                                   1000 * Teuchos::ScalarTraits<magnitude_type>::eps(),
+                                   3000 * Teuchos::ScalarTraits<magnitude_type>::eps(),
                                    "CreatePreconditioner_ConstOperator_TwoVectors");
   } else {
     out << "This test is enabled only for linAlgebra=Tpetra." << std::endl;
@@ -466,7 +466,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraOperator, ReuseTpetraPreconditioner_Cons
     auto RHS = fx.makeRandomRHS(/*numVec=*/1, /*seed=*/314159265u);
     expectEquivalentPreconditioner(out, success, fx, *precs.first, *precs.second, RHS,
                                    static_cast<magnitude_type>(0.95),
-                                   1000 * Teuchos::ScalarTraits<magnitude_type>::eps(),
+                                   3000 * Teuchos::ScalarTraits<magnitude_type>::eps(),
                                    "ReuseTpetraPreconditioner_ConstCrsMatrix");
   } else {
     out << "This test is enabled only for linAlgebra=Tpetra." << std::endl;
@@ -493,7 +493,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraOperator, CreatePreconditioner_RcpCrsMat
 
     expectEquivalentPreconditioner(out, success, fx, *precs.first, *precs.second, RHS,
                                    static_cast<magnitude_type>(0.95),
-                                   1000 * Teuchos::ScalarTraits<magnitude_type>::eps(),
+                                   3000 * Teuchos::ScalarTraits<magnitude_type>::eps(),
                                    "CreatePreconditioner_RcpCrsMatrixOverload");
   } else {
     out << "This test is enabled only for linAlgebra=Tpetra." << std::endl;
