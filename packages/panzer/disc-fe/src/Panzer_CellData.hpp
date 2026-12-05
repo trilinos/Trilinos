@@ -35,7 +35,11 @@ namespace panzer {
   public:
 
     /** for testing purposes only */
-    explicit CellData() 
+    explicit CellData() :
+      m_num_cells(0),
+      m_is_side(false),
+      m_side(-1),
+      m_cell_topo(Teuchos::null)
     { }
     
     /** Build cell data that uses volume data.  CellTopology is on the
