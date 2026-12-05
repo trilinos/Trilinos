@@ -1,0 +1,61 @@
+// @HEADER
+// *****************************************************************************
+//                    Teuchos: Common Tools Package
+//
+// Copyright 2004 NTESS and the Teuchos contributors.
+// SPDX-License-Identifier: BSD-3-Clause
+// *****************************************************************************
+// @HEADER
+
+#ifndef TRILINOS_DETAILS_LINEAR_SOLVER_FACTORY_PROBE_HPP
+#define TRILINOS_DETAILS_LINEAR_SOLVER_FACTORY_PROBE_HPP
+
+#include "Trilinos_Details_LinearSolver.hpp"
+#include "Trilinos_Details_LinearSolverFactory.hpp"
+
+#include <memory>
+#include <stdexcept>
+#include <string>
+
+namespace TeuchosRemainderTest {
+
+/// \brief Stand-ins for a solver package's (multi)vector, operator and
+///   residual norm types.
+///
+/// The test only asks whether the registry is shared between two modules, so
+/// these types just need to be complete and distinct: TypeNameTraits names
+/// them, and the registry keys factories by those names.
+struct ProbeMV {};
+struct ProbeOP {};
+struct ProbeNorm {};
+
+/// \brief Name under which the probe library registers its factory.
+///
+/// Deliberately not the name of a real Trilinos package.
+inline constexpr char probePackageName[] = "TeuchosLinearSolverFactoryProbe";
+
+/// \brief Factory that never creates a solver.
+///
+/// What matters here is whether a lookup can see the factory that another
+/// module registered, not what the factory would create.
+class ProbeFactory : public Trilinos::Details::LinearSolverFactory
+  <ProbeMV, ProbeOP, ProbeNorm> {
+public:
+  Teuchos::RCP<Trilinos::Details::LinearSolver<ProbeMV, ProbeOP, ProbeNorm> >
+  getLinearSolver (const std::string& /* solverName */)
+  {
+    throw std::logic_error ("ProbeFactory::getLinearSolver: this test never "
+                            "creates solvers.");
+  }
+};
+
+/// \brief Function the test executable calls so that the loader loads the
+///   probe library.
+///
+/// Loading the library is what runs its static initializers, and thus what
+/// registers the factory.
+void probeLibraryAnchor ();
+
+} // namespace TeuchosRemainderTest
+
+#endif // TRILINOS_DETAILS_LINEAR_SOLVER_FACTORY_PROBE_HPP
