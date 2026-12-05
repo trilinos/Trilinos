@@ -7,7 +7,11 @@
 
 #include "KokkosBatched_Util.hpp"
 #include "KokkosBatched_Tbsv.hpp"
+#include "KokkosBatched_Trsv_Decl.hpp"
+#include "KokkosKernels_TestUtils.hpp"
 #include "Test_Batched_DenseUtils.hpp"
+
+using namespace KokkosBatched;
 
 namespace Test {
 namespace Tbsv {
@@ -44,7 +48,7 @@ struct Functor_BatchedSerialTrsv {
   inline void run() {
     using value_type = typename AViewType::non_const_value_type;
     std::string name_region("KokkosBatched::Test::SerialTbsv");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     Kokkos::RangePolicy<execution_space, ParamTagType> policy(0, m_b.extent(0));
     Kokkos::parallel_for(name.c_str(), policy, *this);
@@ -73,7 +77,7 @@ struct Functor_BatchedSerialTbsv {
   inline void run() {
     using value_type = typename AViewType::non_const_value_type;
     std::string name_region("KokkosBatched::Test::SerialTbsv");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     Kokkos::Profiling::pushRegion(name.c_str());
     Kokkos::RangePolicy<execution_space, ParamTagType> policy(0, m_b.extent(0));

@@ -5,6 +5,7 @@
 #include <Kokkos_Core.hpp>
 #include <Kokkos_Random.hpp>
 #include <KokkosBatched_Rotg.hpp>
+#include "KokkosKernels_TestUtils.hpp"
 
 namespace Test {
 namespace Rotg {
@@ -32,7 +33,7 @@ struct Functor_BatchedRotg {
   inline void run() {
     using value_type = typename SViewType::non_const_value_type;
     std::string name_region("KokkosBatched::Test::Rotg");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     Kokkos::Profiling::pushRegion(name.c_str());
     Kokkos::RangePolicy<execution_space> policy(0, m_a.extent(0));

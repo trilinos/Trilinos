@@ -10,6 +10,9 @@
 #include <KokkosBatched_Spr.hpp>
 #include <KokkosBatched_Syr.hpp>
 #include "Test_Batched_DenseUtils.hpp"
+#include "KokkosKernels_TestUtils.hpp"
+
+using namespace KokkosBatched;
 
 namespace Test {
 namespace Spr {
@@ -57,7 +60,7 @@ struct Functor_BatchedSpr {
     std::string name_region = std::same_as<ArgMode, KokkosBatched::Mode::Serial> ? "KokkosBatched::Test::SerialSpr"
                               : std::same_as<ArgMode, KokkosBatched::Mode::Team> ? "KokkosBatched::Test::TeamSpr"
                                                                                  : "KokkosBatched::Test::TeamVectorSpr";
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     int info_sum                      = 0;
     Kokkos::Profiling::pushRegion(name.c_str());
@@ -89,7 +92,7 @@ struct Functor_BatchedSyr {
   inline void run() {
     using value_type = typename AViewType::non_const_value_type;
     std::string name_region("KokkosBatched::Test::SerialSyr");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     Kokkos::Profiling::pushRegion(name.c_str());
     Kokkos::RangePolicy<execution_space> policy(0, m_A.extent(0));

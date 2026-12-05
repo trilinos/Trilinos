@@ -8,7 +8,13 @@
 #include "KokkosBatched_Util.hpp"
 #include "KokkosBatched_Pttrf.hpp"
 #include "KokkosBatched_Pttrs.hpp"
+#include "KokkosBlas2_serial_gemv_impl.hpp"
+#include "KokkosBatched_Gemm_Decl.hpp"
+#include "KokkosBatched_Gemm_Serial_Impl.hpp"
 #include "Test_Batched_DenseUtils.hpp"
+#include "KokkosKernels_TestUtils.hpp"
+
+using namespace KokkosBatched;
 
 namespace Test {
 namespace Pttrs {
@@ -38,7 +44,7 @@ struct Functor_BatchedSerialPttrf {
   inline void run() {
     using value_type = typename EViewType::non_const_value_type;
     std::string name_region("KokkosBatched::Test::SerialPttrs");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     Kokkos::RangePolicy<execution_space> policy(0, m_d.extent(0));
     Kokkos::parallel_for(name.c_str(), policy, *this);
@@ -68,7 +74,7 @@ struct Functor_BatchedSerialPttrs {
   inline int run() {
     using value_type = typename BViewType::non_const_value_type;
     std::string name_region("KokkosBatched::Test::SerialPttrs");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     int info_sum                      = 0;
     Kokkos::Profiling::pushRegion(name.c_str());
@@ -104,7 +110,7 @@ struct Functor_BatchedSerialGemv {
   inline void run() {
     using value_type = typename AViewType::non_const_value_type;
     std::string name_region("KokkosBatched::Test::SerialPttrs");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     Kokkos::RangePolicy<execution_space> policy(0, m_a.extent(0));
     Kokkos::parallel_for(name.c_str(), policy, *this);
@@ -138,7 +144,7 @@ struct Functor_BatchedSerialGemm {
   inline void run() {
     using value_type = typename AViewType::non_const_value_type;
     std::string name_region("KokkosBatched::Test::SerialPttrf");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     Kokkos::RangePolicy<execution_space> policy(0, m_a.extent(0));
     Kokkos::parallel_for(name.c_str(), policy, *this);
