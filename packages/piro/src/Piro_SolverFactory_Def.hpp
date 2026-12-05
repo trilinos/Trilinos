@@ -47,6 +47,10 @@ Teuchos::RCP<Thyra::ResponseOnlyModelEvaluatorBase<Scalar> > SolverFactory::crea
     result = Teuchos::rcp(new TrapezoidRuleSolver<Scalar>(
         piroParams, model, solMgr, observer));
   } else
+  if (solverType == "Newmark") {
+    result = Teuchos::rcp(new NewmarkSolver<Scalar>(
+        piroParams, model, solMgr, observer));
+  } else
   if (solverType == "LOCA") {
     if(Teuchos::nonnull(solMgr))
       result = observedLocaSolver(piroParams, model, adjointModel, solMgr, observer);
@@ -91,6 +95,10 @@ Teuchos::RCP<Thyra::ResponseOnlyModelEvaluatorBase<Scalar> > SolverFactory::crea
   } else
   if (solverType == "Trapezoid Rule") {
     result = Teuchos::rcp(new TrapezoidRuleSolver<Scalar>(
+        piroParams, model, Teuchos::null, observer));
+  } else
+  if (solverType == "Newmark") {
+    result = Teuchos::rcp(new NewmarkSolver<Scalar>(
         piroParams, model, Teuchos::null, observer));
   } else
   if (solverType == "LOCA") {
