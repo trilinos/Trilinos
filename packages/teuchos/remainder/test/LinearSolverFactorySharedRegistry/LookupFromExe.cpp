@@ -26,12 +26,12 @@
 
 namespace {
 
-using factory_type = Trilinos::Details::LinearSolverFactory
+using other_factory_type = Trilinos::Details::LinearSolverFactory
   <TeuchosRemainderTest::ProbeMV, TeuchosRemainderTest::ProbeOP,
-   TeuchosRemainderTest::ProbeNorm>;
-using repository_type = Trilinos::Details::Impl::LinearSolverFactoryRepository
+   TeuchosRemainderTest::ProbeOtherNorm>;
+using other_repository_type = Trilinos::Details::Impl::LinearSolverFactoryRepository
   <TeuchosRemainderTest::ProbeMV, TeuchosRemainderTest::ProbeOP,
-   TeuchosRemainderTest::ProbeNorm>;
+   TeuchosRemainderTest::ProbeOtherNorm>;
 
 TEUCHOS_UNIT_TEST( LinearSolverFactorySharedRegistry, FactoryFromLibraryIsVisibleInExe )
 {
@@ -74,13 +74,20 @@ TEUCHOS_UNIT_TEST( LinearSolverFactorySharedRegistry, FactoryFromLibraryIsVisibl
                  TeuchosRemainderTest::probePackageName) );
 }
 
-TEUCHOS_UNIT_TEST( LinearSolverFactorySharedRegistry, UnregisteredPackageIsNotFound )
+TEUCHOS_UNIT_TEST( LinearSolverFactorySharedRegistry, AnotherTypeDoesNotFindTheFactory )
 {
-  out << "Sanity check: the registry does not invent factories for names that "
-    "nobody registered" << std::endl;
+  out << "The registry is keyed by the template parameters as well as by the "
+    "package name" << std::endl;
 
-  const std::shared_ptr<factory_type> factory =
-    repository_type::getFactory ("TeuchosLinearSolverFactoryProbeNotRegistered");
+  TeuchosRemainderTest::probeLibraryAnchor ();
+
+  // The probe library registered <ProbeMV, ProbeOP, ProbeNorm> under this
+  // package name, and nothing registered <ProbeMV, ProbeOP, ProbeOtherNorm>.
+  // A lookup that came back non-null here would hand the caller a factory of
+  // the wrong type, and the first virtual call through it would be undefined
+  // behaviour.
+  const std::shared_ptr<other_factory_type> factory =
+    other_repository_type::getFactory (TeuchosRemainderTest::probePackageName);
   TEST_ASSERT( factory.get () == nullptr );
 }
 
