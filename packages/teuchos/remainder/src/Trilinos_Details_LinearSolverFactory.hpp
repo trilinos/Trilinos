@@ -393,8 +393,8 @@ public:
   /// \typedef factory_pointer_type
   /// \brief Type of a reference-counted pointer to LinearSolverFactory.
   ///
-  /// std::shared_ptr, because it is thread safe and the factory pointer is an
-  /// implementation detail that solvers themselves do not have to see.
+  /// std::shared_ptr, because the factory pointer is an implementation detail
+  /// that solvers themselves do not have to see.
   typedef std::shared_ptr<LinearSolverFactory<MV, OP, NormType> > factory_pointer_type;
 
   /// \typedef map_type
