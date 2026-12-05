@@ -157,13 +157,14 @@ getLinearSolver (const std::string& packageName, const std::string& solverName);
 /// registerLinearSolverFactory() (see below).  Then, any package may
 /// access that package's solvers, using getLinearSolver() (see above).
 ///
-/// You do not need to worry about "de-registering" or deallocating
-/// LinearSolverFactory instances; std::shared_ptr takes care of that
-/// automatically, after main() finishes.  LinearSolverFactory
-/// instances should not hold on to resources that need explicit
-/// deallocation or "finalization," such as MPI_* data structures
-/// (that need to be "freed" before MPI_Finalize() is called) or open
-/// file handles.
+/// You do not need to worry about "de-registering" a LinearSolverFactory
+/// instance, because there is no way to do it: the registry keeps the factory
+/// until the process exits and never destroys it, since the factory's deleter
+/// belongs to the DLL that created it and that DLL may already be unloaded at
+/// that point (see storeLinearSolverFactory() below).  LinearSolverFactory
+/// instances therefore must not hold on to resources that need explicit
+/// deallocation or "finalization," such as MPI_* data structures (that need
+/// to be "freed" before MPI_Finalize() is called) or open file handles.
 ///
 /// If you have a compelling use case that requires explicit
 /// finalization of a LinearSolverFactory instance at some point
