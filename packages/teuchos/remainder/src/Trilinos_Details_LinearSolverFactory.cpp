@@ -17,29 +17,16 @@ namespace Impl {
 
 namespace { // (anonymous)
 
-// All package names that registerLinearSolverFactory has seen,
-// for any combination of template parameters MV and OP.
-static std::set<std::string>* packageNames_ = NULL;
-
-// atexit() hook for freeing packageNames_.
-void freePackageNames ()
+// All package names that registerLinearSolverFactory has seen, for any
+// combination of template parameters MV and OP.
+//
+// Like the factory registry below, this container lives until the process
+// exits: a function-local static initialises it safely on first use, and both
+// containers then have one lifetime instead of two.
+std::set<std::string>& packageNames ()
 {
-  if (packageNames_ != NULL) {
-    delete packageNames_;
-    packageNames_ = NULL;
-  }
-}
-
-void createPackageNames ()
-{
-  if (packageNames_ == NULL) {
-    packageNames_ = new std::set<std::string> ();
-    // It _is_ possible for atexit() to fail (e.g., because it ran
-    // out of memory for storing callbacks).  We could throw an
-    // exception here in that case, but I think it's better just
-    // to let the minor memory leak happen.
-    (void) atexit (freePackageNames);
-  }
+  static std::set<std::string>* names = new std::set<std::string> ();
+  return *names;
 }
 
 // One type-erased registry for the whole process.
@@ -89,28 +76,16 @@ retrieveLinearSolverFactory (std::string_view key)
 
 bool rememberRegisteredSomeLinearSolverFactory (const std::string& packageName)
 {
-  createPackageNames ();
-  TEUCHOS_TEST_FOR_EXCEPTION
-    (packageNames_ == NULL, std::logic_error, "Trilinos::Details::"
-     "Impl::rememberRegisteredSomeLinearSolverFactory: "
-     "Should never get here!  packageNames_ is NULL.");
-
   std::pair<std::set<std::string>::iterator, bool> ret =
-    packageNames_->insert (packageName);
+    packageNames ().insert (packageName);
   // ret.second is true if the item was NOT in the set before.
   return ! ret.second;
 }
 
 bool registeredSomeLinearSolverFactory (const std::string& packageName)
 {
-  createPackageNames ();
-  TEUCHOS_TEST_FOR_EXCEPTION
-    (packageNames_ == NULL, std::logic_error, "Trilinos::Details::"
-     "Impl::rememberRegisteredSomeLinearSolverFactory: "
-     "Should never get here!  packageNames_ is NULL.");
-
-  std::set<std::string>::const_iterator it = packageNames_->find (packageName);
-  return it != packageNames_->end ();
+  const std::set<std::string>& names = packageNames ();
+  return names.find (packageName) != names.end ();
 }
 
 bool haveLinearSolverFactoryRunTimeRegistration ()
