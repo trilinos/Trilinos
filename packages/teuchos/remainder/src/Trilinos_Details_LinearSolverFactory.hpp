@@ -49,7 +49,6 @@
 
 #include "Teuchos_RCP.hpp" // includes Teuchos_ConfigDefs.hpp
 #include "TeuchosRemainder_config.h"
-#include <map>
 #include <memory> // std::shared_ptr
 #include <string_view>
 #include <stdexcept>
@@ -396,15 +395,6 @@ public:
   /// std::shared_ptr, because the factory pointer is an implementation detail
   /// that solvers themselves do not have to see.
   typedef std::shared_ptr<LinearSolverFactory<MV, OP, NormType> > factory_pointer_type;
-
-  /// \typedef map_type
-  /// \brief Type of a data structure that looks up a
-  ///   LinearSolverFactory corresponding to a given package name.
-  ///
-  /// The compiler insists that this be public.  This doesn't hurt
-  /// encapsulation, because this class lives in an "Impl"(ementation)
-  /// namespace anyway.
-  typedef std::map<std::string, factory_pointer_type> map_type;
 
 public:
   /// \brief Get a LinearSolverFactory from the given package.
