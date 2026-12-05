@@ -24,10 +24,13 @@ namespace TeuchosRemainderTest {
 ///
 /// The test only asks whether the registry is shared between two modules, so
 /// these types just need to be complete and distinct: TypeNameTraits names
-/// them, and the registry keys factories by those names.
+/// them, and the registry keys factories by those names.  ProbeOtherNorm is a
+/// second norm type, there to check that the key depends on the template
+/// parameters and not only on the package name.
 struct ProbeMV {};
 struct ProbeOP {};
 struct ProbeNorm {};
+struct ProbeOtherNorm {};
 
 /// \brief Name under which the probe library registers its factory.
 ///
