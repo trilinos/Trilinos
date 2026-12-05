@@ -125,9 +125,12 @@ void getValidParameters(Teuchos::ParameterList &params) {
   params.set("schwarz: overlap level", 0);
   params.set("schwarz: num iterations", 1);
 
+  // Every spelling AdditiveSchwarz accepts for its subdomain solver name.
+  params.set("inner preconditioner name", "");
   params.set("subdomain solver name", "");
-  params.set("inner solver name", "");
+  params.set("schwarz: inner preconditioner name", "");
   params.set("schwarz: subdomain solver name", "");
+  params.set("inner solver name", "");
   params.set("schwarz: inner solver name", "");
 
   Teuchos::ParameterList dummyListSubdomain;

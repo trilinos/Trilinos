@@ -694,10 +694,9 @@ public:
   /// right methods and typedefs, but its constructors and methods
   /// all throw std::logic_error.  If you plan to use TSQR in Belos
   /// (e.g., through TsqrOrthoManager or TsqrMatOrthoManager), and
-  /// if your multivector type MV is neither Epetra_MultiVector nor
+  /// if your multivector type MV is not a
   /// Tpetra::MultiVector, you must implement a functional TSQR
-  /// adapter.  Please refer to Epetra::TsqrAdapter (for
-  /// Epetra_MultiVector) or Tpetra::TsqrAdaptor (for
+  /// adapter.  Please refer to Tpetra::TsqrAdapter (for
   /// Tpetra::MultiVector) for examples.
   typedef Belos::details::StubTsqrAdapter<SC> tsqr_adaptor_type;
 #endif // HAVE_BELOS_TSQR

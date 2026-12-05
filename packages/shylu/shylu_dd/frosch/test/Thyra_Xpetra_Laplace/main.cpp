@@ -91,6 +91,11 @@ int main(int argc, char *argv[])
     My_CLP.setOption("ORD",&DOFOrdering,"Dofs ordering (NodeWise=0, DimensionWise=1, Custom=2).");
     string xmlFile = "ParameterList.xml";
     My_CLP.setOption("PLIST",&xmlFile,"File name of the parameter list.");
+    int expectedIterations = -1;
+    My_CLP.setOption("EXPECTED-ITERATIONS",&expectedIterations,
+                     "Expected iteration count; -1 disables verification.");
+    string testXmlFile;
+    My_CLP.setOption("TEST-PLIST",&testXmlFile,"Optional XML file containing shared test settings.");
 
     My_CLP.recogniseAllOptions(true);
     My_CLP.throwExceptions(false);
@@ -119,13 +124,31 @@ int main(int argc, char *argv[])
         assert(false);
     }
 
+    int usedRanks;
+    if (Dimension == 2) {
+        usedRanks = N*N;
+    } else if (Dimension == 3) {
+        usedRanks = N*N*N;
+    }
+    const int unusedRanks = CommWorld->getSize() - usedRanks;
+    if (unusedRanks > 0 && CommWorld->getRank() == 0) {
+        cout << "Warning: using " << usedRanks << " MPI ranks; "
+             << unusedRanks << " MPI ranks are unused." << endl;
+    }
+
     UnderlyingLib xpetraLib = UseTpetra;
 
     RCP<const Comm<int> > Comm = CommWorld->split(color,CommWorld->getRank());
-
+    bool solveFailed = false;
+    bool iterationCheckFailed = false;
     if (color==0) {
 
         RCP<ParameterList> parameterList = getParametersFromXmlFile(xmlFile);
+        bool verifyIterationCount = true;
+        if (!testXmlFile.empty()) {
+            RCP<ParameterList> testParameters = getParametersFromXmlFile(testXmlFile);
+            verifyIterationCount = testParameters->get("Verify iteration count",true);
+        }
 
         ArrayRCP<RCP<Matrix<SC,LO,GO,NO> > > K(NumberOfBlocks);
         ArrayRCP<RCP<Map<LO,GO,NO> > > RepeatedMaps(NumberOfBlocks);
@@ -338,6 +361,55 @@ int main(int argc, char *argv[])
         SolveStatus<SC> status =
         solve<SC>(*lows, Thyra::NOTRANS, *thyraB, thyraX.ptr());
 
+        // Print solve status and number of iterations.
+        if (Comm->getRank() == 0) {
+            cout << "\nSolve status: " << Thyra::toString(status.solveStatus) << '\n';
+            cout << "Iterations: ";
+            if (!status.extraParameters.is_null() && status.extraParameters->isType<int>("Iteration Count")) {
+                cout << status.extraParameters->get<int>("Iteration Count");
+            } else {
+                cout << "not reported by the solver";
+            }
+            cout << endl;
+        }
+
+        // Make sure the iterative solver converged.
+        solveFailed = (status.solveStatus != Thyra::SOLVE_STATUS_CONVERGED);
+        if (solveFailed && Comm->getRank() == 0) {
+            cerr << "Test failed: the solver did not report convergence." << endl;
+        }
+
+        // Verify the number of iterations matches the expected one.
+        // The test problem is simple and the tolerance has been chosen such that
+        // the achieved residual is not close to the tolerance (in which case
+        // rounding errors could give a different number of iterations).
+        if (expectedIterations >= 0 && verifyIterationCount) {
+            const bool hasIterationCount = !status.extraParameters.is_null() &&
+                status.extraParameters->isType<int>("Iteration Count");
+            if (!hasIterationCount) {
+                iterationCheckFailed = true;
+                if (Comm->getRank() == 0) {
+                    cerr << "Test failed: expected " << expectedIterations
+                         << " iterations, but the solver did not report an iteration count." << endl;
+                }
+            } else {
+                const int actualIterations = status.extraParameters->get<int>("Iteration Count");
+                iterationCheckFailed = (actualIterations != expectedIterations);
+                if (Comm->getRank() == 0) {
+                    if (iterationCheckFailed) {
+                        cerr << "Test failed: expected " << expectedIterations
+                             << " iterations, but got " << actualIterations << '.' << endl;
+                    } else {
+                        cout << "Iteration count verified: " << actualIterations << endl;
+                    }
+                }
+            }
+        } else if (Comm->getRank() == 0) {
+            cout << "Iteration count verification skipped: "
+                 << (verifyIterationCount ? "no nonnegative expected count specified."
+                                          : "disabled by the test parameter file.") << endl;
+        }
+
         Comm->barrier(); if (Comm->getRank()==0) cout << "\n#############\n# Finished! #\n#############" << endl;
     }
 
@@ -347,6 +419,5 @@ int main(int argc, char *argv[])
     options.output_fraction = options.output_histogram = options.output_minmax = true;
     stackedTimer->report(*out,CommWorld,options);
 
-    return(EXIT_SUCCESS);
-
+    return (solveFailed || iterationCheckFailed) ? EXIT_FAILURE : EXIT_SUCCESS;
 }

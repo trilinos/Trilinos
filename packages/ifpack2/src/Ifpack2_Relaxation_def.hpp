@@ -949,7 +949,13 @@ void Relaxation<MatrixType>::computeBlockCrs() {
                                  "Tpetra::BlockCrsMatrix, one or more diagonal block LU factorizations "
                                  "failed on one or more (MPI) processes.");
     }
-    serialGaussSeidel_ = rcp(new SerialGaussSeidel(blockCrsA, blockDiag_, localSmoothingIndices_, DampingFactor_));
+    // Jacobi applies the inverse diagonal blocks on the device. The serial
+    // Gauss-Seidel helper would copy those blocks to host memory.
+    if (PrecType_ == Details::GS || PrecType_ == Details::SGS) {
+      serialGaussSeidel_ = rcp(new SerialGaussSeidel(blockCrsA, blockDiag_, localSmoothingIndices_, DampingFactor_));
+    } else {
+      serialGaussSeidel_ = Teuchos::null;
+    }
   }  // end TimeMonitor scope
 
   ComputeTime_ += (timer->wallTime() - startTime);
@@ -1711,10 +1717,12 @@ void Relaxation<MatrixType>::
 
   for (int sweep = 0; sweep < NumSweeps_; ++sweep) {
     if (!importer.is_null() && sweep > 0) {
+      Tpetra::Details::ProfilingRegion regionImport("Ifpack2::Relaxation::ApplyInverseSerialGS_CrsMatrix::import");
       // We already did the first Import for the zeroth sweep above,
       // if it was necessary.
       X_colMap->doImport(*X_domainMap, *importer, Tpetra::INSERT);
     }
+    Tpetra::Details::ProfilingRegion regionCompute("Ifpack2::Relaxation::ApplyInverseSerialGS_CrsMatrix::local_apply");
     // Do local Gauss-Seidel (forward, backward or symmetric)
     serialGaussSeidel_->apply(*X_colMap, B, direction);
   }

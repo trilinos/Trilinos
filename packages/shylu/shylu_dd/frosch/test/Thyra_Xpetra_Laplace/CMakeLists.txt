@@ -7,6 +7,8 @@ ADD_SUBDIRECTORIES(
 ParameterLists
 )
 
+# ParameterLists/IterationVerification.xml can disable verification of number of iterations for all tests.
+# Not specifying --EXPECTED-ITERATIONS= also disabled this verification.
 MESSAGE(STATUS "FROSch tests running with Tpetra_DefaultNode type ${Tpetra_DefaultNode}")
 
 ######################
@@ -16,7 +18,7 @@ MESSAGE(STATUS "FROSch tests running with Tpetra_DefaultNode type ${Tpetra_Defau
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_GDSWP_DIM2_DPN1_ORD0_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_GDSWPreconditioner.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_GDSWPreconditioner.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -24,7 +26,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_GDSWP_DIM2_DPN2_ORD0_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=0 --PLIST=ParameterLists/ParameterList_GDSWPreconditioner.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=0 --PLIST=ParameterLists/ParameterList_GDSWPreconditioner.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -32,7 +34,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_GDSWP_DIM2_DPN2_ORD1_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_GDSWPreconditioner.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_GDSWPreconditioner.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -40,7 +42,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_GDSWP_DIM3_DPN1_ORD0_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_GDSWPreconditioner.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_GDSWPreconditioner.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -48,7 +50,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_GDSWP_DIM3_DPN3_ORD0_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=0 --PLIST=ParameterLists/ParameterList_GDSWPreconditioner.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=0 --PLIST=ParameterLists/ParameterList_GDSWPreconditioner.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -56,7 +58,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_GDSWP_DIM3_DPN3_ORD1_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=1 --PLIST=ParameterLists/ParameterList_GDSWPreconditioner.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=1 --PLIST=ParameterLists/ParameterList_GDSWPreconditioner.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -68,7 +70,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_RGDSWP_DIM2_DPN1_ORD0_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_RGDSWPreconditioner.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_RGDSWPreconditioner.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -76,7 +78,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_RGDSWP_DIM2_DPN2_ORD0_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=0 --PLIST=ParameterLists/ParameterList_RGDSWPreconditioner.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=0 --PLIST=ParameterLists/ParameterList_RGDSWPreconditioner.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -84,7 +86,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_RGDSWP_DIM2_DPN2_ORD1_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_RGDSWPreconditioner.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_RGDSWPreconditioner.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -92,7 +94,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_RGDSWP_DIM3_DPN1_ORD0_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_RGDSWPreconditioner.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_RGDSWPreconditioner.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -100,7 +102,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_RGDSWP_DIM3_DPN3_ORD0_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=0 --PLIST=ParameterLists/ParameterList_RGDSWPreconditioner.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=0 --PLIST=ParameterLists/ParameterList_RGDSWPreconditioner.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -108,7 +110,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_RGDSWP_DIM3_DPN3_ORD1_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=1 --PLIST=ParameterLists/ParameterList_RGDSWPreconditioner.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=1 --PLIST=ParameterLists/ParameterList_RGDSWPreconditioner.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -120,7 +122,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_GDSW_DIM2_DPN1_ORD0_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -128,7 +130,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_GDSW_DIM2_DPN2_ORD0_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -136,7 +138,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_GDSW_DIM2_DPN2_ORD1_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -145,7 +147,7 @@ IF(ShyLU_DDFROSch_ENABLE_MueLu)
   TRIBITS_ADD_TEST(
   thyra_xpetra_laplace
   NAME test_thyra_xpetra_laplace_TLP_GDSW_MUELU_DIM2_DPN2_ORD1_TPETRA
-  ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_GDSW_muelu.xml"
+  ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_GDSW_muelu.xml --EXPECTED-ITERATIONS=-1 --TEST-PLIST=ParameterLists/IterationVerification.xml"
   COMM mpi
   NUM_MPI_PROCS 4
   )
@@ -154,7 +156,7 @@ ENDIF() # IF(ShyLU_DDFROSch_ENABLE_MueLu)
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_GDSW_DIM3_DPN1_ORD0_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -162,7 +164,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_GDSW_DIM3_DPN3_ORD0_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -170,7 +172,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_GDSW_DIM3_DPN3_ORD1_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -182,7 +184,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_RGDSW_DIM2_DPN1_ORD0_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_RGDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_RGDSW.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -190,7 +192,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_RGDSW_DIM2_DPN2_ORD0_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_RGDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_RGDSW.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -198,7 +200,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_RGDSW_DIM2_DPN2_ORD1_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_RGDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_RGDSW.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -206,7 +208,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_RGDSW_DIM3_DPN1_ORD0_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_RGDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_RGDSW.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -214,7 +216,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_RGDSW_DIM3_DPN3_ORD0_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_RGDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_RGDSW.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -222,7 +224,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_RGDSW_DIM3_DPN3_ORD1_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_RGDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_RGDSW.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -234,7 +236,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_IPOUHarmonic_GDSW_DIM2_DPN1_ORD0_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSW.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -242,7 +244,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_IPOUHarmonic_GDSW_DIM2_DPN2_ORD0_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSW.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -250,7 +252,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_IPOUHarmonic_GDSW_DIM2_DPN2_ORD1_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSW.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -258,7 +260,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_IPOUHarmonic_GDSW_DIM3_DPN1_ORD0_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSW.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -266,7 +268,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_IPOUHarmonic_GDSW_DIM3_DPN3_ORD0_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSW.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -274,7 +276,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_IPOUHarmonic_GDSW_DIM3_DPN3_ORD1_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSW.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -283,7 +285,7 @@ IF(HAVE_SHYLU_DDFROSCH_ZOLTAN2)
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_IPOUHarmonic_GDSW_ML_DIM2_DPN1_ORD0_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSW_ML.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSW_ML.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -296,7 +298,7 @@ ENDIF()
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_IPOUHarmonic_GDSWStar_DIM2_DPN1_ORD0_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSWStar.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSWStar.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -304,7 +306,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_IPOUHarmonic_GDSWStar_DIM2_DPN2_ORD0_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSWStar.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSWStar.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -312,7 +314,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_IPOUHarmonic_GDSWStar_DIM2_DPN2_ORD1_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSWStar.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSWStar.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -320,7 +322,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_IPOUHarmonic_GDSWStar_DIM3_DPN1_ORD0_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSWStar.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSWStar.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -328,7 +330,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_IPOUHarmonic_GDSWStar_DIM3_DPN3_ORD0_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSWStar.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSWStar.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -336,7 +338,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_IPOUHarmonic_GDSWStar_DIM3_DPN3_ORD1_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSWStar.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSWStar.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -348,7 +350,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_IPOUHarmonic_RGDSW_DIM2_DPN1_ORD0_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_RGDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_RGDSW.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -356,7 +358,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_IPOUHarmonic_RGDSW_DIM2_DPN2_ORD0_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_RGDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_RGDSW.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -364,7 +366,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_IPOUHarmonic_RGDSW_DIM2_DPN2_ORD1_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_RGDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_RGDSW.xml --EXPECTED-ITERATIONS=5 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -372,7 +374,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_IPOUHarmonic_RGDSW_DIM3_DPN1_ORD0_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_RGDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_RGDSW.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -380,7 +382,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_IPOUHarmonic_RGDSW_DIM3_DPN3_ORD0_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_RGDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_RGDSW.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -388,7 +390,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLP_IPOUHarmonic_RGDSW_DIM3_DPN3_ORD1_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_RGDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=3 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_RGDSW.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -403,7 +405,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLBP_NB2_GDSW_DIM2_DPN1_ORD0_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=2 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=2 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -411,7 +413,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLBP_NB2_GDSW_DIM2_DPN2_ORD0_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=2 --DPN=2 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=2 --DPN=2 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -419,7 +421,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLBP_NB2_GDSW_DIM2_DPN1_ORD1_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=2 --DPN=1 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=2 --DPN=1 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -427,7 +429,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLBP_NB2_GDSW_DIM2_DPN2_ORD1_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=2 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=2 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=6 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -435,7 +437,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLBP_NB2_GDSW_DIM3_DPN1_ORD0_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=2 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=2 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=7 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -443,7 +445,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLBP_NB2_GDSW_DIM3_DPN3_ORD0_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=2 --DPN=3 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=2 --DPN=3 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=7 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -451,7 +453,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLBP_NB2_GDSW_DIM3_DPN1_ORD1_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=2 --DPN=1 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=2 --DPN=1 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=7 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -459,7 +461,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLBP_NB2_GDSW_DIM3_DPN3_ORD1_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=2 --DPN=3 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=2 --DPN=3 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=7 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -470,7 +472,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLBP_NB3_GDSW_DIM2_DPN1_ORD0_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=3 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=3 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=7 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -478,7 +480,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLBP_NB3_GDSW_DIM2_DPN2_ORD0_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=3 --DPN=2 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=3 --DPN=2 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=7 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -486,7 +488,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLBP_NB3_GDSW_DIM2_DPN1_ORD1_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=3 --DPN=1 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=3 --DPN=1 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=7 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -494,7 +496,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLBP_NB3_GDSW_DIM2_DPN2_ORD1_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=3 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=3 --DPN=2 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=7 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 4
 )
@@ -502,7 +504,7 @@ NUM_MPI_PROCS 4
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLBP_NB3_GDSW_DIM3_DPN1_ORD0_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=3 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=3 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=7 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -510,7 +512,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLBP_NB3_GDSW_DIM3_DPN3_ORD0_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=3 --DPN=3 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=3 --DPN=3 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=7 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -518,7 +520,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLBP_NB3_GDSW_DIM3_DPN1_ORD1_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=3 --DPN=1 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=3 --DPN=1 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=7 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -526,7 +528,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_TLBP_NB3_GDSW_DIM3_DPN3_ORD1_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=3 --DPN=3 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=3 --DPN=3 --ORD=1 --PLIST=ParameterLists/ParameterList_TwoLevelBlockPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=7 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 8
 )
@@ -538,7 +540,7 @@ NUM_MPI_PROCS 8
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_one_rank_TLP_GDSW_DIM2_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=2 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 1
 )
@@ -546,7 +548,7 @@ NUM_MPI_PROCS 1
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_one_rank_TLP_GDSW_DIM3_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_GDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_GDSW.xml --EXPECTED-ITERATIONS=2 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 1
 )
@@ -558,7 +560,7 @@ NUM_MPI_PROCS 1
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_one_rank_TLP_RGDSW_DIM2_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_RGDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_RGDSW.xml --EXPECTED-ITERATIONS=2 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 1
 )
@@ -566,7 +568,7 @@ NUM_MPI_PROCS 1
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_one_rank_TLP_RGDSW_DIM3_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_RGDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_RGDSW.xml --EXPECTED-ITERATIONS=2 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 1
 )
@@ -578,7 +580,7 @@ NUM_MPI_PROCS 1
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_one_rank_TLP_IPOU_DIM2_TPETRA
-ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSW.xml"
+ARGS "--M=3 --DIM=2 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSW.xml --EXPECTED-ITERATIONS=2 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 1
 )
@@ -586,7 +588,7 @@ NUM_MPI_PROCS 1
 TRIBITS_ADD_TEST(
 thyra_xpetra_laplace
 NAME test_thyra_xpetra_laplace_one_rank_TLP_IPOU_DIM3_TPETRA
-ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSW.xml"
+ARGS "--M=3 --DIM=3 --O=1 --NB=1 --DPN=1 --ORD=0 --PLIST=ParameterLists/ParameterList_TwoLevelPreconditioner_IPOUHarmonic_GDSW.xml --EXPECTED-ITERATIONS=2 --TEST-PLIST=ParameterLists/IterationVerification.xml"
 COMM mpi
 NUM_MPI_PROCS 1
 )

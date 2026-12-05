@@ -43,10 +43,21 @@ IF(${PACKAGE_NAME}_ENABLE_Xpetra)
     CATEGORIES BASIC PERFORMANCE
   )
 
+  SET(GALERI_MESH_SIZE 120)
+  IF(Kokkos_ENABLE_CUDA OR
+     Kokkos_ENABLE_HIP OR
+     Kokkos_ENABLE_SYCL OR
+     Kokkos_ENABLE_OPENMPTARGET OR
+     Kokkos_ENABLE_OPENACC)
+    SET(GALERI_MESH_SIZE 600)
+  ENDIF()
+  SET(GALERI_STENCIL_ARGS
+      "--nx=${GALERI_MESH_SIZE} --ny=${GALERI_MESH_SIZE} --nz=${GALERI_MESH_SIZE}")
+
   TRIBITS_ADD_TEST(
     CreateCrsGraphFromStencilGaleriPerformance
     NAME Galeri_Scalar7Point_Performance
-    ARGS "--nx=120 --ny=120 --nz=120"
+    ARGS "${GALERI_STENCIL_ARGS}"
     COMM mpi
     NUM_MPI_PROCS 4
     STANDARD_PASS_OUTPUT
@@ -64,7 +75,7 @@ IF(${PACKAGE_NAME}_ENABLE_Xpetra)
   TRIBITS_ADD_TEST(
     CreateCrsGraphFromStencilTpetraPerformance
     NAME Tpetra_Scalar7Point_Performance
-    ARGS "--nx=120 --ny=120 --nz=120"
+    ARGS "${GALERI_STENCIL_ARGS}"
     COMM mpi
     NUM_MPI_PROCS 4
     STANDARD_PASS_OUTPUT

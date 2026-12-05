@@ -57,6 +57,11 @@ on:
         description: 'Extra arguments to be used when calling PullRequestLinuxDriverTest.py'
         required: false
         type: string
+      setup-commands:
+        description: 'Shell commands run before CI driver script.'
+        required: false
+        type: string
+        default: ""
 
 jobs:
   build-test:
@@ -101,6 +106,13 @@ jobs:
         shell: bash -l {0}
         working-directory: /home/Trilinos/build
         run: |
+          if [ "${{ inputs.setup-commands }}" != '' ]; then
+            setup_commands='${{ inputs.setup-commands }}'
+            echo "Setup commands:"
+            echo "${setup_commands}"
+            eval "${setup_commands}" || exit 1
+          fi
+
           # python is python3 hackery
           pwd
           mkdir bin
@@ -206,7 +218,7 @@ jobs:
           cp ./genconfig_build_name.txt /home/runner/artifacts/
       - name: Upload artifacts
         if: success() || failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         env:
           NODE_USE_SYSTEM_CA: 1
         with:

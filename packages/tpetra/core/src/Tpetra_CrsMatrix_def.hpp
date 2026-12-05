@@ -5497,15 +5497,6 @@ void CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
 }
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void copyAndPermuteStorageOptimizedGraphNew(
-    const RowMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>& srcMat,
-    RowMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>& tgtMat,
-    const size_t numSameIDs,
-    const LocalOrdinal permuteToLIDs[],
-    const LocalOrdinal permuteFromLIDs[],
-    const size_t numPermutes);
-
-template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 void CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     copyAndPermuteStorageOptimizedGraph(
         const RowMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>& srcMat,
@@ -5974,12 +5965,8 @@ void CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   const RMT& srcMat = dynamic_cast<const RMT&>(srcObj);
   if (isStaticGraph() || isStorageOptimized()) {
     if (Details::Behavior::useNewCopyAndPermute()) {
-      TEUCHOS_ASSERT(!permuteToLIDs.need_sync_device());
-      auto permuteToLIDs_d = permuteToLIDs.view_device();
-      TEUCHOS_ASSERT(!permuteFromLIDs.need_sync_device());
-      auto permuteFromLIDs_d = permuteFromLIDs.view_device();
       copyAndPermuteStorageOptimizedGraphNew(
-          srcMat, *this, numSameIDs, permuteToLIDs_d.data(), permuteFromLIDs_d.data(), numPermute);
+          srcMat, numSameIDs, permuteToLIDs, permuteFromLIDs, numPermute);
 
     } else {
       TEUCHOS_ASSERT(!permuteToLIDs.need_sync_host());
@@ -8878,58 +8865,77 @@ void CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   transferAndFillComplete(destMatrix, rowExporter, Teuchos::rcpFromRef(domainExporter), domainMap, rangeMap, params);
 }
 
-template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void copyAndPermuteStorageOptimizedGraphNew(
-    const RowMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>& srcMat,
-    RowMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>& tgtMat,
-    const size_t numSameIDs,
-    const LocalOrdinal permuteToLIDs[],
-    const LocalOrdinal permuteFromLIDs[],
-    const size_t numPermutes) {
-  using Details::ProfilingRegion;
-  using std::endl;
-  using Teuchos::Array;
-  using LO = LocalOrdinal;
-  using GO = GlobalOrdinal;
+namespace Details {
+template <bool isLocallyIndexed, class crs_matrix_type>
+class CopyAndPermuteFunctor {
+ public:
+  using LocalOrdinal              = typename crs_matrix_type::local_ordinal_type;
+  using GlobalOrdinal             = typename crs_matrix_type::global_ordinal_type;
+  using local_map_type            = typename crs_matrix_type::map_type::local_map_type;
+  using local_inds_device_value_t = typename crs_matrix_type::local_inds_device_view_type::non_const_value_type;
+  using impl_scalar_type          = typename crs_matrix_type::impl_scalar_type;
+  using permute_view_type         = Kokkos::DualView<const LocalOrdinal*, typename crs_matrix_type::buffer_device_type>::t_dev;
+  using crs_graph_type            = typename crs_matrix_type::crs_graph_type;
 
-  using impl_scalar_type = typename KokkosKernels::ArithTraits<Scalar>::val_type;
+ private:
+  const crs_matrix_type& srcMat_;
+  crs_matrix_type& tgtMat_;
+  LocalOrdinal numSameIDs_;
+  permute_view_type permuteToLIDs_;
+  permute_view_type permuteFromLIDs_;
 
-  using crs_matrix_type = CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
+  typename crs_matrix_type::row_ptrs_device_view_type srcLocalRowPtrsDevice_;
+  typename crs_matrix_type::local_graph_device_type::row_map_type::non_const_type srcNumEntriesPerRowDevice_;
+  typename crs_matrix_type::local_inds_device_view_type srcLocalColIndsDevice_;
+  typename crs_matrix_type::global_inds_device_view_type srcGlobalColIndsDevice_;
+  typename crs_matrix_type::values_device_view_type vals_;
+  local_map_type local_col_map_;
 
-  typedef typename crs_matrix_type::local_inds_device_view_type::non_const_value_type local_inds_device_value_t;
-
-  typedef typename Node::execution_space exec_space;
-  typedef Kokkos::RangePolicy<exec_space, LO> range_type;
+  typename crs_matrix_type::row_ptrs_device_view_type tgtLocalRowPtrsDevice_;
+  typename crs_matrix_type::local_inds_device_view_type tgtLocalColIndsDevice_;
+  typename crs_matrix_type::values_device_view_type tvals_;
+  local_map_type tgt_local_col_map_;
+  bool tgtMatIsSorted_;
 
   const LocalOrdinal LINV = Teuchos::OrdinalTraits<LocalOrdinal>::invalid();
 
-  ProfilingRegion regionCAP("Tpetra::CrsMatrix::copyAndPermuteStorageOptimizedGraphNew");
+ public:
+  CopyAndPermuteFunctor(const crs_matrix_type& srcMat, crs_matrix_type& tgtMat, LocalOrdinal numSameIDs, permute_view_type permuteToLIDs, permute_view_type permuteFromLIDs)
+    : srcMat_(srcMat)
+    , tgtMat_(tgtMat)
+    , numSameIDs_(numSameIDs)
+    , permuteToLIDs_(permuteToLIDs)
+    , permuteFromLIDs_(permuteFromLIDs) {
+    if constexpr (isLocallyIndexed) {
+      srcLocalRowPtrsDevice_ = srcMat_.getLocalRowPtrsDevice();
+      srcLocalColIndsDevice_ = srcMat_.getLocalIndicesDevice();
+      vals_                  = srcMat_.getLocalValuesDevice(Access::ReadOnly);
 
-  const crs_matrix_type* srcMatCrsPtr = dynamic_cast<const crs_matrix_type*>(&srcMat);
-  TEUCHOS_TEST_FOR_EXCEPTION(srcMatCrsPtr == nullptr, std::runtime_error, "bad srcMatCrsPtr");
-  const crs_matrix_type& srcMatCrs = *srcMatCrsPtr;
+      local_col_map_ = srcMat_.getColMap()->getLocalMap();
+    } else {
+      srcLocalRowPtrsDevice_       = srcMat_.getLocalRowPtrsUnpackedDevice();
+      auto srcNumEntriesPerRowHost = srcMat_.getLocalNumEntriesUnpackedHost();
+      srcNumEntriesPerRowDevice_   = Kokkos::View<size_t*, Kokkos::LayoutLeft, typename crs_matrix_type::node_type::device_type>(Kokkos::ViewAllocateWithoutInitializing(""), srcNumEntriesPerRowHost.extent(0));
+      Kokkos::deep_copy(srcNumEntriesPerRowDevice_, srcNumEntriesPerRowHost);
 
-  crs_matrix_type* tgtMatCrsPtr = dynamic_cast<crs_matrix_type*>(&tgtMat);
-  TEUCHOS_TEST_FOR_EXCEPTION(tgtMatCrsPtr == nullptr, std::runtime_error, "bad tgtMatCrsPtr");
-  crs_matrix_type& tgtMatCrs = *tgtMatCrsPtr;
+      srcGlobalColIndsDevice_ = srcMat_.getGlobalIndicesDevice();
+      vals_                   = srcMat_.getLocalValuesUnpackedDevice(Access::ReadOnly);
+    }
 
-  const bool sourceIsLocallyIndexed = srcMat.isLocallyIndexed();
+    tgtLocalRowPtrsDevice_ = tgtMat_.getLocalRowPtrsDevice();
+    tgtLocalColIndsDevice_ = tgtMat_.getLocalIndicesDevice();
+    tvals_                 = tgtMat_.getLocalValuesDevice(Access::ReadWrite);
 
-  //
-  // Copy the first numSame row from source to target (this matrix).
-  // This involves copying rows corresponding to LIDs [0, numSame-1].
-  //
-  const auto& srcRowMap = *(srcMat.getRowMap());
-  auto comm             = srcRowMap.getComm();
+    tgt_local_col_map_ = tgtMat_.getColMap()->getLocalMap();
 
-  const LO numSameIDs_as_LID = static_cast<LO>(numSameIDs);
+    tgtMatIsSorted_ = tgtMat_.getCrsGraph()->isSorted();
+  }
 
-  auto my_replaceGlobalValuesImpl_scalar = KOKKOS_LAMBDA(
-                                               const bool sorted, const bool atomic, size_t hint[],
-                                               const size_t numInTgtRow, const local_inds_device_value_t tgtColInds[], impl_scalar_type tgtRowVals[],
-                                               const local_inds_device_value_t lclColInd, const impl_scalar_type newVals)
-                                               ->LO {
-    LO numValid = 0;  // number of valid input column indices
+  KOKKOS_INLINE_FUNCTION LocalOrdinal
+  my_replaceGlobalValuesImpl_scalar(const bool sorted, const bool atomic, size_t hint[],
+                                    const size_t numInTgtRow, const local_inds_device_value_t tgtColInds[], impl_scalar_type tgtRowVals[],
+                                    const local_inds_device_value_t lclColInd, const impl_scalar_type newVals) const {
+    LocalOrdinal numValid = 0;  // number of valid input column indices
 
     if (atomic) {
       if (lclColInd != LINV) {
@@ -8951,151 +8957,93 @@ void copyAndPermuteStorageOptimizedGraphNew(
       }
     }
     return numValid;
-  };
-
-  if (sourceIsLocallyIndexed) {
-    typename crs_matrix_type::row_ptrs_device_view_type tgtLocalRowPtrsDevice   = tgtMatCrs.getLocalRowPtrsDevice();
-    typename crs_matrix_type::local_inds_device_view_type tgtLocalColIndsDevice = tgtMatCrs.getLocalIndicesDevice();
-    typename crs_matrix_type::row_ptrs_host_view_type srcLocalRowPtrsHost       = srcMatCrs.getLocalRowPtrsHost();
-    typename crs_matrix_type::row_ptrs_device_view_type srcLocalRowPtrsDevice   = srcMatCrs.getLocalRowPtrsDevice();
-    typename crs_matrix_type::local_inds_device_view_type srcLocalColIndsDevice = srcMatCrs.getLocalIndicesDevice();
-
-    bool tgtMatIsSorted = tgtMatCrs.getCrsGraph()->isSorted();
-
-    using local_map_type = typename crs_matrix_type::map_type::local_map_type;
-
-    local_map_type local_map         = srcMat.getRowMap()->getLocalMap();
-    local_map_type local_col_map     = srcMat.getColMap()->getLocalMap();
-    local_map_type tgt_local_map     = tgtMatCrs.getRowMap()->getLocalMap();
-    local_map_type tgt_local_col_map = tgtMatCrs.getColMap()->getLocalMap();
-
-    auto vals  = srcMatCrs.getLocalValuesDevice(Access::ReadOnly);
-    auto tvals = tgtMatCrs.getLocalValuesDevice(Access::ReadWrite);
-
-    Kokkos::parallel_for(
-        "Tpetra_CrsMatrix::copyAndPermuteStorageOptimizedGraph",
-        range_type(0, numSameIDs_as_LID),
-        KOKKOS_LAMBDA(const LO sourceLID) {
-          local_inds_device_value_t start     = srcLocalRowPtrsDevice(sourceLID);
-          local_inds_device_value_t end       = srcLocalRowPtrsDevice(sourceLID + 1);
-          local_inds_device_value_t rowLength = (end - start);
-
-          local_inds_device_value_t tstart      = tgtLocalRowPtrsDevice(sourceLID);
-          local_inds_device_value_t tend        = tgtLocalRowPtrsDevice(sourceLID + 1);
-          local_inds_device_value_t numInTgtRow = (tend - tstart);
-
-          KOKKOS_ASSERT(static_cast<size_t>(tstart) < tvals.extent(0));
-          impl_scalar_type* tgtRowVals                = reinterpret_cast<impl_scalar_type*>(&tvals(tstart));
-          const local_inds_device_value_t* tgtColInds = &tgtLocalColIndsDevice(tstart);
-
-          size_t hint = 0;
-          for (LO j = 0; j < rowLength; j++) {
-            local_inds_device_value_t ci              = srcLocalColIndsDevice(start + j);
-            GO gi                                     = local_col_map.getGlobalElement(ci);
-            const local_inds_device_value_t lclColInd = tgt_local_col_map.getLocalElement(gi);
-            my_replaceGlobalValuesImpl_scalar(
-                tgtMatIsSorted, false, &hint, numInTgtRow, tgtColInds, tgtRowVals, lclColInd, vals(start + j));
-          }
-        });  // kokkos parallel_for
-  } else {
-    for (LO sourceLID = 0; sourceLID < numSameIDs_as_LID; ++sourceLID) {
-      // Global ID for the current row index in the source matrix.
-      // The first numSameIDs GIDs in the two input lists are the
-      // same, so sourceGID == targetGID in this case.
-      const GO sourceGID = srcRowMap.getGlobalElement(sourceLID);
-      const GO targetGID = sourceGID;
-
-      Teuchos::ArrayView<const GO> rowIndsConstView;
-      Teuchos::ArrayView<const Scalar> rowValsConstView;
-
-      typename crs_matrix_type::global_inds_host_view_type rowIndsView;
-      typename crs_matrix_type::values_host_view_type rowValsView;
-      srcMat.getGlobalRowView(sourceGID, rowIndsView, rowValsView);
-      // KDDKDD UVM TEMPORARY:  refactor combineGlobalValues to take
-      // KDDKDD UVM TEMPORARY:  Kokkos::View instead of ArrayView
-      // KDDKDD UVM TEMPORARY:  For now, wrap the view in ArrayViews
-      // KDDKDD UVM TEMPORARY:  Should be safe because we hold the KokkosViews
-      rowIndsConstView = Teuchos::ArrayView<const GO>(  // BAD BAD BAD
-          rowIndsView.data(), rowIndsView.extent(0), Teuchos::RCP_DISABLE_NODE_LOOKUP);
-      rowValsConstView = Teuchos::ArrayView<const Scalar>(  // BAD BAD BAD
-          reinterpret_cast<const Scalar*>(rowValsView.data()),
-          rowValsView.extent(0),
-          Teuchos::RCP_DISABLE_NODE_LOOKUP);
-      // KDDKDD UVM TEMPORARY:  Add replace, sum, transform methods with
-      // KDDKDD UVM TEMPORARY:  KokkosView interface
-
-      // Applying a permutation to a matrix with a static graph
-      // means REPLACE-ing entries.
-      // FIXME - need to apply the same approach as above, maybe reuse my_replaceGlobalValuesImpl_scalar?
-      tgtMatCrs.replaceGlobalValues(targetGID, rowIndsConstView, rowValsConstView);
-    }
   }
 
-  // FIXME - need to apply the same approach as above to the permutes, see #14708
-  //
-  // "Permute" part of "copy and permute."
-  //
-  typename crs_matrix_type::nonconst_global_inds_host_view_type rowInds;
-  typename crs_matrix_type::nonconst_values_host_view_type rowVals;
+  KOKKOS_INLINE_FUNCTION void
+  operator()(const LocalOrdinal& k) const {
+    //
+    // Copy the first numSame row from source to target.
+    // This involves copying rows corresponding to LIDs [0, numSame-1].
+    // Then copy the rows specified by permuteFromLIDs and permuteToLIDs.
+    //
 
-  const auto& tgtRowMap = *(tgtMat.getRowMap());
-  for (size_t p = 0; p < numPermutes; ++p) {
-    const GO sourceGID = srcRowMap.getGlobalElement(permuteFromLIDs[p]);
-    const GO targetGID = tgtRowMap.getGlobalElement(permuteToLIDs[p]);
+    const LocalOrdinal sourceLID = (k < numSameIDs_) ? k : permuteFromLIDs_[k - numSameIDs_];
+    const LocalOrdinal targetLID = (k < numSameIDs_) ? k : permuteToLIDs_[k - numSameIDs_];
 
-    Teuchos::ArrayView<const GO> rowIndsConstView;
-    Teuchos::ArrayView<const Scalar> rowValsConstView;
+    local_inds_device_value_t tstart      = tgtLocalRowPtrsDevice_(targetLID);
+    local_inds_device_value_t tend        = tgtLocalRowPtrsDevice_(targetLID + 1);
+    local_inds_device_value_t numInTgtRow = (tend - tstart);
 
-    if (sourceIsLocallyIndexed) {
-      const size_t rowLength = srcMat.getNumEntriesInGlobalRow(sourceGID);
-      if (rowLength > static_cast<size_t>(rowInds.size())) {
-        Kokkos::resize(rowInds, rowLength);
-        Kokkos::resize(rowVals, rowLength);
+    KOKKOS_ASSERT(static_cast<size_t>(tstart) < tvals_.extent(0));
+    impl_scalar_type* tgtRowVals                = const_cast<impl_scalar_type*>(reinterpret_cast<const impl_scalar_type*>(&tvals_(tstart)));
+    const local_inds_device_value_t* tgtColInds = &tgtLocalColIndsDevice_(tstart);
+
+    if constexpr (isLocallyIndexed) {
+      local_inds_device_value_t start     = srcLocalRowPtrsDevice_(sourceLID);
+      local_inds_device_value_t end       = srcLocalRowPtrsDevice_(sourceLID + 1);
+      local_inds_device_value_t rowLength = (end - start);
+
+      size_t hint = 0;
+      for (LocalOrdinal j = 0; j < rowLength; j++) {
+        local_inds_device_value_t ci              = srcLocalColIndsDevice_(start + j);
+        GlobalOrdinal gi                          = local_col_map_.getGlobalElement(ci);
+        const local_inds_device_value_t lclColInd = tgt_local_col_map_.getLocalElement(gi);
+        my_replaceGlobalValuesImpl_scalar(
+            tgtMatIsSorted_, false, &hint, numInTgtRow, tgtColInds, tgtRowVals, lclColInd, vals_(start + j));
       }
-      // Resizing invalidates an Array's views, so we must make new
-      // ones, even if rowLength hasn't changed.
-      typename crs_matrix_type::nonconst_global_inds_host_view_type rowIndsView = Kokkos::subview(
-          rowInds, std::make_pair((size_t)0, rowLength));
-      typename crs_matrix_type::nonconst_values_host_view_type rowValsView = Kokkos::subview(
-          rowVals, std::make_pair((size_t)0, rowLength));
-
-      // The source matrix is locally indexed, so we have to get a
-      // copy.  Really it's the GIDs that have to be copied (because
-      // they have to be converted from LIDs).
-      size_t checkRowLength = 0;
-      srcMat.getGlobalRowCopy(sourceGID, rowIndsView, rowValsView, checkRowLength);
-
-      // KDDKDD UVM TEMPORARY:  refactor combineGlobalValues to take
-      // KDDKDD UVM TEMPORARY:  Kokkos::View instead of ArrayView
-      // KDDKDD UVM TEMPORARY:  For now, wrap the view in ArrayViews
-      // KDDKDD UVM TEMPORARY:  Should be safe because we hold the KokkosViews
-      rowIndsConstView = Teuchos::ArrayView<const GO>(  // BAD BAD BAD
-          rowIndsView.data(), rowIndsView.extent(0), Teuchos::RCP_DISABLE_NODE_LOOKUP);
-      rowValsConstView = Teuchos::ArrayView<const Scalar>(  // BAD BAD BAD
-          reinterpret_cast<const Scalar*>(rowValsView.data()),
-          rowValsView.extent(0),
-          Teuchos::RCP_DISABLE_NODE_LOOKUP);
-      // KDDKDD UVM TEMPORARY:  Add replace, sum, transform methods with
-      // KDDKDD UVM TEMPORARY:  KokkosView interface
     } else {
-      typename crs_matrix_type::global_inds_host_view_type rowIndsView;
-      typename crs_matrix_type::values_host_view_type rowValsView;
-      srcMat.getGlobalRowView(sourceGID, rowIndsView, rowValsView);
-      // KDDKDD UVM TEMPORARY:  refactor combineGlobalValues to take
-      // KDDKDD UVM TEMPORARY:  Kokkos::View instead of ArrayView
-      // KDDKDD UVM TEMPORARY:  For now, wrap the view in ArrayViews
-      // KDDKDD UVM TEMPORARY:  Should be safe because we hold the KokkosViews
-      rowIndsConstView = Teuchos::ArrayView<const GO>(  // BAD BAD BAD
-          rowIndsView.data(), rowIndsView.extent(0), Teuchos::RCP_DISABLE_NODE_LOOKUP);
-      rowValsConstView = Teuchos::ArrayView<const Scalar>(  // BAD BAD BAD
-          reinterpret_cast<const Scalar*>(rowValsView.data()),
-          rowValsView.extent(0),
-          Teuchos::RCP_DISABLE_NODE_LOOKUP);
-      // KDDKDD UVM TEMPORARY:  Add replace, sum, transform methods with
-      // KDDKDD UVM TEMPORARY:  KokkosView interface
-    }
+      local_inds_device_value_t start     = srcLocalRowPtrsDevice_(sourceLID);
+      local_inds_device_value_t rowLength = srcNumEntriesPerRowDevice_(sourceLID);
 
-    tgtMatCrs.replaceGlobalValues(targetGID, rowIndsConstView, rowValsConstView);
+      size_t hint = 0;
+      for (LocalOrdinal j = 0; j < rowLength; j++) {
+        GlobalOrdinal gi                          = srcGlobalColIndsDevice_(start + j);
+        const local_inds_device_value_t lclColInd = tgt_local_col_map_.getLocalElement(gi);
+        my_replaceGlobalValuesImpl_scalar(
+            tgtMatIsSorted_, false, &hint, numInTgtRow, tgtColInds, tgtRowVals, lclColInd, vals_(start + j));
+      }
+    }
+  }
+};
+
+}  // namespace Details
+
+template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
+void CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
+    copyAndPermuteStorageOptimizedGraphNew(
+        const RowMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>& srcMat,
+        const size_t numSameIDs,
+        const Kokkos::DualView<const local_ordinal_type*, buffer_device_type>& permuteToLIDs_dv,
+        const Kokkos::DualView<const local_ordinal_type*, buffer_device_type>& permuteFromLIDs_dv,
+        const size_t numPermutes) {
+  using Details::ProfilingRegion;
+  using crs_matrix_type = CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
+  using exec_space      = typename Node::execution_space;
+  using range_type      = Kokkos::RangePolicy<exec_space, LocalOrdinal>;
+
+  TEUCHOS_ASSERT(!permuteToLIDs_dv.need_sync_device());
+  auto permuteToLIDs = permuteToLIDs_dv.view_device();
+  TEUCHOS_ASSERT(!permuteFromLIDs_dv.need_sync_device());
+  auto permuteFromLIDs = permuteFromLIDs_dv.view_device();
+
+  ProfilingRegion regionCAP("Tpetra::CrsMatrix::copyAndPermuteStorageOptimizedGraphNew");
+
+  const crs_matrix_type* srcMatCrsPtr = dynamic_cast<const crs_matrix_type*>(&srcMat);
+  TEUCHOS_TEST_FOR_EXCEPTION(srcMatCrsPtr == nullptr, std::runtime_error, "bad srcMatCrsPtr");
+  const crs_matrix_type& srcMatCrs = *srcMatCrsPtr;
+
+  const bool sourceIsLocallyIndexed    = srcMat.isLocallyIndexed();
+  const LocalOrdinal numSameIDs_as_LID = static_cast<LocalOrdinal>(numSameIDs);
+
+  if (sourceIsLocallyIndexed) {
+    Details::CopyAndPermuteFunctor<true, crs_matrix_type> functor(srcMatCrs, *this, numSameIDs_as_LID, permuteToLIDs, permuteFromLIDs);
+    Kokkos::parallel_for(range_type(0, numSameIDs_as_LID + numPermutes), functor);
+  } else {
+    TEUCHOS_ASSERT(!srcMatCrs.staticGraph_->gblInds_wdv.need_sync_device());
+    TEUCHOS_ASSERT(!srcMatCrs.valuesUnpacked_wdv.need_sync_device());
+
+    Details::CopyAndPermuteFunctor<false, crs_matrix_type> functor(srcMatCrs, *this, numSameIDs_as_LID, permuteToLIDs, permuteFromLIDs);
+    Kokkos::parallel_for(range_type(0, numSameIDs_as_LID + numPermutes), functor);
   }
 }
 
