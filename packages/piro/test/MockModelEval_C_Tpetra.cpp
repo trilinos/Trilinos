@@ -95,6 +95,7 @@ MockModelEval_C_Tpetra::MockModelEval_C_Tpetra(const Teuchos::RCP<const Teuchos:
     upperBounds.set_p(0, Thyra::createVector(p_up, p_space));
 
     probList_ = problemList;
+    if (Teuchos::nonnull(probList_)) stiffness_ = probList_->get("Stiffness", 0.0);
 }
 
 MockModelEval_C_Tpetra::~MockModelEval_C_Tpetra()
@@ -405,8 +406,9 @@ void MockModelEval_C_Tpetra::evalModelImpl(
     auto p = p_vec->getLocalViewHost(Tpetra::Access::ReadOnly);
     {
       auto f_out_view = f_out->getLocalViewHost(Tpetra::Access::OverwriteAll);
+      auto x_in_view = x_in->getLocalViewHost(Tpetra::Access::ReadOnly);
       for (int i=0; i<myVecLength; i++)
-        f_out_view(i,0) = -p(0,0);
+        f_out_view(i,0) = -p(0,0) - stiffness_ * x_in_view(i,0);
     }
 
     if (Teuchos::nonnull(x_dotdot_in)) {
@@ -434,7 +436,8 @@ void MockModelEval_C_Tpetra::evalModelImpl(
     W_out_crs->resumeFill();
     W_out_crs->setAllToScalar(0.0);
 
-    double diag=0.0;
+    // W(x) = df(x)/dx = -stiffness
+    double diag=-stiffness_;
     for (int i=0; i<myVecLength; i++)
       W_out_crs->replaceLocalValues(i, 1, &diag, &i);
 
