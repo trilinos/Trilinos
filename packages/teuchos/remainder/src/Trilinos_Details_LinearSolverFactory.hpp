@@ -49,10 +49,10 @@
 
 #include "Teuchos_RCP.hpp" // includes Teuchos_ConfigDefs.hpp
 #include "TeuchosRemainder_config.h"
+#include <format>
 #include <map>
-#ifdef HAVE_TEUCHOSCORE_CXX11
-#  include <memory> // std::shared_ptr
-#endif // HAVE_TEUCHOSCORE_CXX11
+#include <memory> // std::shared_ptr
+#include <string_view>
 #include <stdexcept>
 #include <sstream>
 #include <string>
@@ -286,19 +286,19 @@ public:
 ///
 /// \note To developers: LinearSolverFactory returns LinearSolver by
 ///   Teuchos::RCP because Trilinos' solvers tend to use Teuchos::RCP,
-///   and we don't want to break compatibility.  However, if C++11 is
-///   enabled, we use std::shared_ptr to handle LinearSolverFactory
-///   instances.  This is because that is an implementation detail
-///   that solvers themselves don't have to see, and because
-///   std::shared_ptr is thread safe.
+///   and we don't want to break compatibility.  LinearSolverFactory
+///   instances themselves are held by std::shared_ptr, which is not a
+///   thread-safety statement: [util.smartptr.shared.general]/5 says member
+///   functions touch only the shared_ptr objects and not the objects they
+///   refer to, so concurrent calls on different shared_ptr objects that
+///   share ownership are fine, while concurrent access to the same
+///   shared_ptr object, or to the factory it points at, needs external
+///   synchronization.  The registry below is unsynchronized as well:
+///   registration is expected before main() runs, lookups afterwards.
 template<class MV, class OP, class NormType>
 void
 registerLinearSolverFactory (const std::string& packageName,
-#ifdef HAVE_TEUCHOSCORE_CXX11
                              const std::shared_ptr<LinearSolverFactory<MV, OP, NormType> >& factory);
-#else
-                             const Teuchos::RCP<LinearSolverFactory<MV, OP, NormType> >& factory);
-#endif // HAVE_TEUCHOSCORE_CXX11
 
 //
 // EVERYTHING BELOW THIS LINE IS AN IMPLEMENTATION DETAIL
@@ -338,6 +338,29 @@ bool registeredSomeLinearSolverFactory (const std::string& packageName);
 /// registered a factory manually; this has nothing to do with that.
 bool haveLinearSolverFactoryRunTimeRegistration ();
 
+/// \brief Store a factory in the process-wide type-erased registry.
+///
+/// LinearSolverFactoryRepository cannot keep its factories in a static data
+/// member of its own class template: every Windows DLL or EXE that
+/// instantiates the template gets a separate copy of that member, so a factory
+/// registered from one image is invisible to a lookup from another.  Both
+/// directions therefore go through this one non-template registry in
+/// teuchosremainder.dll.  See the comment on erasedFactories() in
+/// Trilinos_Details_LinearSolverFactory.cpp.
+///
+/// \param key [in] Key built by LinearSolverFactoryRepository::factoryKey.
+/// \param factory [in] Factory to store.  Must be non-null.
+void storeLinearSolverFactory (std::string_view key,
+                               const std::shared_ptr<void>& factory);
+
+/// \brief Retrieve a factory from the process-wide type-erased registry.
+///
+/// \param key [in] Key built by LinearSolverFactoryRepository::factoryKey.
+///
+/// \return The stored factory, or a null pointer if nothing was stored under
+///   \c key.
+std::shared_ptr<void> retrieveLinearSolverFactory (std::string_view key);
+
 /// \class LinearSolverFactoryRepository
 /// \brief Repository of solver factories
 ///
@@ -370,13 +393,9 @@ public:
   /// \typedef factory_pointer_type
   /// \brief Type of a reference-counted pointer to LinearSolverFactory.
   ///
-  /// If C++11 is enabled, we use std::shared_ptr here, for improved
-  /// thread safety.  Teuchos does not require C++11.
-#ifdef HAVE_TEUCHOSCORE_CXX11
+  /// std::shared_ptr, because it is thread safe and the factory pointer is an
+  /// implementation detail that solvers themselves do not have to see.
   typedef std::shared_ptr<LinearSolverFactory<MV, OP, NormType> > factory_pointer_type;
-#else
-  typedef Teuchos::RCP<LinearSolverFactory<MV, OP, NormType> > factory_pointer_type;
-#endif // HAVE_TEUCHOSCORE_CXX11
 
   /// \typedef map_type
   /// \brief Type of a data structure that looks up a
@@ -403,14 +422,11 @@ public:
   static factory_pointer_type
   getFactory (const std::string& packageName)
   {
-    createFactories ();
-    typedef typename map_type::iterator iter_type;
-    iter_type it = factories_->find (packageName);
-    if (it == factories_->end ()) { // didn't find package name
-      return factory_pointer_type (); // null pointer
-    } else { // found package name
-      return it->second;
-    }
+    // One shared registry for the whole process.  A per-image static would
+    // hide factories that another DLL registered; see erasedFactories() in
+    // Trilinos_Details_LinearSolverFactory.cpp.
+    return std::static_pointer_cast<LinearSolverFactory<MV, OP, NormType> > (
+      retrieveLinearSolverFactory (factoryKey (packageName)));
   }
 
   /// \brief Register the given factory from a package.
@@ -422,11 +438,9 @@ public:
   ///   factory.  Package names are case sensitive.
   /// \param factory [in] That package's factory (must be nonnull).
   ///
-  /// \warning This method is not reentrant.  In particular, if
-  ///   multiple threads call this method at the same time, they might
-  ///   manage to double-register the atexit() handler for factories_.
-  ///   This could only happen if this method is called twice by
-  ///   different threads.
+  /// \warning This method is not synchronized.  Concurrent registration from
+  ///   different threads would race on the shared registry map.  Registration
+  ///   is expected during static initialization, before main() runs.
   static void
   registerLinearSolverFactory (const std::string& packageName,
                                const factory_pointer_type& factory)
@@ -435,65 +449,25 @@ public:
       (factory.get () == NULL, std::invalid_argument, "Trilinos::Details::"
        "LinearSolverFactoryRepository::registerLinearSolverFactory: Input "
        "'factory' is NULL!");
-    createFactories ();
-    if (factories_->find (packageName) == factories_->end ()) {
-      factories_->insert (std::make_pair (packageName, factory));
-    }
+    storeLinearSolverFactory (factoryKey (packageName), factory);
   }
 
 private:
-  /// \brief Singleton where all packages' factories get stored.
+  /// \brief Key under which the shared registry stores this instantiation's
+  ///   factory for the given package.
   ///
-  /// The map maps from each package's name (as given to
-  /// registerLinearSolverFactory()) to a pointer to that package's
-  /// LinearSolverFactory instance.
-  ///
-  /// This unfortunately has to be a pointer.  Otherwise, the std::map
-  /// never gets initialized, and segfaults result.  We initialize the
-  /// pointer in createFactories(), where we set an atexit() hook to
-  /// free it using freeFactories().
-  static map_type* factories_;
-
-  /// \brief Initialize factories_ if it hasn't been initialized.
-  ///
-  /// Also, set an atexit() hook to free it using freeFactories().
-  static void createFactories () {
-    if (factories_ == NULL) {
-      factories_ = new map_type ();
-      // It _is_ possible for atexit() to fail (e.g., because it ran
-      // out of memory for storing callbacks).  We could throw an
-      // exception here in that case, but I think it's better just
-      // to let the minor memory leak happen.
-      (void) atexit (freeFactories);
-    }
-    TEUCHOS_TEST_FOR_EXCEPTION
-      (factories_ == NULL, std::logic_error, "Trilinos::Details::"
-       "LinearSolverFactoryRepository::createFactories: "
-       "Should never get here!  factories_ is NULL.");
-  }
-
-  /// \brief Free the factories_ singleton.
-  ///
-  /// \warning Only for use as atexit() handler.
-  ///
-  /// \warning This method is not reentrant.  In particular, if
-  ///   multiple threads call this method at the same time, they might
-  ///   manage to double-delete factories_.  This should not happen
-  ///   because the atexit() hook should only ever be called once.
-  static void freeFactories () {
-    if (factories_ != NULL) {
-      delete factories_;
-      factories_ = NULL;
-    }
+  /// The key names MV, OP and NormType, so that one map in
+  /// teuchosremainder.dll can serve every instantiation of this class.
+  /// Type names are stable within a process, which is all the registry
+  /// needs.
+  static std::string factoryKey (std::string_view packageName) {
+    return std::format ("{}|{}|{}|{}",
+                        Teuchos::TypeNameTraits<MV>::name (),
+                        Teuchos::TypeNameTraits<OP>::name (),
+                        Teuchos::TypeNameTraits<NormType>::name (),
+                        packageName);
   }
 };
-
-// This is _not_ an explicit instantiation.  C++ wants it, because
-// LinearSolverFactoryRepository is a templated class with a static
-// (class) member.
-template<class MV, class OP, class NormType>
-typename LinearSolverFactoryRepository<MV, OP, NormType>::map_type*
-LinearSolverFactoryRepository<MV, OP, NormType>::factories_ = NULL;
 
 } // namespace Impl
 
@@ -504,11 +478,7 @@ LinearSolverFactoryRepository<MV, OP, NormType>::factories_ = NULL;
 template<class MV, class OP, class NormType>
 void
 registerLinearSolverFactory (const std::string& packageName,
-#ifdef HAVE_TEUCHOSCORE_CXX11
                              const std::shared_ptr<LinearSolverFactory<MV, OP, NormType> >& factory)
-#else
-                             const Teuchos::RCP<LinearSolverFactory<MV, OP, NormType> >& factory)
-#endif // HAVE_TEUCHOSCORE_CXX11
 {
   Impl::LinearSolverFactoryRepository<MV, OP, NormType>::registerLinearSolverFactory (packageName, factory);
   Impl::rememberRegisteredSomeLinearSolverFactory (packageName);
