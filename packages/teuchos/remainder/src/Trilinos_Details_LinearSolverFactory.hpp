@@ -49,7 +49,6 @@
 
 #include "Teuchos_RCP.hpp" // includes Teuchos_ConfigDefs.hpp
 #include "TeuchosRemainder_config.h"
-#include <format>
 #include <map>
 #include <memory> // std::shared_ptr
 #include <string_view>
@@ -461,11 +460,18 @@ private:
   /// Type names are stable within a process, which is all the registry
   /// needs.
   static std::string factoryKey (std::string_view packageName) {
-    return std::format ("{}|{}|{}|{}",
-                        Teuchos::TypeNameTraits<MV>::name (),
-                        Teuchos::TypeNameTraits<OP>::name (),
-                        Teuchos::TypeNameTraits<NormType>::name (),
-                        packageName);
+    // Concatenation rather than std::format: this header is included by every
+    // solver package, and <format> is missing from standard libraries Trilinos
+    // still builds against.
+    std::string key;
+    key += Teuchos::TypeNameTraits<MV>::name ();
+    key += '|';
+    key += Teuchos::TypeNameTraits<OP>::name ();
+    key += '|';
+    key += Teuchos::TypeNameTraits<NormType>::name ();
+    key += '|';
+    key.append (packageName.data (), packageName.size ());
+    return key;
   }
 };
 
