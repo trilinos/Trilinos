@@ -17,10 +17,11 @@
 /// own copy of that member, PE/COFF never merges the two copies, and the
 /// lookup below fails.
 
-#include "ProbeTypes.hpp"
+#include "Probe.hpp"
 #include "Teuchos_UnitTestHarness.hpp"
 
 #include <memory>
+#include <ostream>
 #include <stdexcept>
 #include <string>
 
@@ -38,8 +39,10 @@ TEUCHOS_UNIT_TEST( LinearSolverFactorySharedRegistry, FactoryFromLibraryIsVisibl
   out << "Look up, from this executable, the factory that the probe library "
     "registered" << std::endl;
 
-  // Nothing in this executable registers the probe factory.  Touching the
-  // library makes the loader load it, which runs its static initializer.
+  // Nothing in this executable registers the probe factory.  The call below
+  // keeps the probe library in this executable's import table, which the
+  // linker would otherwise drop as unused, so the loader loads the DLL before
+  // main() and its static initializer registers the factory.
   TeuchosRemainderTest::probeLibraryAnchor ();
 
   // getLinearSolver is the function that reported the defect to users: with no

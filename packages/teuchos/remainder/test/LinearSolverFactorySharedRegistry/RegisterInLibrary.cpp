@@ -14,7 +14,7 @@
 /// registration below happens in a different module than the lookup in
 /// LookupFromExe.cpp.
 
-#include "ProbeTypes.hpp"
+#include "Probe.hpp"
 
 namespace TeuchosRemainderTest {
 namespace {

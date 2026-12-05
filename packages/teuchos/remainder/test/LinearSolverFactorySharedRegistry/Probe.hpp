@@ -45,18 +45,20 @@ class ProbeFactory : public Trilinos::Details::LinearSolverFactory
   <ProbeMV, ProbeOP, ProbeNorm> {
 public:
   Teuchos::RCP<Trilinos::Details::LinearSolver<ProbeMV, ProbeOP, ProbeNorm> >
-  getLinearSolver (const std::string& /* solverName */)
+  getLinearSolver (const std::string& /* solverName */) override
   {
     throw std::logic_error ("ProbeFactory::getLinearSolver: this test never "
                             "creates solvers.");
   }
 };
 
-/// \brief Function the test executable calls so that the loader loads the
-///   probe library.
+/// \brief Function the test executable calls so that the probe library lands in
+///   its import table.
 ///
-/// Loading the library is what runs its static initializers, and thus what
-/// registers the factory.
+/// The executable uses no other symbol from this library, and the linker drops
+/// an import that nothing references, so without this call the DLL would never
+/// be loaded, its static initializer would never run, and nothing would be
+/// registered.  Loading the library is what registers the factory.
 void probeLibraryAnchor ();
 
 } // namespace TeuchosRemainderTest
