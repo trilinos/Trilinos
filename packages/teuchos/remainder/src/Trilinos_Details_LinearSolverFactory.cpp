@@ -8,6 +8,7 @@
 // @HEADER
 
 #include "Trilinos_Details_LinearSolverFactory.hpp"
+#include <map>
 #include <set>
 
 namespace Trilinos {
