@@ -12,7 +12,10 @@
 #include <stk_mesh/base/Selector.hpp>
 #include <stk_mesh/base/FieldBLAS.hpp>
 #include <stk_math/StkVector.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_ElementMeasures.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_MeshFieldAccess.hpp>
+#include <Akri_StkMeshEntities.hpp>
 #include <Akri_NodalGradient.hpp>
 #include <stk_mesh/base/FieldParallel.hpp>
 #include <Akri_SimplexGradient.hpp>

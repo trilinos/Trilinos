@@ -10,7 +10,8 @@
 
 #include <Akri_KinematicUtils.hpp>
 #include <Akri_MetricTensorUtils.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshFieldAccess.hpp>
+#include <Akri_StkMeshEntities.hpp>
 #include <Akri_SethHillConfig.hpp>
 #include <stk_mesh/base/BulkData.hpp>
 #include <stk_mesh/base/MetaData.hpp>

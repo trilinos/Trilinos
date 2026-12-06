@@ -8,7 +8,8 @@
 
 #include <Akri_CDFEM_Support.hpp>
 #include <Akri_ParentsToChildMapper.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_ChildNodeCreator.hpp>
+#include <Akri_TopologyData.hpp>
 #include <Akri_FieldRef.hpp>
 #include <stk_util/parallel/ParallelReduceBool.hpp>
 
@@ -164,7 +165,7 @@ void ParentsToChildMapper::build_map(const stk::mesh::BulkData & mesh, const Fie
           const stk::mesh::Entity * elem_nodes = mesh.begin_nodes(elem);
           for (unsigned edge_i=0; edge_i<elem_topology.num_edges(); ++edge_i) // higher order nodes
           {
-            const unsigned * edge_lnn = get_edge_node_ordinals(elem_topology, edge_i);
+            const NodeOrdinals edge_lnn = get_edge_node_ordinals(elem_topology, edge_i);
             const stk::mesh::EntityId parent1 = mesh.identifier(elem_nodes[edge_lnn[0]]);
             const stk::mesh::EntityId parent2 = mesh.identifier(elem_nodes[edge_lnn[1]]);
             const stk::mesh::EntityId midside = mesh.identifier(elem_nodes[edge_lnn[2]]);

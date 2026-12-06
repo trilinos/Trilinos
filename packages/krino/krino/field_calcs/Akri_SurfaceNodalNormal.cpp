@@ -1,6 +1,6 @@
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_FieldRef.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_StkMeshEntities.hpp>
 #include <Akri_SideAreaVector.hpp>
 #include <Akri_SurfaceNodalNormal.hpp>
 #include <stk_math/StkVector.hpp>

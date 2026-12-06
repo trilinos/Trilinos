@@ -5,7 +5,8 @@
  *      Author: drnoble
  */
 
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshChecks.hpp>
+#include <Akri_MeshCommunication.hpp>
 #include <Akri_Unit_RefinementFixture_Tet.hpp>
 #include <random>
 #include <stk_mesh/base/SkinBoundary.hpp>

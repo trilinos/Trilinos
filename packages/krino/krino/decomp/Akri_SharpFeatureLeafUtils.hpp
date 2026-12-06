@@ -12,10 +12,13 @@
 #include <algorithm>
 #include <array>
 #include <map>
+#include <optional>
 #include <utility>
 #include <vector>
 
 #include <stk_math/StkVector.hpp>
+#include <Akri_CaptureTolerance.hpp>
+#include <Akri_DomainInfo.hpp>
 
 namespace krino {
 
@@ -38,34 +41,48 @@ void fill_entity_of_weights_above_tolerance(const std::vector<double> & weights,
     std::vector<int> & entityOrdinals,
     std::vector<double> & entityWeights);
 
-// Where on a tet face a crossing at these face parametric coordinates is: inside, within the edge
-// tolerance in the face's weights of an edge of the face (edgeNodeOrdinals are that edge's nodes in
-// the face), or of a node of it.
+// A tet face of leaves: the coordinates of its nodes, and those of the mesh entity holding it (none if
+// its nodes are mesh nodes, so it is the entity), what the capture tolerance of a point on it is
+// relative to (CaptureTolerance::is_near_facet_of_simplex).
+struct TetFaceInMeshEntity
+{
+  std::vector<stk::math::Vector3d> nodeCoords;
+  std::optional<std::vector<stk::math::Vector3d>> meshEntityCoords;
+};
+
+// Where on a tet face a crossing at these face parametric coordinates is: inside, within the capture
+// tolerance of an edge of the face (edgeNodeOrdinals are that edge's nodes in the face), or of a node
+// of it.
 enum class TetFaceCrossingLocation { INSIDE, NEAR_EDGE, NEAR_NODE };
 struct LocationOnTetFace
 {
   TetFaceCrossingLocation location;
   std::array<int, 2> edgeNodeOrdinals;
 };
-LocationOnTetFace locate_crossing_on_tet_face(const stk::math::Vector3d & faceCoords, const double edgeTol);
+LocationOnTetFace locate_crossing_on_tet_face(const stk::math::Vector3d & faceCoords,
+    const CaptureTolerance & tolerance,
+    const TetFaceInMeshEntity & face);
 
 // Whether one of the nodes, with these domains, captures the point: one of higher rank, whose
-// domains contain the point's and are more, counting repeats.  So a corner {0,0,0} captures the
-// crossings {0,0} of sharp edges, but a node on a sharp edge captures no crossing, though all sharp
-// edges of one surface have the same domains.
-bool some_node_captures_point_domains(const std::vector<const std::vector<int> *> & nodesSortedDomains,
-    const std::vector<int> & sortedPointDomains);
+// domains capture the point's (do_node_domains_capture_point_domains) with a larger sum of
+// codimensions.  So a corner captures the crossings of the sharp edges it bounds, but a node on a
+// sharp edge captures no crossing, though all sharp edges of one surface are one domain.
+bool some_node_captures_point_domains(const DomainInfo & domainInfo,
+    const std::vector<const DomainsOfPoint *> & nodesDomains,
+    const DomainsOfPoint & pointDomains);
 
 // Whether a point on a tet face, at these face parametric coordinates, is captured by the face, its
 // nodes with these domains: by a node of higher rank (some_node_captures_point_domains), or, within
-// the edge tolerance in the face's weights, by a node that already has the point's domains, as where
+// the capture tolerance, by a node that already has the point's domains, as where
 // a sharp edge crosses the face at a node on the edge, or by an edge whose two nodes have them, a
 // chord of the sharp edge.  Near such a node or chord the sharp edge runs nearly in the face, so
 // where it crosses the face moves far for a roundoff change of the nodes.
-bool tet_face_point_is_captured(const std::array<const std::vector<int> *, 3> & faceNodesSortedDomains,
+bool tet_face_point_is_captured(const DomainInfo & domainInfo,
+    const std::array<const DomainsOfPoint *, 3> & faceNodesDomains,
     const stk::math::Vector3d & faceCoords,
-    const std::vector<int> & sortedPointDomains,
-    const double edgeTol);
+    const DomainsOfPoint & pointDomains,
+    const CaptureTolerance & tolerance,
+    const TetFaceInMeshEntity & face);
 
 // A face of some tets, with its nodes as in the first tet found with it (tetSideNodeOrdinals), and
 // each tet with it, by index, with the node of that tet opposite it.

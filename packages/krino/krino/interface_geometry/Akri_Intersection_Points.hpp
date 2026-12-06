@@ -24,17 +24,17 @@ class InterfaceGeometry;
 class IntersectionPoint
 {
 public:
-  IntersectionPoint(const bool owned, const std::vector<stk::mesh::Entity> & nodes, const std::vector<double> & weights, const std::vector<int> & sortedDomains)
-  : mOwned(owned), mNodes(nodes), mWeights(weights), mSortedDomains(sortedDomains) {STK_ThrowAssert(mNodes.size() == mWeights.size());}
+  IntersectionPoint(const bool owned, const std::vector<stk::mesh::Entity> & nodes, const std::vector<double> & weights, const DomainsOfPoint & domains)
+  : mOwned(owned), mNodes(nodes), mWeights(weights), mDomains(domains) {STK_ThrowAssert(mNodes.size() == mWeights.size());}
   bool is_owned() const { return mOwned; }
   const std::vector<stk::mesh::Entity> & get_nodes() const { return mNodes; }
   const std::vector<double> & get_weights() const { return mWeights; }
-  const std::vector<int> & get_sorted_domains() const { return mSortedDomains; }
+  const DomainsOfPoint & get_domains() const { return mDomains; }
 private:
   bool mOwned;
   std::vector<stk::mesh::Entity> mNodes;
   std::vector<double> mWeights;
-  std::vector<int> mSortedDomains;
+  DomainsOfPoint mDomains;
 };
 
 class InterpolationPoint
@@ -51,7 +51,7 @@ private:
 
 struct EdgeIntersection
 {
-  EdgeIntersection(const IntersectionPoint & intersectionPt);
+  EdgeIntersection(const DomainInfo & domainInfo, const IntersectionPoint & intersectionPt);
   std::array<stk::mesh::Entity,2> nodes;
   double crossingLocation;
   InterfaceID interface;
@@ -66,10 +66,12 @@ bool any_entity_in_first_vector_is_contained_in_second_sorted_vector(const std::
   return false;
 }
 
-typedef std::function<bool(const std::vector<stk::mesh::Entity> &, const std::vector<int> &)> IntersectionPointFilter;
+typedef std::function<bool(const std::vector<stk::mesh::Entity> &, const DomainsOfPoint &)> IntersectionPointFilter;
 
-bool first_sorted_vector_of_domains_contains_all_domains_in_second_vector(const std::vector<int> & firstVec, const std::vector<int> & secondVec);
-bool domains_already_snapped_to_node_are_also_at_intersection_point(const NodeToCapturedDomainsMap & nodesToCapturedDomains, stk::mesh::Entity node, const std::vector<int> & intersectionPointDomains);
+bool domains_already_snapped_to_node_are_also_at_intersection_point(const DomainInfo & domainInfo,
+    const NodeToCapturedDomainsMap & nodesToCapturedDomains,
+    stk::mesh::Entity node,
+    const DomainsOfPoint & intersectionPointDomains);
 std::string debug_output(const stk::mesh::BulkData & mesh, const IntersectionPoint & intersectionPoint);
 
 IntersectionPointFilter keep_all_intersection_points_filter();

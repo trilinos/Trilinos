@@ -10,13 +10,17 @@
 #include <Akri_Surface_Parser.hpp>
 
 #include <Akri_FacetFileSurface.hpp>
+#include <Akri_FeatureCapture_Parser.hpp>
+#include <Akri_LevelSet_Parser.hpp>
 #include <Akri_MeshBlockSkinSurface.hpp>
 
 #include <Akri_AnalyticSurf.hpp>
+#include <Akri_AuxMetaData.hpp>
 #include <Akri_BoundingBox.hpp>
 #include <Akri_Parser.hpp>
 #include <Akri_Surface.hpp>
 
+#include <stk_mesh/base/Field.hpp>
 #include <stk_mesh/base/MetaData.hpp>
 #include <stk_util/diag/Timer.hpp>
 #include <stk_util/environment/RuntimeDoomed.hpp>
@@ -25,7 +29,10 @@
 #include <Akri_YAML.hpp>
 
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace krino {
 namespace {
@@ -45,10 +52,11 @@ protected:
     return Parser::Node(YAML::Load(yamlText));
   }
 
-  std::shared_ptr<Surface> parse_surface(const std::string & yamlText) const
+  std::shared_ptr<Surface> parse_surface(const std::string & yamlText,
+      const FacetedSurfaceSharpFeatures & facetedFeatures = FacetedSurfaceSharpFeatures{}) const
   {
     Parser::Node node = make_node(yamlText);
-    return Surface_Parser::parse(node, meta, lsTimer);
+    return Surface_Parser::parse(node, meta, lsTimer, facetedFeatures);
   }
 
   template <class SurfaceType>
@@ -723,7 +731,7 @@ TEST_F(SurfaceParserTest, MeshBlockSkinWithBlockOrBlocks_isAMeshBlockSkinSurface
   for (const std::string blocks : {"  block: block_1\n", "  blocks: [block_1, block_2]\n"})
   {
     auto surface = parse_and_cast<MeshBlockSkinSurface>(
-        "mesh_block_skin:\n  filename: parts.g\n" + blocks + "  sign: -1\n  sharp_feature_angle: 135\n");
+        "mesh_block_skin:\n  filename: parts.g\n" + blocks + "  sign: -1\n");
     EXPECT_NE(nullptr, surface) << blocks;
   }
 }
@@ -760,40 +768,192 @@ facets:
   }
 }
 
-// Sharp features are off unless sharp_feature_angle is given, with or without open boundary edges
-// as features.
-TEST_F(SurfaceParserTest, FacetsWithSharpFeatureAngle_haveSharpFeatures)
+TEST_F(SurfaceParserTest, FacetsSignMethod_setsTheSurfacesSignMethod)
 {
-  const std::string facets = "facets:\n  filename: dummy.ply\n  format: PLY\n";
-  for (const std::string options : {"",
-           "  sharp_feature_angle: 135\n",
-           "  sharp_feature_angle: 135\n  open_boundary_edges_are_sharp_features: true\n"})
+  const std::string facets = "facets:\n  filename: dummy.stl\n  format: STL\n";
+  const auto byDefault = std::dynamic_pointer_cast<FacetFileSurface>(parse_surface(facets));
+  ASSERT_NE(nullptr, byDefault);
+  EXPECT_EQ(FacetedSurfaceSignMethod::PSEUDO_NORMAL, byDefault->get_sign_method());
+
+  const std::vector<std::pair<std::string, FacetedSurfaceSignMethod>> valuesAndMethods{
+      {"pseudo_normal", FacetedSurfaceSignMethod::PSEUDO_NORMAL},
+      {"winding_number", FacetedSurfaceSignMethod::WINDING_NUMBER},
+      {"Winding_Number", FacetedSurfaceSignMethod::WINDING_NUMBER}};
+  for (const auto & [value, method] : valuesAndMethods)
   {
     const unsigned oldDoomedCount = stk::get_doomed_count();
-    const auto surface =
-        std::dynamic_pointer_cast<FacetFileSurface>(parse_surface(facets + options));
-    ASSERT_NE(nullptr, surface) << options;
-    EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount) << options;
-    const bool hasSharpFeatures = !options.empty();
-    EXPECT_EQ(hasSharpFeatures, surface->has_edges()) << options;
-    EXPECT_EQ(hasSharpFeatures, surface->has_corners()) << options;
+    const auto surface = std::dynamic_pointer_cast<FacetFileSurface>(parse_surface(facets + "  sign_method: " + value + "\n"));
+    ASSERT_NE(nullptr, surface) << value;
+    EXPECT_EQ(method, surface->get_sign_method()) << value;
+    EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount) << value;
   }
 }
 
-// A sharp feature angle out of range, open boundary edges as features without an angle, and sharp
-// features without merged vertices (an unconnected surface) are input errors.
-TEST_F(SurfaceParserTest, FacetsWithInvalidSharpFeatureOptions_returnsNullAndDooms)
+TEST_F(SurfaceParserTest, FacetsBadSignMethod_returnsNullAndDooms)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  EXPECT_EQ(nullptr, parse_surface("facets:\n  filename: dummy.stl\n  format: STL\n  sign_method: nearest\n"));
+  EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
+}
+
+TEST_F(SurfaceParserTest, MeshBlockSkinSignMethod_setsTheSurfacesSignMethod)
+{
+  const auto surface = parse_and_cast<MeshBlockSkinSurface>(
+      "mesh_block_skin:\n  filename: parts.g\n  block: block_1\n  sign_method: winding_number\n");
+  ASSERT_NE(nullptr, surface);
+  EXPECT_EQ(FacetedSurfaceSignMethod::WINDING_NUMBER, surface->get_sign_method());
+}
+
+namespace {
+FacetedSurfaceSharpFeatures faceted_features(const std::optional<FacetedSurfaceFeatureAngle> angle, const bool areBoundaryEdgesFeatures)
+{
+  FacetedSurfaceSharpFeatures features;
+  features.featureAngle = angle;
+  features.areBoundaryEdgesFeatures = areBoundaryEdgesFeatures;
+  return features;
+}
+}
+
+// Faceted surfaces have sharp features only as the region gives them to a bounding surface: at its feature angle, or
+// at its open boundary edges.  The surface options sharp_feature_angle and open_boundary_edges_are_sharp_features
+// are no longer read.
+TEST_F(SurfaceParserTest, FacetsWithRegionFeatureAngleOrBoundaryEdges_haveSharpFeatures)
 {
   const std::string facets = "facets:\n  filename: dummy.ply\n  format: PLY\n";
-  for (const std::string options : {"  sharp_feature_angle: 0\n",
-           "  sharp_feature_angle: 180\n",
-           "  sharp_feature_angle: -30\n",
-           "  open_boundary_edges_are_sharp_features: true\n",
-           "  sharp_feature_angle: 135\n  merge_coincident_vertices: false\n"})
+  const FacetedSurfaceFeatureAngle angle{135., false};
+  struct Case { std::string options; FacetedSurfaceSharpFeatures features; bool hasSharpFeatures; };
+  for (const Case & c : {Case{"", faceted_features(std::nullopt, false), false},
+           Case{"  sharp_feature_angle: 135\n  open_boundary_edges_are_sharp_features: true\n", faceted_features(std::nullopt, false), false},
+           Case{"", faceted_features(angle, false), true},
+           Case{"", faceted_features(std::nullopt, true), true},
+           Case{"", faceted_features(angle, true), true}})
   {
     const unsigned oldDoomedCount = stk::get_doomed_count();
-    EXPECT_EQ(nullptr, parse_surface(facets + options)) << options;
-    EXPECT_GT(stk::get_doomed_count(), oldDoomedCount) << options;
+    const auto surface = std::dynamic_pointer_cast<FacetFileSurface>(parse_surface(facets + c.options, c.features));
+    ASSERT_NE(nullptr, surface) << c.options;
+    EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount) << c.options;
+    EXPECT_EQ(c.hasSharpFeatures, surface->has_edges()) << c.options;
+    EXPECT_EQ(c.hasSharpFeatures, surface->has_corners()) << c.options;
+  }
+}
+
+// Without merged vertices (an unconnected surface) a faceted surface cannot have sharp features: unless the input
+// asked for them it simply has none, but sharp features asked for (faceted_surface_features gave sharp_features on),
+// or boundary edges as features, are input errors.
+TEST_F(SurfaceParserTest, UnconnectedFacets_noSharpFeaturesAtDefaultAngleErrorIfAskedFor)
+{
+  const std::string facets = "facets:\n  filename: dummy.ply\n  format: PLY\n  merge_coincident_vertices: false\n";
+  {
+    const unsigned oldDoomedCount = stk::get_doomed_count();
+    const auto surface = std::dynamic_pointer_cast<FacetFileSurface>(
+        parse_surface(facets, faceted_features(FacetedSurfaceFeatureAngle{135., false}, false)));
+    ASSERT_NE(nullptr, surface);
+    EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+    EXPECT_FALSE(surface->has_corners());
+  }
+  for (const FacetedSurfaceSharpFeatures & features :
+      {faceted_features(FacetedSurfaceFeatureAngle{135., true}, false), faceted_features(std::nullopt, true)})
+  {
+    const unsigned oldDoomedCount = stk::get_doomed_count();
+    EXPECT_EQ(nullptr, parse_surface(facets, features));
+    EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
+  }
+}
+
+// What the faceted bounding surfaces of a region have, from parsing its bounding_surfaces with the region's feature
+// options, as the region setup does (a fresh meta data per region, for the surfaces' names).
+FacetedBoundingSurfaceFeatures parse_bounding_surfaces_of_region(const std::string & regionYaml, const stk::diag::Timer & timer)
+{
+  stk::mesh::MetaData regionMeta(3);
+  auto & coords = regionMeta.declare_field<double>(stk::topology::NODE_RANK, "coordinates", 1);
+  stk::mesh::put_field_on_mesh(coords, regionMeta.universal_part(), 3, nullptr);
+  regionMeta.set_coordinate_field(&coords);
+  AuxMetaData::get_or_create(regionMeta);
+  const Parser::Node regionNode(YAML::Load(regionYaml));
+  return BoundingSurface_Parser::parse(regionNode, regionMeta, timer, FeatureCapture_Parser::parse(regionNode));
+}
+
+std::string facets_bounding_surface(const std::string & name, const bool mergeVertices)
+{
+  return "- name: " + name + "\n  facets:\n    filename: " + name + ".ply\n    format: PLY\n" +
+      (mergeVertices ? "" : "    merge_coincident_vertices: false\n");
+}
+
+// The faceted bounding surfaces have features only when asked for: sharp features at the region's angle if one of
+// them is connected; open boundary edges or the junctions of two or more connected surfaces as topological
+// features.  An unconnected surface has none, an error only if they were asked for.
+TEST_F(SurfaceParserTest, BoundingSurfacesOfRegion_featuresTheFacetedSurfacesHave)
+{
+  struct Case { std::string region; bool hasSharpFeaturesAtAngle; bool hasTopologicalFeatures; bool isError; };
+  const std::string merged1 = facets_bounding_surface("B1", true);
+  const std::string merged2 = facets_bounding_surface("B2", true);
+  const std::string unmerged = facets_bounding_surface("U", false);
+  const std::string sharp = "faceted_surface_features:\n  sharp_features: on\n";
+  const std::string junctions = "faceted_surface_features:\n  domain_junctions: on\n";
+  for (const Case & c : {Case{"bounding_surfaces:\n" + merged1, false, false, false},
+           Case{"bounding_surfaces:\n" + merged1 + merged2, false, false, false},
+           Case{sharp + "bounding_surfaces:\n" + merged1, true, false, false},
+           Case{"faceted_surface_features: on\nbounding_surfaces:\n" + merged1 + merged2, true, true, false},
+           Case{"bounding_surfaces:\n" + unmerged, false, false, false},
+           Case{"sharp_feature_angle: 120\nbounding_surfaces:\n" + unmerged, false, false, false},
+           Case{sharp + "bounding_surfaces:\n" + unmerged, false, false, true},
+           Case{"faceted_surface_features:\n  boundary_edges: on\nbounding_surfaces:\n" + merged1, false, true, false},
+           Case{"sharp_feature_angle: off\n" + sharp + "bounding_surfaces:\n" + merged1, false, false, false},
+           Case{junctions + "bounding_surfaces:\n" + merged1 + merged2, false, true, false},
+           Case{junctions + "bounding_surfaces:\n" + merged1 + unmerged, false, false, true}})
+  {
+    const unsigned oldDoomedCount = stk::get_doomed_count();
+    const FacetedBoundingSurfaceFeatures found = parse_bounding_surfaces_of_region(c.region, lsTimer);
+    EXPECT_EQ(c.hasSharpFeaturesAtAngle, found.hasSharpFeaturesAtAngle) << c.region;
+    EXPECT_EQ(c.hasTopologicalFeatures, found.hasTopologicalFeatures) << c.region;
+    EXPECT_EQ(c.isError, stk::get_doomed_count() > oldDoomedCount) << c.region;
+  }
+}
+
+// faceted_surface_features: domain_junctions gives the faceted bounding surfaces the features where their domains
+// meet, without a feature angle, if there are two or more, and leaves other surfaces alone.
+TEST_F(SurfaceParserTest, CaptureFeaturesWhereFacetedDomainsMeet_twoFacetsSurfacesHaveSharpFeatures)
+{
+  const std::vector<std::pair<std::string, std::shared_ptr<Surface>>> namedSurfaces{
+      {"B1", parse_surface("facets:\n  filename: dummy1.ply\n  format: PLY\n")},
+      {"B2", parse_surface("facets:\n  filename: dummy2.ply\n  format: PLY\n")},
+      {"S", parse_surface("sphere:\n  center: [0, 0, 0]\n  radius: 1\n")}};
+  for (auto & [name, surface] : namedSurfaces)
+    ASSERT_NE(nullptr, surface) << name;
+  EXPECT_FALSE(namedSurfaces[0].second->has_sharp_features());
+
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  EXPECT_TRUE(BoundingSurface_Parser::capture_features_where_faceted_domains_meet(namedSurfaces, false));
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+  for (unsigned i = 0; i < 2; ++i)
+  {
+    EXPECT_TRUE(namedSurfaces[i].second->has_edges());
+    EXPECT_TRUE(namedSurfaces[i].second->has_corners());
+  }
+  EXPECT_FALSE(namedSurfaces[2].second->has_sharp_features());
+}
+
+// With fewer than two connected, unmoving faceted surfaces there are no junctions.  An unconnected or moving one is
+// left out, an input error only if domain_junctions was given.
+TEST_F(SurfaceParserTest, CaptureFeaturesWhereFacetedDomainsMeetWithoutTwoValidSurfaces_noJunctionsErrorIfGiven)
+{
+  const std::string facets = "facets:\n  filename: dummy.ply\n  format: PLY\n";
+  const std::string sphere = "sphere:\n  center: [0, 0, 0]\n  radius: 1\n";
+  for (const std::string & other : {sphere,
+           facets + "  merge_coincident_vertices: false\n",
+           facets + "  motion:\n    translational_velocity: [1, 0, 0]\n"})
+  {
+    for (const bool isOptionGiven : {false, true})
+    {
+      const std::vector<std::pair<std::string, std::shared_ptr<Surface>>> namedSurfaces{
+          {"B1", parse_surface(facets)}, {"B2", parse_surface(other)}};
+      ASSERT_NE(nullptr, namedSurfaces[1].second) << other;
+      const unsigned oldDoomedCount = stk::get_doomed_count();
+      EXPECT_FALSE(BoundingSurface_Parser::capture_features_where_faceted_domains_meet(namedSurfaces, isOptionGiven)) << other;
+      const bool isError = isOptionGiven && other != sphere;
+      EXPECT_EQ(isError, stk::get_doomed_count() > oldDoomedCount) << other << isOptionGiven;
+      EXPECT_FALSE(namedSurfaces[0].second->has_sharp_features()) << other;
+    }
   }
 }
 

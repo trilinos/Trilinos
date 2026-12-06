@@ -12,7 +12,7 @@ TRIBITS_ADD_LIBRARY(
   krino_contour_lib
   HEADERS ${HEADERS}
   SOURCES ${SOURCES}
-  DEPLIBS krino_foundation_lib krino_surface_lib krino_math_utils_lib krino_mesh_utils_lib krino_quality_metric_lib krino_refinement_lib krino_geometry_lib krino_diagwriter_lib)
+  DEPLIBS krino_foundation_lib krino_surface_lib krino_faceted_surface_lib krino_math_utils_lib krino_mesh_utils_lib krino_quality_metric_lib krino_refinement_lib krino_geometry_lib krino_diagwriter_lib)
 
 INSTALL(FILES ${HEADERS} DESTINATION
     ${${PROJECT_NAME}_INSTALL_INCLUDE_DIR}/krino_contour_lib)

@@ -8,7 +8,6 @@
 
 #include <Akri_SharpFeatureLeafUtils.hpp>
 
-#include <Akri_SharpFeatureIntersectionPoints.hpp>
 
 namespace krino {
 
@@ -45,53 +44,61 @@ void fill_entity_of_weights_above_tolerance(const std::vector<double> & weights,
     weight /= sumEntityWeights;
 }
 
-LocationOnTetFace locate_crossing_on_tet_face(const stk::math::Vector3d & faceCoords, const double edgeTol)
+LocationOnTetFace locate_crossing_on_tet_face(const stk::math::Vector3d & faceCoords,
+    const CaptureTolerance & tolerance,
+    const TetFaceInMeshEntity & face)
 {
-  const std::array<double, 3> faceWeights{{1. - faceCoords[0] - faceCoords[1], faceCoords[0], faceCoords[1]}};
-  int numWeightsWithinTol = 0;
-  int iWeightWithinTol = -1;
+  const std::vector<double> faceWeights{1. - faceCoords[0] - faceCoords[1], faceCoords[0], faceCoords[1]};
+  int numNearFacets = 0;
+  int iNearFacet = -1;
   for (int i = 0; i < 3; ++i)
   {
-    if (faceWeights[i] <= edgeTol)
+    if (tolerance.is_near_facet_of_simplex(face.nodeCoords, faceWeights, i, face.meshEntityCoords))
     {
-      ++numWeightsWithinTol;
-      iWeightWithinTol = i;
+      ++numNearFacets;
+      iNearFacet = i;
     }
   }
-  if (numWeightsWithinTol == 0) return {TetFaceCrossingLocation::INSIDE, {{-1, -1}}};
-  if (numWeightsWithinTol == 1)
-    return {TetFaceCrossingLocation::NEAR_EDGE, {{(iWeightWithinTol + 1) % 3, (iWeightWithinTol + 2) % 3}}};
+  if (numNearFacets == 0) return {TetFaceCrossingLocation::INSIDE, {{-1, -1}}};
+  if (numNearFacets == 1)
+    return {TetFaceCrossingLocation::NEAR_EDGE, {{(iNearFacet + 1) % 3, (iNearFacet + 2) % 3}}};
   return {TetFaceCrossingLocation::NEAR_NODE, {{-1, -1}}};
 }
 
-bool some_node_captures_point_domains(const std::vector<const std::vector<int> *> & nodesSortedDomains,
-    const std::vector<int> & sortedPointDomains)
+bool some_node_captures_point_domains(const DomainInfo & domainInfo,
+    const std::vector<const DomainsOfPoint *> & nodesDomains,
+    const DomainsOfPoint & pointDomains)
 {
-  for (const std::vector<int> * nodeDomains : nodesSortedDomains)
-    if (nodeDomains->size() > sortedPointDomains.size() &&
-        node_domains_capture_point_domains(*nodeDomains, sortedPointDomains))
+  const int pointSum = sum_of_codimensions_of_domains(domainInfo, pointDomains);
+  for (const DomainsOfPoint * nodeDomains : nodesDomains)
+    if (sum_of_codimensions_of_domains(domainInfo, *nodeDomains) > pointSum &&
+        do_node_domains_capture_point_domains(domainInfo, *nodeDomains, pointDomains))
       return true;
   return false;
 }
 
-bool tet_face_point_is_captured(const std::array<const std::vector<int> *, 3> & faceNodesSortedDomains,
+bool tet_face_point_is_captured(const DomainInfo & domainInfo,
+    const std::array<const DomainsOfPoint *, 3> & faceNodesDomains,
     const stk::math::Vector3d & faceCoords,
-    const std::vector<int> & sortedPointDomains,
-    const double edgeTol)
+    const DomainsOfPoint & pointDomains,
+    const CaptureTolerance & tolerance,
+    const TetFaceInMeshEntity & face)
 {
-  if (some_node_captures_point_domains(
-          {faceNodesSortedDomains[0], faceNodesSortedDomains[1], faceNodesSortedDomains[2]}, sortedPointDomains))
+  if (some_node_captures_point_domains(domainInfo, {faceNodesDomains[0], faceNodesDomains[1], faceNodesDomains[2]}, pointDomains))
     return true;
-  const std::array<double, 3> faceWeights{{1. - faceCoords[0] - faceCoords[1], faceCoords[0], faceCoords[1]}};
+  const std::vector<double> faceWeights{1. - faceCoords[0] - faceCoords[1], faceCoords[0], faceCoords[1]};
   std::array<bool, 3> nodeHasDomains;
   for (int i = 0; i < 3; ++i)
-    nodeHasDomains[i] = node_domains_capture_point_domains(*faceNodesSortedDomains[i], sortedPointDomains);
+    nodeHasDomains[i] = do_node_domains_capture_point_domains(domainInfo, *faceNodesDomains[i], pointDomains);
   for (int i = 0; i < 3; ++i)
   {
-    if (nodeHasDomains[i] && faceWeights[i] >= 1. - edgeTol) return true;
+    if (nodeHasDomains[i] && tolerance.is_at_vertex_of_simplex(face.nodeCoords, faceWeights, i, face.meshEntityCoords))
+      return true;
     const int j = (i + 1) % 3;
     const int opposite = (i + 2) % 3;
-    if (nodeHasDomains[i] && nodeHasDomains[j] && faceWeights[opposite] <= edgeTol) return true;
+    if (nodeHasDomains[i] && nodeHasDomains[j] &&
+        tolerance.is_near_facet_of_simplex(face.nodeCoords, faceWeights, opposite, face.meshEntityCoords))
+      return true;
   }
   return false;
 }

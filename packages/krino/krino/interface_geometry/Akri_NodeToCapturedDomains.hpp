@@ -8,6 +8,7 @@
 
 #ifndef KRINO_INCLUDE_AKRI_NODETOCAPTUREDDOMAINS_H_
 #define KRINO_INCLUDE_AKRI_NODETOCAPTUREDDOMAINS_H_
+#include <Akri_DomainInfo.hpp>
 #include <stk_mesh/base/BulkData.hpp>
 #include <stk_mesh/base/Entity.hpp>
 #include <map>
@@ -15,7 +16,7 @@
 
 namespace krino {
 
-typedef std::map<stk::mesh::Entity, std::vector<int>> NodeToCapturedDomainsMap;
+typedef std::map<stk::mesh::Entity, DomainsOfPoint> NodeToCapturedDomainsMap;
 
 void communicate_node_captured_domains_for_given_nodes(const stk::mesh::BulkData & mesh,
     const std::vector<stk::mesh::Entity> & nodes,

@@ -3,7 +3,9 @@
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_CDFEM_Support.hpp>
 #include <Akri_FieldRef.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_ChildNodeCreator.hpp>
+#include <Akri_MeshFieldAccess.hpp>
+#include <Akri_StkMeshEntities.hpp>
 #include <Akri_Phase_Support.hpp>
 #include <Akri_SimplexGradient.hpp>
 #include <stk_math/StkVector.hpp>

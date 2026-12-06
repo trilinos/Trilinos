@@ -1,6 +1,6 @@
 #include <Akri_AllReduce.hpp>
-#include <Akri_MeshHelpers.hpp>
 #include <gtest/gtest.h>
+#include <vector>
 
 #include <Akri_MeshSpecs.hpp>
 #include <Akri_SideAttachedElements.hpp>
@@ -105,5 +105,43 @@ TEST_F(SideAttachedTriElements, meshWithClusterOf2AndClusterOf4tris_numNotInLarg
   test_num_elements_not_in_largest_group_of_selected_side_attached_elements(elemSelector, 2);
 }
 
+
+
+// TwoRegularTetsSharingNodeAtOrigin: the tets share only a node, so they are two side-attached groups of 1
+// element.  Tet 1 (centroid -0.5,-0.5,-0.5) has the smaller centroid and the larger id, so that breaking
+// the tie by centroid keeps it, independently of the ids and of the processor of each tet.
+class TwoGroupsOfOneTet : public StkMeshTetFixture
+{
+protected:
+  void build(const std::vector<int> & ownersOn2Procs)
+  {
+    set_valid_proc_sizes_for_test({1, 2});
+    build_mesh_from_spec(meshSpec, {{2, ownersOn2Procs}});
+  }
+
+  void expect_only_tet_0_is_not_in_the_largest_group()
+  {
+    const std::vector<stk::mesh::Entity> notInLargestGroup =
+        find_owned_elements_that_are_not_in_the_largest_group_of_selected_side_attached_elements(mMesh, mMesh.mesh_meta_data().universal_part());
+    const std::vector<stk::mesh::Entity> expected = is_owned_element(0) ? std::vector<stk::mesh::Entity>{get_assigned_element_for_index(0)} : std::vector<stk::mesh::Entity>{};
+    EXPECT_EQ(expected, notInLargestGroup);
+  }
+
+  TwoRegularTetsSharingNodeAtOrigin meshSpec;
+};
+
+TEST_F(TwoGroupsOfOneTet, largestGroupTie_keepsTheGroupWithTheSmallestCentroid)
+{
+  build({0, 1});
+  if (!is_valid_proc_size_for_test()) return;
+  expect_only_tet_0_is_not_in_the_largest_group();
+}
+
+TEST_F(TwoGroupsOfOneTet, largestGroupTieWithTetsOnTheOtherProcessors_keepsTheGroupWithTheSmallestCentroid)
+{
+  build({1, 0});
+  if (!is_valid_proc_size_for_test()) return;
+  expect_only_tet_0_is_not_in_the_largest_group();
+}
 
 }

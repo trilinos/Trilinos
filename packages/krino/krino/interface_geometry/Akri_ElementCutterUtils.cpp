@@ -8,7 +8,7 @@
 
 #include <Akri_FieldRef.hpp>
 #include <Akri_MathUtil.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_StkMeshEntities.hpp>
 #include <krino/geometry/Akri_Triangle.hpp>
 #include <Akri_Element_Intersections.hpp>
 #include <Akri_ElementCutterUtils.hpp>
@@ -35,9 +35,9 @@ static ElementIntersectionPointFilter build_element_intersection_filter(const st
     const IntersectionPointFilter & intersectionPointFilter)
 {
   auto filter =
-  [&nodes, &intersectionPointFilter](const std::vector<int> & intersectionPointSortedDomains)
+  [&nodes, &intersectionPointFilter](const DomainsOfPoint & intersectionPointDomains)
   {
-    return intersectionPointFilter(nodes, intersectionPointSortedDomains);
+    return intersectionPointFilter(nodes, intersectionPointDomains);
   };
   return filter;
 }
@@ -56,7 +56,7 @@ static void append_intersection_points_from_interior(const ParametricElement & p
   for (auto & interiorIntersection : interiorIntersections)
   {
     fill_nodal_shape_functions(parametricElement, interiorIntersection.parametricCoords, intersectionPointWeights);
-    intersectionPoints.emplace_back(intersectionPointIsOwned, intersectionPointNodes, intersectionPointWeights, interiorIntersection.sortedDomains);
+    intersectionPoints.emplace_back(intersectionPointIsOwned, intersectionPointNodes, intersectionPointWeights, interiorIntersection.domains);
   }
 }
 
@@ -250,11 +250,11 @@ void append_closest_point_intersections(std::vector<IntersectionPoint> & interse
     const double areaSqZero = 0.25 * tol * lenScaleSq * lenScaleSq;
     STK_ThrowRequire(elemIntersectionPoints.size() == 3 || elemIntersectionPoints.size() == 4);
 
-    const auto intersectionPointSortedDomains = intersectionPoints[intersectIds[0]].get_sorted_domains();
+    const DomainsOfPoint intersectionPointSortedDomains = intersectionPoints[intersectIds[0]].get_domains();
 
     for(unsigned i=1; i<intersectIds.size(); i++)
     {
-      STK_ThrowRequire(intersectionPointSortedDomains == intersectionPoints[intersectIds[i]].get_sorted_domains());
+      STK_ThrowRequire(intersectionPointSortedDomains == intersectionPoints[intersectIds[i]].get_domains());
     }
 
     std::vector<stk::mesh::Entity> elemNodes;

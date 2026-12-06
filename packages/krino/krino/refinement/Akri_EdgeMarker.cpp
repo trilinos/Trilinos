@@ -1,6 +1,6 @@
 #include <Akri_EdgeMarker.hpp>
 #include <Akri_EdgeMarkerUtils.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshConnectivity.hpp>
 
 #include <stk_mesh/base/BulkData.hpp>
 #include <stk_mesh/base/MetaData.hpp>

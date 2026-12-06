@@ -13,6 +13,7 @@
 #include <Akri_FieldRef.hpp>
 #include <stk_math/StkVector.hpp>
 #include <stk_util/diag/Timer.hpp>
+#include <Akri_StkMeshEntities.hpp>
 
 namespace krino {
 
@@ -20,7 +21,6 @@ class SubElement;
 class Mesh_Element;
 class AuxMetaData;
 class ParallelErrorMessage;
-struct StkMeshEntities;
 
 enum Enum_Fast_Marching_Node_Status{STATUS_UNUSED=0, STATUS_INITIAL, STATUS_ACCEPTED, STATUS_TRIAL, STATUS_FAR};
 

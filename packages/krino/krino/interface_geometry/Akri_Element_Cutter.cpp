@@ -17,7 +17,8 @@
 #include <Akri_Element_Cutter.hpp>
 #include <Akri_Element_Intersections.hpp>
 #include <Akri_Intersection_Points.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_TopologyData.hpp>
 #include <Akri_Plane_Intersections.hpp>
 #include <stk_util/util/ReportHandler.hpp>
 
@@ -73,20 +74,6 @@ bool sorted_domains_form_quadruple_point(const bool is_one_interface_per_phase, 
   return !is_one_interface_per_phase || sortedDomains.size() == 4;
 }
 
-void fill_tetrahedron_face_surface_intersection_points(const int iFace, const Cutting_Surface * surf0, const Cutting_Surface * surf1, const std::vector<int> & sortedDomains, std::vector<ElementIntersection> & intersections)
-{
-  stk::math::Vector3d intersectionPoint;
-  if (find_intersection_of_two_planes_and_side_of_tet(iFace, surf0->get_plane(), surf1->get_plane(), intersectionPoint))
-    intersections.emplace_back(intersectionPoint, sortedDomains);
-}
-
-void fill_tetrahedron_interior_surface_intersection_points(const Cutting_Surface * surf0, const Cutting_Surface * surf1, const Cutting_Surface * surf2, const std::vector<int> & sortedDomains, std::vector<ElementIntersection> & intersections)
-{
-  stk::math::Vector3d intersectionPoint;
-  if (find_intersection_of_three_planes_within_tet(surf0->get_plane(), surf1->get_plane(), surf2->get_plane(), intersectionPoint))
-    intersections.emplace_back(intersectionPoint, sortedDomains);
-}
-
 std::string Element_Cutter::visualize_cutting_surfaces(const ParametricElement & parametricElem, const InterfaceToSurface & cuttingSurfaces)
 {
   const stk::topology topology = parametricElem.get_topology();
@@ -130,7 +117,7 @@ void Element_Cutter::fill_triangle_interior_intersection_points(const ElementInt
     {
       fill_sorted_domains(is_one_ls_per_phase(), interfacesWithCuttingSurface[index0], interfacesWithCuttingSurface[index1], sortedDomains);
       if (alreadyFound.find(sortedDomains) == alreadyFound.end() &&
-          intersectionPointFilter(sortedDomains) &&
+          intersectionPointFilter(domains_of_point_from_surfaces(sortedDomains)) &&
           sorted_domains_form_triple_point(is_one_ls_per_phase(), sortedDomains))
       {
         alreadyFound.insert(sortedDomains);
@@ -139,7 +126,7 @@ void Element_Cutter::fill_triangle_interior_intersection_points(const ElementInt
         if (find_intersection_of_two_2D_planes_within_tri(plane0, plane1, intersectionPoint) &&
             intersection_point_is_real(intersectionPoint, sortedDomains))
         {
-          intersections.emplace_back(intersectionPoint, sortedDomains);
+          intersections.emplace_back(intersectionPoint, domains_of_point_from_surfaces(sortedDomains));
         }
       }
     }
@@ -216,7 +203,7 @@ void Element_Cutter::append_tetrahedron_face_interior_intersections(const std::a
   std::vector<int> sortedDomains;
   fill_sorted_domains(is_one_ls_per_phase(), interface1, interface2, sortedDomains);
   if (sorted_domains_form_triple_point(is_one_ls_per_phase(), sortedDomains) &&
-      intersectionPointFilter(sortedDomains))
+      intersectionPointFilter(domains_of_point_from_surfaces(sortedDomains)))
   {
     const stk::math::Plane3d & plane0 = cutting_surfaces.at(interface1)->get_plane();
     const stk::math::Plane3d & plane1 = cutting_surfaces.at(interface2)->get_plane();
@@ -228,7 +215,7 @@ void Element_Cutter::append_tetrahedron_face_interior_intersections(const std::a
       {
         const stk::math::Vector3d faceCoords =
             triangle_parametric_coordinates_of_projected_point(faceNodes, intersectionPoint);
-        if (within_tri_bounds(faceCoords)) intersections.emplace_back(faceCoords, sortedDomains);
+        if (within_tri_bounds(faceCoords)) intersections.emplace_back(faceCoords, domains_of_point_from_surfaces(sortedDomains));
       }
     }
   }
@@ -252,7 +239,7 @@ void Element_Cutter::fill_tetrahedron_interior_intersection_points(const Element
       {
         fill_sorted_domains(is_one_ls_per_phase(), interfacesWithCuttingSurface[index0], interfacesWithCuttingSurface[index1], interfacesWithCuttingSurface[index2], sortedDomains);
         if (alreadyFound.find(sortedDomains) == alreadyFound.end() &&
-            intersectionPointFilter(sortedDomains) &&
+            intersectionPointFilter(domains_of_point_from_surfaces(sortedDomains)) &&
             sorted_domains_form_quadruple_point(is_one_ls_per_phase(), sortedDomains))
         {
           alreadyFound.insert(sortedDomains);
@@ -262,7 +249,7 @@ void Element_Cutter::fill_tetrahedron_interior_intersection_points(const Element
           if (find_intersection_of_three_planes_within_tet(plane0, plane1, plane2, intersectionPoint) &&
               intersection_point_is_real(intersectionPoint, sortedDomains))
           {
-            intersections.emplace_back(intersectionPoint, sortedDomains);
+            intersections.emplace_back(intersectionPoint, domains_of_point_from_surfaces(sortedDomains));
           }
         }
       }
@@ -274,7 +261,7 @@ static ElementIntersectionPointFilter
 keep_all_intersecion_points_filter()
 {
   auto filter =
-  [](const std::vector<int> & /*intersectionPointSortedDomains*/)
+  [](const DomainsOfPoint & /*intersectionPointDomains*/)
   {
     return true;
   };
@@ -296,7 +283,8 @@ void Element_Cutter::fill_interior_intersections(const ElementIntersectionPointF
     STK_ThrowErrorMsg("Unexepected topology " << topology().name());
 }
 
-std::unique_ptr<Element_Cutter> create_element_cutter(const bool oneLSPerPhase,
+std::unique_ptr<Element_Cutter> create_element_cutter(const DomainInfo & domainInfo,
+    const bool oneLSPerPhase,
     const ParametricElement & parametricElem,
     const std::vector<const CDFEM_Parent_Edge *> & elementParentEdges,
     const std::vector<bool> & areParentEdgesAreOrientedSameAsElementEdges,
@@ -304,9 +292,9 @@ std::unique_ptr<Element_Cutter> create_element_cutter(const bool oneLSPerPhase,
 {
   std::unique_ptr<Element_Cutter> cutter;
   if(oneLSPerPhase)
-    cutter.reset(new One_LS_Per_Phase_Cutter(parametricElem, elementParentEdges, areParentEdgesAreOrientedSameAsElementEdges, intersectingPlanesDiagonalPicker));
+    cutter.reset(new One_LS_Per_Phase_Cutter(domainInfo, parametricElem, elementParentEdges, areParentEdgesAreOrientedSameAsElementEdges, intersectingPlanesDiagonalPicker));
   else
-    cutter.reset(new LS_Per_Interface_Cutter(parametricElem, elementParentEdges, areParentEdgesAreOrientedSameAsElementEdges, intersectingPlanesDiagonalPicker));
+    cutter.reset(new LS_Per_Interface_Cutter(domainInfo, parametricElem, elementParentEdges, areParentEdgesAreOrientedSameAsElementEdges, intersectingPlanesDiagonalPicker));
 
   return cutter;
 }
@@ -373,7 +361,7 @@ static std::vector< std::array<unsigned,2> > get_element_edge_node_ordinals(cons
   std::vector< std::array<unsigned,2> > elemEdgeNodeOrdinals(numEdges);
   for(unsigned i=0; i < numEdges; ++i)
   {
-    const unsigned * node_ordinals = get_edge_node_ordinals(baseTopology, i);
+    const NodeOrdinals node_ordinals = get_edge_node_ordinals(baseTopology, i);
     elemEdgeNodeOrdinals[i][0] = node_ordinals[0];
     elemEdgeNodeOrdinals[i][1] = node_ordinals[1];
   }
@@ -682,37 +670,34 @@ build_cutting_surface(const ParametricElement & parametricElem,
   return build_tetrahedral_cutting_surface(nodeSigns, nodeParamCoords, intersectingPlanesDiagonalPicker);
 }
 
-bool node_captures_intersection_point_domains(const std::vector<int> & nodeDomains, const std::vector<int> & intersectionPointDomains)
+// Whether the node is on every surface of the intersection point, found as the sorted surfaces that meet there.
+static bool node_captures_intersection_point_surfaces(const DomainInfo & domainInfo,
+    const DomainsOfPoint & nodeDomains,
+    const std::vector<int> & intersectionPointSortedSurfaces)
 {
-  return first_sorted_vector_of_domains_contains_all_domains_in_second_vector(nodeDomains, intersectionPointDomains);
+  return std::all_of(intersectionPointSortedSurfaces.begin(), intersectionPointSortedSurfaces.end(),
+      [&](const int surface) { return is_on_surface(domainInfo, nodeDomains, surface); });
 }
 
-template <class NODEDOMAINS>
-bool any_node_captures_intersection_point_domains(const NODEDOMAINS & nodesSnappedDomains, const std::vector<int> & intersectionPointDomains)
-{
-  if (nodesSnappedDomains.empty())
-    return false;
-  for (auto && nodeSnappedDomains : nodesSnappedDomains)
-    if (node_captures_intersection_point_domains(*nodeSnappedDomains, intersectionPointDomains))
-      return true;
-  return false;
-}
-
-bool intersection_is_already_captured(const std::vector<const std::vector<int>*> & elementNodesSnappedDomains, const std::vector<unsigned> & nodes, const std::vector<int> & intersectionPointDomains)
+static bool intersection_is_already_captured(const DomainInfo & domainInfo,
+    const std::vector<const DomainsOfPoint *> & elementNodesSnappedDomains,
+    const std::vector<unsigned> & nodes,
+    const std::vector<int> & intersectionPointSortedSurfaces)
 {
   if (elementNodesSnappedDomains.empty())
     return false;
   for (auto && node : nodes)
-    if (node_captures_intersection_point_domains(*elementNodesSnappedDomains[node], intersectionPointDomains))
+    if (node_captures_intersection_point_surfaces(domainInfo, *elementNodesSnappedDomains[node], intersectionPointSortedSurfaces))
       return true;
   return false;
 }
 
-LS_Per_Interface_Cutter::LS_Per_Interface_Cutter(const ParametricElement & parametricElem,
+LS_Per_Interface_Cutter::LS_Per_Interface_Cutter(const DomainInfo & domainInfo,
+    const ParametricElement & parametricElem,
     const std::vector<const CDFEM_Parent_Edge *> & parentEdges,
     const std::vector<bool> & areParentEdgesOrientedSameAsElementEdges,
     const std::function<bool(const std::array<unsigned,4> &)> & intersectingPlanesDiagonalPicker)
-  : Element_Cutter(parametricElem)
+  : Element_Cutter(domainInfo, parametricElem)
 {
   for(auto && interface : get_interfaces_present(parentEdges))
   {
@@ -739,7 +724,7 @@ int LS_Per_Interface_Cutter::get_ls_per_interface_phase_at_location(const stk::m
 }
 
 void LS_Per_Interface_Cutter::add_interfaces_with_uncaptured_intersection_within_element(const std::vector<stk::math::Vector3d> & /*elemNodesCoords*/,
-    const std::vector<const std::vector<int> *> & /*elemNodesSnappedDomains*/,
+    const std::vector<const DomainsOfPoint *> & /*elemNodesSnappedDomains*/,
     std::set<InterfaceID> & /*interfacesWithUncapturedCrossings*/) const
 {
   // For LS_Per_Interface_Cutter, internal intersections only happen if there are edge intersections so nothing to do here.
@@ -885,8 +870,9 @@ static void add_triple_point_interfaces(const bool isOneLSPerPhase, const std::v
   }
 }
 
-static void add_interfaces_that_have_uncaptured_intersection_within_sides_of_tet(const std::vector<stk::math::Vector3d> & elemNodesCoords,
-    const std::vector<const std::vector<int>*> & nodesSnappedDomains,
+static void add_interfaces_that_have_uncaptured_intersection_within_sides_of_tet(const DomainInfo & domainInfo,
+    const std::vector<stk::math::Vector3d> & elemNodesCoords,
+    const std::vector<const DomainsOfPoint *> & nodesSnappedDomains,
     const InterfaceToSurface & allSurfaces,
     std::set<InterfaceID> & interfacesWithUncapturedCrossings)
 {
@@ -911,7 +897,7 @@ static void add_interfaces_that_have_uncaptured_intersection_within_sides_of_tet
           {
             topology.face_node_ordinals(iFace, faceNodes);
             const std::array<stk::math::Vector3d,3> faceNodeCoords{elemNodesCoords[faceNodes[0]], elemNodesCoords[faceNodes[1]], elemNodesCoords[faceNodes[2]]};
-            if (intersection_is_already_captured(nodesSnappedDomains, faceNodes, sortedDomains))
+            if (intersection_is_already_captured(domainInfo, nodesSnappedDomains, faceNodes, sortedDomains))
               continue;
             std::vector<stk::math::Vector3d> crossings;
             fill_sharp_edge_crossings_of_triangle(faceNodeCoords,
@@ -936,7 +922,8 @@ static void add_interfaces_that_have_uncaptured_intersection_within_sides_of_tet
   }
 }
 
-static void add_interfaces_that_have_uncaptured_intersection_within_sides_of_tet(const std::vector<const std::vector<int>*> & nodesSnappedDomains,
+static void add_interfaces_that_have_uncaptured_intersection_within_sides_of_tet(const DomainInfo & domainInfo,
+    const std::vector<const DomainsOfPoint *> & nodesSnappedDomains,
     const InterfaceToSurface & allSurfaces,
     std::set<InterfaceID> & interfacesWithUncapturedCrossings)
 {
@@ -960,7 +947,7 @@ static void add_interfaces_that_have_uncaptured_intersection_within_sides_of_tet
           for (int iFace=0; iFace<4; ++iFace)
           {
             topology.face_node_ordinals(iFace, faceNodes);
-            if (!intersection_is_already_captured(nodesSnappedDomains, faceNodes, sortedDomains) &&
+            if (!intersection_is_already_captured(domainInfo, nodesSnappedDomains, faceNodes, sortedDomains) &&
                 find_intersection_of_two_planes_and_side_of_tet(iFace, surface1.second->get_plane(), surface2.second->get_plane(), intersectionPoint) &&
                 intersection_point_is_real(intersectionPoint, allSurfaces, sortedDomains))
               add_triple_point_interfaces(oneLSPerPhase, sortedDomains, interfacesWithUncapturedCrossings);
@@ -971,8 +958,9 @@ static void add_interfaces_that_have_uncaptured_intersection_within_sides_of_tet
   }
 }
 
-static void add_interfaces_that_have_uncaptured_intersection_within_tri(const std::vector<stk::math::Vector3d> & elemNodesCoords,
-    const std::vector<const std::vector<int>*> & nodesSnappedDomains,
+static void add_interfaces_that_have_uncaptured_intersection_within_tri(const DomainInfo & domainInfo,
+    const std::vector<stk::math::Vector3d> & elemNodesCoords,
+    const std::vector<const DomainsOfPoint *> & nodesSnappedDomains,
     const InterfaceToSurface & allSurfaces,
     std::set<InterfaceID> & interfacesWithUncapturedCrossings)
 {
@@ -990,7 +978,7 @@ static void add_interfaces_that_have_uncaptured_intersection_within_tri(const st
       {
         fill_sorted_domains(oneLSPerPhase, surface1.first, surface2.first, sortedDomains);
         if (sorted_domains_form_triple_point(oneLSPerPhase, sortedDomains) &&
-            !intersection_is_already_captured(nodesSnappedDomains, triNodes, sortedDomains) &&
+            !intersection_is_already_captured(domainInfo, nodesSnappedDomains, triNodes, sortedDomains) &&
             find_intersection_of_two_2D_planes_within_tri(surface1.second->get_plane(), surface2.second->get_plane(), intersectionPoint) && // ASSUME THAT PROVIDED TRIANGLE CONTAINED WITHIN PARENT TRIANGLE
             intersection_point_is_real(intersectionPoint, allSurfaces, sortedDomains))
         {
@@ -1004,7 +992,8 @@ static void add_interfaces_that_have_uncaptured_intersection_within_tri(const st
   }
 }
 
-static void add_interfaces_that_have_uncaptured_intersection_within_tri(const std::vector<const std::vector<int>*> & nodesSnappedDomains,
+static void add_interfaces_that_have_uncaptured_intersection_within_tri(const DomainInfo & domainInfo,
+    const std::vector<const DomainsOfPoint *> & nodesSnappedDomains,
     const InterfaceToSurface& allSurfaces,
     std::set<InterfaceID> & interfacesWithUncapturedCrossings)
 {
@@ -1022,7 +1011,7 @@ static void add_interfaces_that_have_uncaptured_intersection_within_tri(const st
       {
         fill_sorted_domains(oneLSPerPhase, surface1.first, surface2.first, sortedDomains);
         if (sorted_domains_form_triple_point(oneLSPerPhase, sortedDomains) &&
-            !intersection_is_already_captured(nodesSnappedDomains, triNodes, sortedDomains) &&
+            !intersection_is_already_captured(domainInfo, nodesSnappedDomains, triNodes, sortedDomains) &&
             find_intersection_of_two_2D_planes_within_tri(surface1.second->get_plane(), surface2.second->get_plane(), intersectionPoint) &&
             intersection_point_is_real(intersectionPoint, allSurfaces, sortedDomains))
           add_triple_point_interfaces(oneLSPerPhase, sortedDomains, interfacesWithUncapturedCrossings);
@@ -1031,39 +1020,41 @@ static void add_interfaces_that_have_uncaptured_intersection_within_tri(const st
   }
 }
 
-static void add_interfaces_that_have_uncaptured_intersection_within_element(const stk::topology & baseTopology,
-    const std::vector<const std::vector<int>*> & nodesSnappedDomains,
+static void add_interfaces_that_have_uncaptured_intersection_within_element(const DomainInfo & domainInfo,
+    const stk::topology & baseTopology,
+    const std::vector<const DomainsOfPoint *> & nodesSnappedDomains,
     const InterfaceToSurface & allSurfaces,
     std::set<InterfaceID> & interfacesWithUncapturedCrossings)
 {
   if (baseTopology == stk::topology::TETRAHEDRON_4)
-    add_interfaces_that_have_uncaptured_intersection_within_sides_of_tet(nodesSnappedDomains, allSurfaces, interfacesWithUncapturedCrossings);
+    add_interfaces_that_have_uncaptured_intersection_within_sides_of_tet(domainInfo, nodesSnappedDomains, allSurfaces, interfacesWithUncapturedCrossings);
   else if (baseTopology == stk::topology::TRIANGLE_3 || baseTopology == stk::topology::TRIANGLE_3_2D)
-    add_interfaces_that_have_uncaptured_intersection_within_tri(nodesSnappedDomains, allSurfaces, interfacesWithUncapturedCrossings);
+    add_interfaces_that_have_uncaptured_intersection_within_tri(domainInfo, nodesSnappedDomains, allSurfaces, interfacesWithUncapturedCrossings);
   else
     STK_ThrowRequireMsg(false, "Unsupported topology " << baseTopology);
 }
 
-static void add_interfaces_that_have_uncaptured_intersection_within_element(const stk::topology & baseTopology,
+static void add_interfaces_that_have_uncaptured_intersection_within_element(const DomainInfo & domainInfo,
+    const stk::topology & baseTopology,
     const std::vector<stk::math::Vector3d> & elemNodesCoords,
-    const std::vector<const std::vector<int>*> & nodesSnappedDomains,
+    const std::vector<const DomainsOfPoint *> & nodesSnappedDomains,
     const InterfaceToSurface & allSurfaces,
     std::set<InterfaceID> & interfacesWithUncapturedCrossings)
 {
   if (baseTopology == stk::topology::TETRAHEDRON_4)
-    add_interfaces_that_have_uncaptured_intersection_within_sides_of_tet(elemNodesCoords, nodesSnappedDomains, allSurfaces, interfacesWithUncapturedCrossings);
+    add_interfaces_that_have_uncaptured_intersection_within_sides_of_tet(domainInfo, elemNodesCoords, nodesSnappedDomains, allSurfaces, interfacesWithUncapturedCrossings);
   else if (baseTopology == stk::topology::TRIANGLE_3 || baseTopology == stk::topology::TRIANGLE_3_2D)
-    add_interfaces_that_have_uncaptured_intersection_within_tri(elemNodesCoords, nodesSnappedDomains, allSurfaces, interfacesWithUncapturedCrossings);
+    add_interfaces_that_have_uncaptured_intersection_within_tri(domainInfo, elemNodesCoords, nodesSnappedDomains, allSurfaces, interfacesWithUncapturedCrossings);
   else
     STK_ThrowRequireMsg(false, "Unsupported topology " << baseTopology);
 }
 
 void One_LS_Per_Phase_Cutter::add_interfaces_with_uncaptured_intersection_within_element(const std::vector<stk::math::Vector3d> & elemNodesCoords,
-    const std::vector<const std::vector<int> *> & elemNodesSnappedDomains,
+    const std::vector<const DomainsOfPoint *> & elemNodesSnappedDomains,
     std::set<InterfaceID> & interfacesWithUncapturedCrossings) const
 {
   // Does not consider uncaptured edge crossings, these should be considered already
-  add_interfaces_that_have_uncaptured_intersection_within_element(topology().base(), elemNodesCoords, elemNodesSnappedDomains, all_cutting_surfaces, interfacesWithUncapturedCrossings);
+  add_interfaces_that_have_uncaptured_intersection_within_element(myDomainInfo, topology().base(), elemNodesCoords, elemNodesSnappedDomains, all_cutting_surfaces, interfacesWithUncapturedCrossings);
 }
 
 bool
@@ -1137,11 +1128,12 @@ bool One_LS_Per_Phase_Cutter::intersection_point_is_real(const stk::math::Vector
   return krino::intersection_point_is_real(intersectionPoint, cutting_surfaces, sortedDomains);
 }
 
-One_LS_Per_Phase_Cutter::One_LS_Per_Phase_Cutter(const ParametricElement & parametricElem,
+One_LS_Per_Phase_Cutter::One_LS_Per_Phase_Cutter(const DomainInfo & domainInfo,
+    const ParametricElement & parametricElem,
     const std::vector<const CDFEM_Parent_Edge *> & parentEdges,
     const std::vector<bool> & areParentEdgesOrientedSameAsElementEdges,
     const std::function<bool(const std::array<unsigned,4> &)> & intersectingPlanesDiagonalPicker)
-  : Element_Cutter(parametricElem)
+  : Element_Cutter(domainInfo, parametricElem)
 {
   std::set<int> edgePhases = get_phases_present_on_edges_and_interior(parentEdges);
   for (int phase1 : edgePhases)
@@ -1160,8 +1152,8 @@ One_LS_Per_Phase_Cutter::One_LS_Per_Phase_Cutter(const ParametricElement & param
   for (auto && interface : get_interfaces_present(parentEdges))
     interfacesWithRealCrossings.insert(interface);
 
-  const std::vector<const std::vector<int>*> emptyNodesSnappedDomains;
-  add_interfaces_that_have_uncaptured_intersection_within_element(topology().base(), emptyNodesSnappedDomains, all_cutting_surfaces, interfacesWithRealCrossings);
+  const std::vector<const DomainsOfPoint *> emptyNodesSnappedDomains;
+  add_interfaces_that_have_uncaptured_intersection_within_element(myDomainInfo, topology().base(), emptyNodesSnappedDomains, all_cutting_surfaces, interfacesWithRealCrossings);
 
   for (auto && interface : interfacesWithRealCrossings)
     cutting_surfaces[interface] = all_cutting_surfaces.at(interface);

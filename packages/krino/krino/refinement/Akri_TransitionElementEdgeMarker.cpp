@@ -13,7 +13,9 @@
 #include <stk_util/util/RemoveIntersection.hpp>
 #include <Akri_Edge.hpp>
 #include <Akri_FieldRef.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshCommunication.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_StkMeshEntities.hpp>
 #include <Akri_Refinement.hpp>
 
 namespace krino {

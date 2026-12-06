@@ -7,6 +7,8 @@
 // license that can be found in the LICENSE file.
 
 #include <Akri_FacetFileReader.hpp>
+
+#include <Akri_FNV1aHash.hpp>
 #include <Akri_DiagWriter.hpp>
 #include <Akri_STLFileParsing.hpp>
 
@@ -371,16 +373,15 @@ private:
   {
     size_t operator()(const stk::math::Vector3d & x) const
     {
-      size_t h = 1469598103934665603ull; // FNV-1a
+      FNV1aHash hash;
       for (unsigned d = 0; d < 3; ++d)
       {
         const double value = (x[d] == 0.) ? 0. : x[d];
         std::uint64_t bits;
         std::memcpy(&bits, &value, sizeof(bits));
-        h ^= bits;
-        h *= 1099511628211ull;
+        hash.add(bits);
       }
-      return h;
+      return hash.value();
     }
   };
 

@@ -12,7 +12,8 @@
 #include <Akri_CDMesh_Utils.hpp>
 #include <Akri_DiagWriter.hpp>
 #include <Akri_FieldRef.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshDebug.hpp>
+#include <Akri_TopologyData.hpp>
 #include <Akri_NodeToCapturedDomains.hpp>
 #include <Akri_ParentsToChildMapper.hpp>
 #include <Akri_LS_Field.hpp>
@@ -113,7 +114,7 @@ void fill_element_parent_edges(const stk::mesh::BulkData & mesh,
   areParentEdgesAreOrientedSameAsElementEdges.assign(numEdges, true);
   for(unsigned i=0; i < numEdges; ++i)
   {
-    const unsigned * edge_node_ordinals = get_edge_node_ordinals(stk_topology, i);
+    const NodeOrdinals edge_node_ordinals = get_edge_node_ordinals(stk_topology, i);
     const CDFEM_Parent_Edge * parent_edge =
         find_parent_edge(mesh, parentEdges, nodes[edge_node_ordinals[0]], nodes[edge_node_ordinals[1]]);
     elementParentEdges[i] = parent_edge;
@@ -452,7 +453,7 @@ build_parent_edges_using_elements(const stk::mesh::BulkData & mesh,
 
       for (unsigned iedge = 0; iedge < numEdges; ++iedge)
       {
-        const unsigned * edge_node_ordinals = get_edge_node_ordinals(topology, iedge);
+        const NodeOrdinals edge_node_ordinals = get_edge_node_ordinals(topology, iedge);
         stk::mesh::Entity node0 = elem_nodes[edge_node_ordinals[0]];
         stk::mesh::Entity node1 = elem_nodes[edge_node_ordinals[1]];
 
