@@ -95,9 +95,13 @@ struct ConformingMeshSnappingOptions
 
 struct ConformingMeshOptions
 {
+  // The communicator is required: the caller chooses it (krino never assumes the
+  // world communicator).
+  explicit ConformingMeshOptions(MPI_Comm comm) : communicator(comm) {}
+
   // An exodus mesh.  Its transient fields are not read.
   std::string fileName;
-  MPI_Comm communicator = MPI_COMM_WORLD;
+  MPI_Comm communicator;
   // The parallel decomposition of the file, or "" if it is already split per
   // processor.
   std::string decompositionMethod = "rib";

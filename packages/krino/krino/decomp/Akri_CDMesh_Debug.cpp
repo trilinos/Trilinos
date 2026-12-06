@@ -22,7 +22,6 @@ namespace krino {
 void
 debug_elem_parts_and_relations(const stk::mesh::BulkData & mesh, const Mesh_Element & elem)
 {
-  const stk::mesh::MetaData & meta = mesh.mesh_meta_data();
   stk::mesh::Entity elem_obj = elem.entity();
 
   krinolog << "Elem: id=" << mesh.identifier(elem_obj) << "\n";

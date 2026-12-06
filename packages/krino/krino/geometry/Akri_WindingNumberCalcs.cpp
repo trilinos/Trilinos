@@ -433,7 +433,7 @@ template <size_t N> const double * read_values(const double * values, std::array
 
 void append_approximation_values(const ClusterApproximation & approx, std::vector<double> & values)
 {
-  const size_t start = values.size();
+  [[maybe_unused]] const size_t start = values.size();
   append_values(approx.center, values);
   append_values(approx.areaN, values);
   append_values(approx.areaNiXj, values);
@@ -445,7 +445,7 @@ void append_approximation_values(const ClusterApproximation & approx, std::vecto
 
 void append_approximation_values(const Cluster2dApproximation & approx, std::vector<double> & values)
 {
-  const size_t start = values.size();
+  [[maybe_unused]] const size_t start = values.size();
   append_values(approx.center, values);
   append_values(approx.areaN, values);
   append_values(approx.areaNiXj, values);

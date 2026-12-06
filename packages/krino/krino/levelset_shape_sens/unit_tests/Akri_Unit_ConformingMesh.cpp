@@ -98,7 +98,7 @@ std::map<stk::mesh::EntityId, double> conforming_mesh_test_node_x(const std::str
 
 ConformingMeshOptions conforming_mesh_test_options(const std::string & fileName, const bool doSnapping = false)
 {
-  ConformingMeshOptions options;
+  ConformingMeshOptions options(MPI_COMM_WORLD);
   options.fileName = fileName;
   options.snapping.doSnapping = doSnapping;
   return options;
