@@ -50,4 +50,6 @@
 /* Defining this to allow the backwards compatibility testing to work. This is not needed for library code */
 #define TEUCHOS_LIB_DLL_EXPORT
 
-/* There is not export stuff used in the remainder subpackage yet. */
+/* The remainder subpackage has no export macro: teuchosremainder is built with
+   TEUCHOS_LIB_EXPORTS_MODE, and its symbols are exported on Windows through
+   CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS. */

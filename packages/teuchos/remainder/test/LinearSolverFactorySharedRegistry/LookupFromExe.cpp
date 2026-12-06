@@ -11,11 +11,9 @@
 /// \brief Lookup side of the shared-registry test.
 ///
 /// The factory this executable looks for is registered only in
-/// RegisterInLibrary.cpp, which is built into a separate shared library.
-/// If the registry ever goes back to being a static data member of the
-/// LinearSolverFactoryRepository class template, then this executable gets its
-/// own copy of that member, PE/COFF never merges the two copies, and the
-/// lookup below fails.
+/// RegisterInLibrary.cpp, which is built into a separate shared library.  See
+/// erasedFactories() in Trilinos_Details_LinearSolverFactory.cpp for why the
+/// registry cannot live in the class template.
 
 #include "Probe.hpp"
 #include "Teuchos_UnitTestHarness.hpp"
