@@ -157,10 +157,10 @@ getLinearSolver (const std::string& packageName, const std::string& solverName);
 /// access that package's solvers, using getLinearSolver() (see above).
 ///
 /// You do not need to worry about "de-registering" a LinearSolverFactory
-/// instance, because there is no way to do it: the registry keeps the factory
-/// until the process exits and never destroys it, since the factory's deleter
-/// belongs to the DLL that created it and that DLL may already be unloaded at
-/// that point (see storeLinearSolverFactory() below).  LinearSolverFactory
+/// instance, because there is no way to do it: the registry never destroys the
+/// factory, since its deleter belongs to the DLL that created it and that DLL
+/// may already be unloaded at exit (see storeLinearSolverFactory() below).
+/// LinearSolverFactory
 /// instances therefore must not hold on to resources that need explicit
 /// deallocation or "finalization," such as MPI_* data structures (that need
 /// to be "freed" before MPI_Finalize() is called) or open file handles.
@@ -339,13 +339,10 @@ bool haveLinearSolverFactoryRunTimeRegistration ();
 
 /// \brief Store a factory in the process-wide type-erased registry.
 ///
-/// LinearSolverFactoryRepository cannot keep its factories in a static data
-/// member of its own class template: every Windows DLL or EXE that
-/// instantiates the template gets a separate copy of that member, so a factory
-/// registered from one image is invisible to a lookup from another.  Both
-/// directions therefore go through this one non-template registry in
-/// teuchosremainder.dll.  See the comment on erasedFactories() in
-/// Trilinos_Details_LinearSolverFactory.cpp.
+/// Both registration and lookup go through this one non-template registry in
+/// teuchosremainder.dll; see the comment on erasedFactories() in
+/// Trilinos_Details_LinearSolverFactory.cpp for why the repository cannot keep
+/// the factory in a static data member of its own class template.
 ///
 /// \param key [in] Key built by LinearSolverFactoryRepository::factoryKey.
 /// \param factory [in] Factory to store.
@@ -412,8 +409,7 @@ public:
   static factory_pointer_type
   getFactory (const std::string& packageName)
   {
-    // One shared registry for the whole process.  A per-image static would
-    // hide factories that another DLL registered; see erasedFactories() in
+    // The one registry for the whole process; see erasedFactories() in
     // Trilinos_Details_LinearSolverFactory.cpp.
     return std::static_pointer_cast<LinearSolverFactory<MV, OP, NormType> > (
       retrieveLinearSolverFactory (factoryKey (packageName)));

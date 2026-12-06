@@ -8,6 +8,7 @@
 // @HEADER
 
 #include "Trilinos_Details_LinearSolverFactory.hpp"
+#include <functional>
 #include <map>
 #include <set>
 
@@ -18,11 +19,8 @@ namespace Impl {
 namespace { // (anonymous)
 
 // All package names that registerLinearSolverFactory has seen, for any
-// combination of template parameters MV and OP.
-//
-// Like the factory registry below, this container lives until the process
-// exits: a function-local static initialises it safely on first use, and both
-// containers then have one lifetime instead of two.
+// combination of template parameters MV and OP.  Like the factory registry
+// below, this container is never freed.
 std::set<std::string>& packageNames ()
 {
   static std::set<std::string>* names = new std::set<std::string> ();
