@@ -57,6 +57,9 @@ erasedFactories ()
 void storeLinearSolverFactory (std::string_view key,
                                const std::shared_ptr<void>& factory)
 {
+  TEUCHOS_TEST_FOR_EXCEPTION
+    (factory.get () == NULL, std::invalid_argument, "Trilinos::Details::"
+     "Impl::storeLinearSolverFactory: Input 'factory' is NULL!");
   auto& factories = erasedFactories ();
   // Registration stays first-come, first-served, as it was before.
   if (factories.find (key) == factories.end ()) {
