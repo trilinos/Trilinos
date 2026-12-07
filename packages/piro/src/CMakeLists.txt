@@ -59,8 +59,9 @@ IF (Piro_ENABLE_NOX)
     Piro_LOCASolver.hpp
     Piro_LOCASolver_Def.hpp
     Piro_ObserverToLOCASaveDataStrategyAdapter.hpp
+    Piro_NewmarkSolver.hpp
+    Piro_NewmarkSolver_Def.hpp
     Piro_TrapezoidRuleSolver.hpp
-    Piro_TrapezoidRuleSolver_Def.hpp
     Piro_TransientDecorator.hpp
   )
   APPEND_SET(SOURCES

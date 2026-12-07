@@ -11,16 +11,46 @@
 #include "Piro_TransientDecorator.hpp"
 
 template <typename Scalar>
-Piro::TrapezoidRuleSolver<Scalar>::
-TrapezoidRuleSolver(const Teuchos::RCP<Teuchos::ParameterList> &appParams_,
-                          const Teuchos::RCP<Thyra::ModelEvaluator<Scalar> > &model_,
-                          const Teuchos::RCP<Thyra::AdaptiveSolutionManager> &solMgr_,
-                          const Teuchos::RCP<Piro::ObserverBase<Scalar> > &observer_ ) :
+Piro::NewmarkSolver<Scalar>::
+NewmarkSolver(const Teuchos::RCP<Teuchos::ParameterList> &appParams_,
+              const Teuchos::RCP<Thyra::ModelEvaluator<Scalar> > &model_,
+              const Teuchos::RCP<Thyra::AdaptiveSolutionManager> &solMgr_,
+              const Teuchos::RCP<Piro::ObserverBase<Scalar> > &observer_ ) :
+  NewmarkSolver(appParams_, model_, solMgr_, observer_, "Newmark", true, 0.25, 0.5)
+{
+}
+
+template <typename Scalar>
+Piro::NewmarkSolver<Scalar>::
+NewmarkSolver(const Teuchos::RCP<Teuchos::ParameterList> &appParams_,
+              const Teuchos::RCP<Thyra::ModelEvaluator<Scalar> > &model_,
+              const Teuchos::RCP<Thyra::AdaptiveSolutionManager> &solMgr_,
+              const Teuchos::RCP<Piro::ObserverBase<Scalar> > &observer_,
+              const std::string &sublistName,
+              Scalar beta,
+              Scalar gamma ) :
+  NewmarkSolver(appParams_, model_, solMgr_, observer_, sublistName, false, beta, gamma)
+{
+}
+
+template <typename Scalar>
+Piro::NewmarkSolver<Scalar>::
+NewmarkSolver(const Teuchos::RCP<Teuchos::ParameterList> &appParams_,
+              const Teuchos::RCP<Thyra::ModelEvaluator<Scalar> > &model_,
+              const Teuchos::RCP<Thyra::AdaptiveSolutionManager> &solMgr_,
+              const Teuchos::RCP<Piro::ObserverBase<Scalar> > &observer_,
+              const std::string &sublistName,
+              bool paramsInList,
+              Scalar beta,
+              Scalar gamma ) :
   appParams(appParams_),
-  model(Teuchos::rcp(new Piro::TrapezoidDecorator<Scalar>(model_))),
+  model(Teuchos::rcp(new Piro::NewmarkDecorator<Scalar>(model_))),
   observer(observer_),
   solMgr(solMgr_),
-  out(Teuchos::VerboseObjectBase::getDefaultOStream())
+  out(Teuchos::VerboseObjectBase::getDefaultOStream()),
+  solverName(sublistName),
+  beta_(beta),
+  gamma_(gamma)
 {
   using Teuchos::RCP;
   using Teuchos::rcp;
@@ -34,16 +64,32 @@ TrapezoidRuleSolver(const Teuchos::RCP<Teuchos::ParameterList> &appParams_,
   num_g = model->Ng();
 
   TEUCHOS_TEST_FOR_EXCEPTION(num_p > 1, Teuchos::Exceptions::InvalidParameter,
-                     std::endl << "Error in Piro::TrapezoidRuleSolver " <<
+                     std::endl << "Error in Piro::NewmarkSolver (" << solverName << ") " <<
                      "Not Implemented for Np>1 : " << num_p << std::endl);
   TEUCHOS_TEST_FOR_EXCEPTION(num_g > 1, Teuchos::Exceptions::InvalidParameter,
-                     std::endl << "Error in Piro::TrapezoidRuleSolver " <<
+                     std::endl << "Error in Piro::NewmarkSolver (" << solverName << ") " <<
                      "Not Implemented for Ng>1 : " << num_g << std::endl);
 
   *out << "\nA) Get the base parameter list ...\n";
- 
-  RCP<Teuchos::ParameterList> trPL = sublist(appParams, "Trapezoid Rule", true);
-  trPL->validateParameters(*getValidTrapezoidRuleParameters(),0);
+
+  RCP<Teuchos::ParameterList> trPL = sublist(appParams, solverName, true);
+  trPL->validateParameters(*getValidParameters(paramsInList),0);
+
+  if (paramsInList) {
+    beta_  = trPL->get("Beta", beta_);
+    gamma_ = trPL->get("Gamma", gamma_);
+  }
+  // Unconditional stability of the Newmark scheme. beta >= (gamma + 1/2)^2 / 4
+  // also guarantees beta > 0, which the implicit update needs (it divides by beta).
+  TEUCHOS_TEST_FOR_EXCEPTION(!(gamma_ >= 0.5), Teuchos::Exceptions::InvalidParameter,
+                     std::endl << "Error in Piro::NewmarkSolver (" << solverName << "): " <<
+                     "Gamma must be >= 1/2 for unconditional stability; got Gamma = " <<
+                     gamma_ << std::endl);
+  TEUCHOS_TEST_FOR_EXCEPTION(!(beta_ >= 0.25 * (gamma_ + 0.5) * (gamma_ + 0.5)),
+                     Teuchos::Exceptions::InvalidParameter,
+                     std::endl << "Error in Piro::NewmarkSolver (" << solverName << "): " <<
+                     "Beta must be >= (Gamma + 1/2)^2 / 4 for unconditional stability; got Beta = " <<
+                     beta_ << ", Gamma = " << gamma_ << std::endl);
 
   {
     const std::string verbosity = trPL->get("Verbosity Level", "VERB_DEFAULT");
@@ -60,7 +106,8 @@ TrapezoidRuleSolver(const Teuchos::RCP<Teuchos::ParameterList> &appParams_,
   t_init  = trPL->get("Initial Time", 0.0);
   delta_t = (t_final - t_init) / numTimeSteps;
 
-  *out << "\nB) Using Trapezoid Decorator and NOX Solver\n";
+  *out << "\nB) Using Newmark Decorator (beta = " << beta_ << ", gamma = " << gamma_
+       << ") and NOX Solver\n";
 
   // Construct NOX solver -- will look for NOX sublist -- this must be set!!
   trPL->sublist("NOX").set("Reset Initial Guess",true);
@@ -70,13 +117,13 @@ TrapezoidRuleSolver(const Teuchos::RCP<Teuchos::ParameterList> &appParams_,
 
 template <typename Scalar>
 Teuchos::RCP<const Thyra::VectorSpaceBase<Scalar> >
-Piro::TrapezoidRuleSolver<Scalar>::get_p_space(int l) const
+Piro::NewmarkSolver<Scalar>::get_p_space(int l) const
 {
   TEUCHOS_TEST_FOR_EXCEPTION(
       l >= num_p || l < 0,
       Teuchos::Exceptions::InvalidParameter,
       std::endl <<
-      "Error in Piro::TrapezoidRuleSolver::get_p_map():  " <<
+      "Error in Piro::NewmarkSolver::get_p_map():  " <<
       "Invalid parameter index l = " <<
       l << std::endl);
 
@@ -85,13 +132,13 @@ Piro::TrapezoidRuleSolver<Scalar>::get_p_space(int l) const
 
 template <typename Scalar>
 Teuchos::RCP<const Thyra::VectorSpaceBase<Scalar> >
-Piro::TrapezoidRuleSolver<Scalar>::get_g_space(int j) const
+Piro::NewmarkSolver<Scalar>::get_g_space(int j) const
 {
   TEUCHOS_TEST_FOR_EXCEPTION(
       j > num_g || j < 0,
       Teuchos::Exceptions::InvalidParameter,
       std::endl <<
-      "Error in Piro::TrapezoidRuleSolver::get_g_map():  " <<
+      "Error in Piro::NewmarkSolver::get_g_map():  " <<
       "Invalid response index j = " <<
       j << std::endl);
 
@@ -105,7 +152,7 @@ Piro::TrapezoidRuleSolver<Scalar>::get_g_space(int j) const
 
 template <typename Scalar>
 Thyra::ModelEvaluatorBase::InArgs<Scalar>
-Piro::TrapezoidRuleSolver<Scalar>::getNominalValues() const
+Piro::NewmarkSolver<Scalar>::getNominalValues() const
 {
   Thyra::ModelEvaluatorBase::InArgs<Scalar> result = this->createInArgs();
   const Thyra::ModelEvaluatorBase::InArgs<Scalar> modelNominalValues = model->getNominalValues();
@@ -117,7 +164,7 @@ Piro::TrapezoidRuleSolver<Scalar>::getNominalValues() const
 
 template <typename Scalar>
 Thyra::ModelEvaluatorBase::InArgs<Scalar>
-Piro::TrapezoidRuleSolver<Scalar>::createInArgs() const
+Piro::NewmarkSolver<Scalar>::createInArgs() const
 {
   Thyra::ModelEvaluatorBase::InArgsSetup<Scalar> inArgs;
   inArgs.setModelEvalDescription(this->description());
@@ -127,7 +174,7 @@ Piro::TrapezoidRuleSolver<Scalar>::createInArgs() const
 
 template <typename Scalar>
 Thyra::ModelEvaluatorBase::OutArgs<Scalar>
-Piro::TrapezoidRuleSolver<Scalar>::createOutArgsImpl() const
+Piro::NewmarkSolver<Scalar>::createOutArgsImpl() const
 {
   Thyra::ModelEvaluatorBase::OutArgsSetup<Scalar> outArgs;
   outArgs.setModelEvalDescription(this->description());
@@ -189,7 +236,7 @@ Piro::TrapezoidRuleSolver<Scalar>::createOutArgsImpl() const
 
 template <typename Scalar>
 void
-Piro::TrapezoidRuleSolver<Scalar>::evalModelImpl(
+Piro::NewmarkSolver<Scalar>::evalModelImpl(
     const Thyra::ModelEvaluatorBase::InArgs<Scalar>& inArgs,
     const Thyra::ModelEvaluatorBase::OutArgs<Scalar>& outArgs) const
 {
@@ -198,7 +245,7 @@ Piro::TrapezoidRuleSolver<Scalar>::evalModelImpl(
 
   TEUCHOS_TEST_FOR_EXCEPTION(Teuchos::is_null(model->get_x_dotdot()),
                      std::logic_error,
-                     std::endl << "Error in Piro::TrapezoidRuleSolver " <<
+                     std::endl << "Error in Piro::NewmarkSolver " <<
                      "Model must specify soln, soln_dot, and soln_dotdot." << std::endl);
 
   // noxSolver is the Piro::NOXSolver object
@@ -221,7 +268,7 @@ Piro::TrapezoidRuleSolver<Scalar>::evalModelImpl(
   RCP<Thyra::VectorBase<Scalar> > gx_out = outArgs.get_g(num_g);
   if (Teuchos::is_null(gx_out)) {
     // Solution not requested by caller as a response, create local temporary instead
-    // model is the Trapezoid decorator
+    // model is the Newmark decorator
     gx_out = Thyra::createMember<Scalar>(model->get_x_space());
   }
   nox_outargs.set_g(num_g, gx_out);
@@ -246,7 +293,7 @@ Piro::TrapezoidRuleSolver<Scalar>::evalModelImpl(
 
   TEUCHOS_TEST_FOR_EXCEPTION(v == Teuchos::null || x == Teuchos::null,
                      Teuchos::Exceptions::InvalidParameter,
-                     std::endl << "Error in Piro::TrapezoidRuleSolver " <<
+                     std::endl << "Error in Piro::NewmarkSolver " <<
                      "Requires initial x and x_dot: " << std::endl);
 
   Scalar t = t_init;
@@ -293,11 +340,27 @@ Piro::TrapezoidRuleSolver<Scalar>::evalModelImpl(
     *out << "Calculated a_init = " << nrm << std::endl;
    }
 
-   // Start integration loop
-   Scalar fdt2 = 4.0 / (delta_t * delta_t);
-   Scalar dt2f =  delta_t * delta_t / 4.0;
-   Scalar hdt  =  delta_t/ 2.0;
-   Scalar tdt  =  2.0 / delta_t;
+   // Start integration loop.
+   //
+   // Newmark:  x_new = x + dt v + dt^2 ((1/2 - beta) a + beta a_new),
+   //           v_new = v + dt ((1 - gamma) a + gamma a_new).
+   // With the predictors
+   //   x_pred_a = x + dt v + dt^2 (1/2 - beta) a,
+   //   x_pred_v = x + dt (1 - beta/gamma) v + dt^2 (1/2 - beta/gamma) a,
+   // the decorator forms a_new = fdt2 (x_new - x_pred_a) and
+   // v_new = tdt (x_new - x_pred_v), with fdt2 = 1/(beta dt^2), tdt = gamma/(beta dt).
+   // For beta = 1/4, gamma = 1/2 every coefficient below differs from the
+   // trapezoid-rule constants 4/dt^2, dt^2/4, dt/2, 2/dt only by a power of 2, so the
+   // trapezoid rule gives the same floating-point results as before Newmark parameters
+   // existed. (The x_pred_v term in a vanishes when beta = gamma/2, which includes it.)
+   const Scalar dt2  = delta_t * delta_t;
+   const Scalar fdt2 = 1.0 / (beta_ * dt2);
+   const Scalar dt2f = (0.5 - beta_) * dt2;
+   const Scalar tdt  = gamma_ / (beta_ * delta_t);
+   const Scalar pv_v = delta_t * (1.0 - beta_ / gamma_);
+   const Scalar pv_a = (0.5 - beta_ / gamma_) * dt2;
+   const Scalar gdt  = gamma_ * delta_t;
+   const Scalar ogdt = (1.0 - gamma_) * delta_t;
 
 // GAH time step loop
 
@@ -319,7 +382,7 @@ Piro::TrapezoidRuleSolver<Scalar>::evalModelImpl(
        TEUCHOS_TEST_FOR_EXCEPTION(
           !solMgr->adaptProblem(), 
           std::logic_error,
-          "Error: Piro_TrapezoidRuleSolver, cannot adapt the mesh!" << std::endl);
+          "Error: Piro::NewmarkSolver, cannot adapt the mesh!" << std::endl);
 
        // Gets the Thyra MV directly from the updated discretization
        soln = solMgr->getCurrentSolution();
@@ -350,7 +413,8 @@ Piro::TrapezoidRuleSolver<Scalar>::evalModelImpl(
      Vp_StV(x_pred_a.ptr(), delta_t, *v);
 
      assign(x_pred_v.ptr(), *x);
-     Vp_StV(x_pred_v.ptr(), hdt, *v);
+     Vp_StV(x_pred_v.ptr(), pv_v, *v);
+     if (pv_a != 0.0) Vp_StV(x_pred_v.ptr(), pv_a, *a);
 
      model->injectData(x, x_pred_a, fdt2, x_pred_v, tdt, t);
 
@@ -362,8 +426,8 @@ Piro::TrapezoidRuleSolver<Scalar>::evalModelImpl(
      // Compute a and v and new conditions
      V_StVpStV(a.ptr(), fdt2, *x, -fdt2, *x_pred_a);
 
-     Vp_StV(v.ptr(), hdt, *a);
-     Vp_StV(v.ptr(), hdt, *a_old);
+     Vp_StV(v.ptr(), gdt, *a);
+     Vp_StV(v.ptr(), ogdt, *a_old);
      // Should be equivalent to: v->Update(tdt, *x, -tdt, *x_pred_v, 0.0);
      
      nrm = norm_2(*a);
@@ -381,10 +445,14 @@ Piro::TrapezoidRuleSolver<Scalar>::evalModelImpl(
 
 template <typename Scalar>
 Teuchos::RCP<const Teuchos::ParameterList>
-Piro::TrapezoidRuleSolver<Scalar>::getValidTrapezoidRuleParameters() const
+Piro::NewmarkSolver<Scalar>::getValidParameters(bool paramsInList) const
 {
   Teuchos::RCP<Teuchos::ParameterList> validPL =
-     Teuchos::rcp(new Teuchos::ParameterList("ValidTrapezoidRuleParams"));;
+     Teuchos::rcp(new Teuchos::ParameterList("Valid " + solverName + " Params"));
+  if (paramsInList) {
+    validPL->set<double>("Beta", 0.25, "Newmark beta; Beta = 1/4 with Gamma = 1/2 is the trapezoid rule");
+    validPL->set<double>("Gamma", 0.5, "Newmark gamma; Gamma > 1/2 adds algorithmic dissipation of modes with large omega dt");
+  }
   validPL->set<int>("Num Time Steps", 0, "");
   validPL->set<double>("Final Time", 1.0, "");
   validPL->set<double>("Initial Time", 0.0, "");
@@ -398,21 +466,21 @@ Piro::TrapezoidRuleSolver<Scalar>::getValidTrapezoidRuleParameters() const
 
 template <typename Scalar>
 Teuchos::RCP<Piro::NOXSolver<Scalar> >
-Piro::TrapezoidRuleSolver<Scalar>::getNOXSolver() const
+Piro::NewmarkSolver<Scalar>::getNOXSolver() const
 {
   return noxSolver;
 }
 
 template <typename Scalar>
-Teuchos::RCP<Piro::TrapezoidDecorator<Scalar> >
-Piro::TrapezoidRuleSolver<Scalar>::getDecorator() const
+Teuchos::RCP<Piro::NewmarkDecorator<Scalar> >
+Piro::NewmarkSolver<Scalar>::getDecorator() const
 {
   return model;
 }
 
 template <typename Scalar>
 Teuchos::RCP<Thyra::AdaptiveSolutionManager>
-Piro::TrapezoidRuleSolver<Scalar>::getSolutionManager() const
+Piro::NewmarkSolver<Scalar>::getSolutionManager() const
 {
   return solMgr;
 }
@@ -420,7 +488,7 @@ Piro::TrapezoidRuleSolver<Scalar>::getSolutionManager() const
 /****************************************************************************/
 
 template <typename Scalar>
-Piro::TrapezoidDecorator<Scalar>::TrapezoidDecorator(
+Piro::NewmarkDecorator<Scalar>::NewmarkDecorator(
                           const Teuchos::RCP<Thyra::ModelEvaluator<Scalar> >& modelEvaluator) :
   Thyra::ModelEvaluatorDelegatorBase<Scalar>(modelEvaluator),
   DMEWSF(Teuchos::rcp_dynamic_cast<Thyra::DefaultModelEvaluatorWithSolveFactory<Scalar> >(modelEvaluator)),
@@ -435,7 +503,7 @@ Piro::TrapezoidDecorator<Scalar>::TrapezoidDecorator(
 
   TEUCHOS_TEST_FOR_EXCEPTION(Teuchos::is_null(DMEWSF),
 	std::logic_error,
-    "Model passed into Trapezoid decorator does not cast to a Thyra::DefaultModelEvaluatorWithSolveFactory<Scalar>"
+    "Model passed into Newmark decorator does not cast to a Thyra::DefaultModelEvaluatorWithSolveFactory<Scalar>"
     << std::endl);
 
   Thyra::ModelEvaluatorBase::InArgs<Scalar> state_ic = this->getUnderlyingModel()->getNominalValues();
@@ -451,7 +519,7 @@ Piro::TrapezoidDecorator<Scalar>::TrapezoidDecorator(
 
 template <typename Scalar>
 Teuchos::RCP<const Thyra::VectorBase<Scalar> >
-Piro::TrapezoidDecorator<Scalar>::get_x() const
+Piro::NewmarkDecorator<Scalar>::get_x() const
 {
 
   return x_save;
@@ -460,7 +528,7 @@ Piro::TrapezoidDecorator<Scalar>::get_x() const
 
 template <typename Scalar>
 Teuchos::RCP<const Thyra::VectorBase<Scalar> >
-Piro::TrapezoidDecorator<Scalar>::get_x_dot() const
+Piro::NewmarkDecorator<Scalar>::get_x_dot() const
 {
 
   return xDot;
@@ -469,7 +537,7 @@ Piro::TrapezoidDecorator<Scalar>::get_x_dot() const
 
 template <typename Scalar>
 Teuchos::RCP<const Thyra::VectorBase<Scalar> >
-Piro::TrapezoidDecorator<Scalar>::get_x_dotdot() const
+Piro::NewmarkDecorator<Scalar>::get_x_dotdot() const
 {
   Teuchos::RCP<const Piro::TransientDecorator<Scalar> > dec =
      Teuchos::rcp_dynamic_cast<const Piro::TransientDecorator<Scalar> >
@@ -477,7 +545,7 @@ Piro::TrapezoidDecorator<Scalar>::get_x_dotdot() const
 
   TEUCHOS_TEST_FOR_EXCEPTION(Teuchos::is_null(dec),
     std::logic_error,
-    "Underlying model in trapezoid decorator does not cast to a Piro::TransientDecorator<Scalar>\n"); 
+    "Underlying model in Newmark decorator does not cast to a Piro::TransientDecorator<Scalar>\n"); 
 
   return dec->get_x_dotdot();
 
@@ -485,7 +553,7 @@ Piro::TrapezoidDecorator<Scalar>::get_x_dotdot() const
 
 template <typename Scalar>
 void
-Piro::TrapezoidDecorator<Scalar>::reportFinalPoint(
+Piro::NewmarkDecorator<Scalar>::reportFinalPoint(
     const Thyra::ModelEvaluatorBase::InArgs<Scalar>& finalPoint,
     const bool wasSolved)
 {
@@ -493,7 +561,7 @@ Piro::TrapezoidDecorator<Scalar>::reportFinalPoint(
 }
 
 template <typename Scalar>
-void Piro::TrapezoidDecorator<Scalar>::injectData(
+void Piro::NewmarkDecorator<Scalar>::injectData(
     const Teuchos::RCP<Thyra::VectorBase<Scalar> >& x_,
     const Teuchos::RCP<Thyra::VectorBase<Scalar> >& x_pred_a_, Scalar fdt2_,
     const Teuchos::RCP<Thyra::VectorBase<Scalar> >& x_pred_v_, Scalar tdt_,
@@ -511,7 +579,7 @@ void Piro::TrapezoidDecorator<Scalar>::injectData(
 }
 
 template <typename Scalar>
-void Piro::TrapezoidDecorator<Scalar>::resize(
+void Piro::NewmarkDecorator<Scalar>::resize(
     const Teuchos::RCP<Thyra::VectorBase<Scalar> >& x_)
 {
 
@@ -526,7 +594,7 @@ void Piro::TrapezoidDecorator<Scalar>::resize(
 
 
 template <typename Scalar>
-void Piro::TrapezoidDecorator<Scalar>::evalModelImpl(
+void Piro::NewmarkDecorator<Scalar>::evalModelImpl(
       const Thyra::ModelEvaluatorBase::InArgs<Scalar>& inArgs,
       const Thyra::ModelEvaluatorBase::OutArgs<Scalar>& outArgs) const {
 
@@ -543,7 +611,7 @@ void Piro::TrapezoidDecorator<Scalar>::evalModelImpl(
   V_StVpStV(xDot.ptr(), tdt, *inArgs.get_x(), -tdt, *x_pred_v);
   modelInArgs.set_x_dot(xDot);
 
-  modelInArgs.set_alpha(tdt);    // tdt  = 2/dt
+  modelInArgs.set_alpha(tdt);    // tdt  = gamma/(beta dt); 2/dt for the trapezoid rule
   modelInArgs.set_beta(1.0);
   modelInArgs.set_t(time);
 
@@ -556,9 +624,9 @@ void Piro::TrapezoidDecorator<Scalar>::evalModelImpl(
 
   TEUCHOS_TEST_FOR_EXCEPTION(Teuchos::is_null(dec),
       std::logic_error,
-      "Underlying model in trapezoid decorator does not cast to a Piro::TransientDecorator<Scalar>\n");
+      "Underlying model in Newmark decorator does not cast to a Piro::TransientDecorator<Scalar>\n");
 
-  dec->set_omega(fdt2);  // fdt2 = 4/(dt)^2
+  dec->set_omega(fdt2);  // fdt2 = 1/(beta dt^2); 4/dt^2 for the trapezoid rule
   dec->set_x_dotdot_data(xDotDot); // no xdotdot in Thyra inArgs
 
   //Evaluate the underlying model

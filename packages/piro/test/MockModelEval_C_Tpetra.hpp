@@ -37,6 +37,9 @@ typedef Thyra::TpetraOperatorVectorExtraction<
  * solve
  * u_tt + p = 0
  * p = 1
+ *
+ * Optionally, with a "Stiffness" k > 0 in problemList, the model is the
+ * forced oscillator u_tt + k u + p = 0 (default k = 0).
  * 
  * g=u
  *
@@ -156,6 +159,7 @@ class MockModelEval_C_Tpetra
 
    //Problem parameter list
    Teuchos::RCP<Teuchos::ParameterList> probList_;
+   double stiffness_{0.0};
 
 };
 
