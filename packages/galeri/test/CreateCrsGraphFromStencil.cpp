@@ -8,6 +8,7 @@
 // @HEADER
 
 #include "Galeri_XpetraMaps.hpp"
+#include "Galeri_XpetraMatrixTypes.hpp"
 #include "Galeri_XpetraProblemFactory.hpp"
 #include "Tpetra_Core.hpp"
 #include "Tpetra_CrsMatrix.hpp"
@@ -115,11 +116,20 @@ void compareMatrices(const matrix_type& actual, const matrix_type& expected,
 }
 
 void runTest(const TestCase& test,
-             const Teuchos::RCP<const Teuchos::Comm<int>>& comm) {
+             const Teuchos::RCP<const Teuchos::Comm<int>>& comm,
+             const bool keepBCs, const Galeri::Xpetra::DirBC dirichlet) {
   if (comm->getSize() != test.ranks)
     throw std::runtime_error("Wrong number of MPI ranks");
 
   Teuchos::ParameterList parameters;
+  using namespace Galeri::Xpetra;
+  parameters.set("keepBCs", keepBCs);
+  parameters.set("left boundary", dirichlet & DIR_LEFT ? "Dirichlet" : "Neumann");
+  parameters.set("right boundary", dirichlet & DIR_RIGHT ? "Dirichlet" : "Neumann");
+  parameters.set("bottom boundary", dirichlet & DIR_BOTTOM ? "Dirichlet" : "Neumann");
+  parameters.set("top boundary", dirichlet & DIR_TOP ? "Dirichlet" : "Neumann");
+  parameters.set("front boundary", dirichlet & DIR_FRONT ? "Dirichlet" : "Neumann");
+  parameters.set("back boundary", dirichlet & DIR_BACK ? "Dirichlet" : "Neumann");
   const int dimensions = test.globalDimensions.size();
   parameters.set("nx", test.globalDimensions[0]);
   if (dimensions > 1) parameters.set("ny", test.globalDimensions[1]);
@@ -141,7 +151,12 @@ void runTest(const TestCase& test,
   {
     Teuchos::TimeMonitor timer(*Teuchos::TimeMonitor::getNewTimer(
         "Galeri: full matrix construction"));
-    referenceMatrix = problem->BuildMatrix();
+    // The Laplace1D problem always passes keepBCs=false to its TriDiag builder.
+    if (test.problem == "Laplace1D" && keepBCs)
+      referenceMatrix = Galeri::Xpetra::TriDiag<scalar_type, LO, GO, map_type, matrix_type>(
+          rowMap, test.globalDimensions[0], 2., -1., -1., dirichlet, keepBCs, "Laplace 1D");
+    else
+      referenceMatrix = problem->BuildMatrix();
     Kokkos::fence();
   }
 
@@ -154,24 +169,40 @@ void runTest(const TestCase& test,
     using namespace Galeri::Xpetra::WithTpetra;
     const auto& dims = test.globalDimensions;
     const auto local = constLocalDimensions();
-    const auto bc    = Galeri::Xpetra::DIR_ALL;
     Teuchos::RCP<matrix_type> matrix;
     if (test.problem == "Laplace1D")
       matrix = TriDiag<scalar_type, LO, GO, map_type, matrix_type>(
-          rowMap, dims[0], 2., -1., -1., bc, false, "Laplace 1D", local);
+          rowMap, dims[0], 2., -1., -1., dirichlet, keepBCs, "Laplace 1D", local);
     else if (test.problem == "Laplace2D")
       matrix = Cross2D<scalar_type, LO, GO, map_type, matrix_type>(
-          rowMap, dims[0], dims[1], 4., -1., -1., -1., -1., bc, false, "Laplace 2D", local);
+          rowMap, dims[0], dims[1], 4., -1., -1., -1., -1., dirichlet, keepBCs, "Laplace 2D", local);
     else if (test.problem == "Brick3D")
       matrix = Brick3D<scalar_type, LO, GO, map_type, matrix_type>(
           rowMap, dims[0], dims[1], dims[2], 26., -1., -1., -1., -1., -1., -1.,
-          bc, false, "3D 27 point stencil", local);
+          dirichlet, keepBCs, "3D 27 point stencil", local);
     else
       matrix = Cross3D<scalar_type, LO, GO, map_type, matrix_type>(
           rowMap, dims[0], dims[1], dims[2], 6., -1., -1., -1., -1., -1., -1.,
-          bc, false, "Laplace 3D", local);
+          dirichlet, keepBCs, "Laplace 3D", local);
 
     compareMatrices(*matrix, *referenceMatrix);
+    if (test.problem == "Brick3D") {
+      for (const bool scaleNeumann : {false, true}) {
+        const auto expected = Galeri::Xpetra::Scalar3D_27Pt<scalar_type, LO, GO, map_type, matrix_type>(
+            rowMap, dims[0], dims[1], dims[2],
+            -1., -1., -1., -1., -1., -1., -1., -1., -1.,
+            -1., -1., -1., -1., 26., -1., -1., -1., -1.,
+            -1., -1., -1., -1., -1., -1., -1., -1., -1.,
+            dirichlet, keepBCs, "Scalar3D_27Pt", scaleNeumann);
+        const auto actual = experimental::Scalar3D_27Pt<scalar_type, LO, GO, map_type, matrix_type>(
+            rowMap, dims[0], dims[1], dims[2],
+            -1., -1., -1., -1., -1., -1., -1., -1., -1.,
+            -1., -1., -1., -1., 26., -1., -1., -1., -1.,
+            -1., -1., -1., -1., -1., -1., -1., -1., -1.,
+            dirichlet, keepBCs, "Scalar3D_27Pt", scaleNeumann, local);
+        compareMatrices(*actual, *expected);
+      }
+    }
     return;
   }
   Teuchos::RCP<matrix_type> matrix;
@@ -195,7 +226,20 @@ int main(int argc, char* argv[]) {
   const auto comm = Tpetra::getDefaultComm();
   int success     = argc == 2;
   try {
-    if (success) runTest(getTestCase(argv[1]), comm);
+    if (success) {
+      using namespace Galeri::Xpetra;
+      const auto test = getTestCase(argv[1]);
+      runTest(test, comm, false, DIR_ALL);
+      if (test.dofsPerNode == 1) {
+        const DirBC mixed = DIR_LEFT | DIR_TOP | DIR_BACK;
+        runTest(test, comm, false, mixed);
+        runTest(test, comm, true, mixed);
+        runTest(test, comm, true, DIR_ALL);
+        runTest(test, comm, true, 0);
+      } else {
+        runTest(test, comm, true, DIR_LEFT);
+      }
+    }
   } catch (const std::exception& error) {
     std::cerr << "Rank " << comm->getRank() << ": " << error.what() << '\n';
     success = 0;

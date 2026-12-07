@@ -1528,7 +1528,8 @@ StencilMatrix(const Teuchos::RCP<const Map>& map,
               Stencil& stencil,
               const std::string& matLabel,
               const Teuchos::ArrayView<const typename Map::local_ordinal_type>& localDimensions = {},
-              const Teuchos::ArrayView<const Tpetra::Experimental::StencilOffset>& offsets      = {}) {
+              const Teuchos::ArrayView<const Tpetra::Experimental::StencilOffset>& offsets      = {},
+              const bool compactDirichletRows                                                   = false) {
   using Teuchos::RCP;
   using Teuchos::rcp;
   using Teuchos::TimeMonitor;
@@ -1546,7 +1547,6 @@ StencilMatrix(const Teuchos::RCP<const Map>& map,
   using range_type        = Kokkos::RangePolicy<LocalOrdinal, exec_space>;
 
   // The graph builder takes structured Tpetra maps and a fixed stencil.
-  // Wrappers use the original assembly when keepBCs can change the row pattern.
   if constexpr (std::is_same_v<Matrix, Tpetra::CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>>) {
     if (localDimensions.size() != 0 && offsets.size() != 0) {
       Teuchos::RCP<const typename Matrix::crs_graph_type> graph;
@@ -1556,6 +1556,86 @@ StencilMatrix(const Teuchos::RCP<const Map>& map,
             map, localDimensions, offsets, LocalOrdinal(1),
             Tpetra::Experimental::StencilNumbering::globalLexicographic, true);
         Kokkos::fence();
+      }
+
+      if (compactDirichletRows) {
+        TimeMonitor timer(*TimeMonitor::getNewTimer("Galeri: compact Dirichlet graph rows"));
+        using graph_type              = typename Matrix::crs_graph_type;
+        using graph_size_type         = typename rowptr_type::value_type;
+        const auto original           = graph->getLocalGraphDevice();
+        const auto oldColMap          = graph->getColMap()->getLocalMap();
+        const auto rowMap             = map->getLocalMap();
+        const LocalOrdinal numRows    = map->getLocalNumElements();
+        const LocalOrdinal numColumns = graph->getColMap()->getLocalNumElements();
+        const rowptr_type rowOffsets("Dirichlet row offsets", numRows + 1);
+        graph_size_type numEntries = 0;
+        Kokkos::parallel_scan(
+            "Galeri::count compact graph entries", range_type(0, numRows),
+            KOKKOS_LAMBDA(const LocalOrdinal row, graph_size_type& count, const bool final) {
+              LocalOrdinal rowSize = 0;
+              stencil.CountRowNNZ(row, rowSize, false);
+              count += rowSize;
+              if (final)
+                rowOffsets(row + 1) = count;
+            },
+            numEntries);
+
+        // Mark surviving columns so the compact graph does not import unused halo entries.
+        const colidx_type columns("compact graph columns", numEntries);
+        // Tpetra puts owned columns first, in row-map order. Every owned
+        // column survives because each scalar row retains its diagonal.
+        const colidx_type used("compact graph used halo columns", numColumns - numRows);
+        Kokkos::parallel_for(
+            "Galeri::copy compact graph entries", range_type(0, numRows),
+            KOKKOS_LAMBDA(const LocalOrdinal row) {
+              const auto begin = rowOffsets(row);
+              const auto end   = rowOffsets(row + 1);
+              if (end - begin == 1) {
+                const auto diagonal = oldColMap.getLocalElement(rowMap.getGlobalElement(row));
+                columns(begin)      = diagonal;
+              } else {
+                KOKKOS_ASSERT(end - begin == original.row_map(row + 1) - original.row_map(row));
+                for (auto entry = begin; entry < end; ++entry) {
+                  const auto column = original.entries(original.row_map(row) + entry - begin);
+                  columns(entry)    = column;
+                  if (column >= numRows)
+                    Kokkos::atomic_exchange(&used(column - numRows), LocalOrdinal(1));
+                }
+              }
+            });
+
+        const colidx_type newLocalIndices("compact graph column renumbering", numColumns);
+        LocalOrdinal numUsed = 0;
+        Kokkos::parallel_scan(
+            "Galeri::number compact graph columns", range_type(numRows, numColumns),
+            KOKKOS_LAMBDA(const LocalOrdinal column, LocalOrdinal& count, const bool final) {
+              if (final)
+                newLocalIndices(column) = numRows + count;
+              count += used(column - numRows);
+            },
+            numUsed);
+        const Kokkos::View<GlobalOrdinal*, memory_space> columnGids("compact graph column GIDs", numRows + numUsed);
+        Kokkos::parallel_for(
+            "Galeri::copy compact graph column GIDs", range_type(0, numColumns),
+            KOKKOS_LAMBDA(const LocalOrdinal column) {
+              if (column < numRows)
+                columnGids(column) = rowMap.getGlobalElement(column);
+              else if (used(column - numRows))
+                columnGids(newLocalIndices(column)) = oldColMap.getGlobalElement(column);
+            });
+        Kokkos::parallel_for(
+            "Galeri::renumber compact graph entries", Kokkos::RangePolicy<exec_space, Kokkos::IndexType<graph_size_type>>(0, numEntries),
+            KOKKOS_LAMBDA(const graph_size_type entry) {
+              if (columns(entry) >= numRows)
+                columns(entry) = newLocalIndices(columns(entry));
+            });
+        Kokkos::fence();
+
+        const auto colMap = rcp(new Map(Teuchos::OrdinalTraits<Tpetra::global_size_t>::invalid(),
+                                        columnGids, map->getIndexBase(), map->getComm()));
+        auto compactGraph = rcp(new graph_type(map, colMap, rowOffsets, columns));
+        compactGraph->fillComplete(map, map);
+        graph = compactGraph;
       }
 
       const auto localGraph = graph->getLocalGraphDevice();
@@ -1799,18 +1879,18 @@ TriDiag(const Teuchos::RCP<const Map>& map,
         const bool keepBCs                                            = false,
         const std::string& label                                      = "TriDiag",
         const Teuchos::ArrayView<const LocalOrdinal>& localDimensions = {}) {
+  const auto offsets = stencilOffsets(1, 1);
   if (keepBCs) {
     TriDiagStencil<Scalar, Map, true> stencil(*map,
                                               nx,
                                               a, b, c,
                                               DirichletBC);
-    return StencilMatrix<Matrix>(map, stencil, label);
+    return StencilMatrix<Matrix>(map, stencil, label, localDimensions, offsets(), DirichletBC != 0);
   } else {
     TriDiagStencil<Scalar, Map, false> stencil(*map,
                                                nx,
                                                a, b, c,
                                                DirichletBC);
-    const auto offsets = stencilOffsets(1, 1);
     return StencilMatrix<Matrix>(map, stencil, label, localDimensions, offsets());
   }
 }
@@ -1825,18 +1905,18 @@ Cross2D(const Teuchos::RCP<const Map>& map,
         const bool keepBCs                                            = false,
         const std::string& label                                      = "Cross2D",
         const Teuchos::ArrayView<const LocalOrdinal>& localDimensions = {}) {
+  const auto offsets = stencilOffsets(2, 1);
   if (keepBCs) {
     Cross2DStencil<Scalar, Map, true> stencil(*map,
                                               nx, ny,
                                               a, b, c, d, e,
                                               DirichletBC);
-    return StencilMatrix<Matrix>(map, stencil, label);
+    return StencilMatrix<Matrix>(map, stencil, label, localDimensions, offsets(), DirichletBC != 0);
   } else {
     Cross2DStencil<Scalar, Map, false> stencil(*map,
                                                nx, ny,
                                                a, b, c, d, e,
                                                DirichletBC);
-    const auto offsets = stencilOffsets(2, 1);
     return StencilMatrix<Matrix>(map, stencil, label, localDimensions, offsets());
   }
 }
@@ -1852,18 +1932,18 @@ Cross3D(const Teuchos::RCP<const Map>& map,
         const bool keepBCs                                            = false,
         const std::string& label                                      = "Cross3D",
         const Teuchos::ArrayView<const LocalOrdinal>& localDimensions = {}) {
+  const auto offsets = stencilOffsets(3, 1);
   if (keepBCs) {
     Cross3DStencil<Scalar, Map, true> stencil(*map,
                                               nx, ny, nz,
                                               a, b, c, d, e, f, g,
                                               DirichletBC);
-    return StencilMatrix<Matrix>(map, stencil, label);
+    return StencilMatrix<Matrix>(map, stencil, label, localDimensions, offsets(), DirichletBC != 0);
   } else {
     Cross3DStencil<Scalar, Map, false> stencil(*map,
                                                nx, ny, nz,
                                                a, b, c, d, e, f, g,
                                                DirichletBC);
-    const auto offsets = stencilOffsets(3, 1);
     return StencilMatrix<Matrix>(map, stencil, label, localDimensions, offsets());
   }
 }
@@ -1879,18 +1959,18 @@ Brick3D(const Teuchos::RCP<const Map>& map,
         const bool keepBCs                                            = false,
         const std::string& label                                      = "Brick3D",
         const Teuchos::ArrayView<const LocalOrdinal>& localDimensions = {}) {
+  const auto offsets = stencilOffsets(3, 3);
   if (keepBCs) {
     Brick3DStencil<Scalar, Map, true> stencil(*map,
                                               nx, ny, nz,
                                               a, b, c, d, e, f, g,
                                               DirichletBC);
-    return StencilMatrix<Matrix>(map, stencil, label);
+    return StencilMatrix<Matrix>(map, stencil, label, localDimensions, offsets(), DirichletBC != 0);
   } else {
     Brick3DStencil<Scalar, Map, false> stencil(*map,
                                                nx, ny, nz,
                                                a, b, c, d, e, f, g,
                                                DirichletBC);
-    const auto offsets = stencilOffsets(3, 3);
     return StencilMatrix<Matrix>(map, stencil, label, localDimensions, offsets());
   }
 }
@@ -1910,20 +1990,20 @@ Scalar3D_27Pt(const Teuchos::RCP<const Map>& map,
               const Scalar S133, const Scalar S233, const Scalar S333,
               const DirBC DirichletBC = 0, const bool keepBCs = false, const std::string& label = "Scalar3D_27Pt", bool scaleNeumBCstencil = false,
               const Teuchos::ArrayView<const LocalOrdinal>& localDimensions = {}) {
+  const auto offsets = stencilOffsets(3, 3);
   if ((keepBCs) && (scaleNeumBCstencil)) {
     Scalar3D_27PtStencil<Scalar, Map, true, true> stencil(*map, nx, ny, nz,
                                                           S111, S211, S311, S121, S221, S321, S131, S231, S331,
                                                           S112, S212, S312, S122, S222, S322, S132, S232, S332,
                                                           S113, S213, S313, S123, S223, S323, S133, S233, S333,
                                                           DirichletBC);
-    return StencilMatrix<Matrix>(map, stencil, label);
+    return StencilMatrix<Matrix>(map, stencil, label, localDimensions, offsets(), DirichletBC != 0);
   } else if ((!keepBCs) && (scaleNeumBCstencil)) {
     Scalar3D_27PtStencil<Scalar, Map, false, true> stencil(*map, nx, ny, nz,
                                                            S111, S211, S311, S121, S221, S321, S131, S231, S331,
                                                            S112, S212, S312, S122, S222, S322, S132, S232, S332,
                                                            S113, S213, S313, S123, S223, S323, S133, S233, S333,
                                                            DirichletBC);
-    const auto offsets = stencilOffsets(3, 3);
     return StencilMatrix<Matrix>(map, stencil, label, localDimensions, offsets());
   } else if ((keepBCs) && (!scaleNeumBCstencil)) {
     Scalar3D_27PtStencil<Scalar, Map, true, false> stencil(*map, nx, ny, nz,
@@ -1931,14 +2011,13 @@ Scalar3D_27Pt(const Teuchos::RCP<const Map>& map,
                                                            S112, S212, S312, S122, S222, S322, S132, S232, S332,
                                                            S113, S213, S313, S123, S223, S323, S133, S233, S333,
                                                            DirichletBC);
-    return StencilMatrix<Matrix>(map, stencil, label);
+    return StencilMatrix<Matrix>(map, stencil, label, localDimensions, offsets(), DirichletBC != 0);
   } else {
     Scalar3D_27PtStencil<Scalar, Map, false, false> stencil(*map, nx, ny, nz,
                                                             S111, S211, S311, S121, S221, S321, S131, S231, S331,
                                                             S112, S212, S312, S122, S222, S322, S132, S232, S332,
                                                             S113, S213, S313, S123, S223, S323, S133, S233, S333,
                                                             DirichletBC);
-    const auto offsets = stencilOffsets(3, 3);
     return StencilMatrix<Matrix>(map, stencil, label, localDimensions, offsets());
   }
 }
