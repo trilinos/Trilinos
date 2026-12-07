@@ -28,6 +28,7 @@
 #include "BelosStatusTestCombo.hpp"
 #include "BelosStatusTestOutputFactory.hpp"
 #include "BelosOutputManager.hpp"
+#include "BelosDenseMatrixSolvers.hpp"
 #include "Teuchos_LAPACK.hpp"
 #ifdef BELOS_TEUCHOS_TIME_MONITOR
 #include "Teuchos_TimeMonitor.hpp"
@@ -96,6 +97,7 @@ namespace Belos {
   {
   private:
     using MVT = MultiVecTraits<ScalarType, MV, DM>;
+    using DMT = DenseMatTraits<ScalarType,DM>;
     using OPT = OperatorTraits<ScalarType, MV, OP>;
     using SCT = Teuchos::ScalarTraits<ScalarType>;
     using MagnitudeType = typename Teuchos::ScalarTraits<ScalarType>::magnitudeType;
@@ -1029,42 +1031,11 @@ compute_condnum_tridiag_sym (Teuchos::ArrayView<MagnitudeType> diag,
                              ScalarType & ConditionNumber )
 {
   using STS = Teuchos::ScalarTraits<ScalarType>;
+  ApproximateSpectrumTridiag<ScalarType>(diag, offdiag, lambdas);
 
-  /* Copied from az_cg.c: compute_condnum_tridiag_sym */
-  /* diag ==      ScalarType vector of size N, containing the diagonal
-     elements of A
-     offdiag ==   ScalarType vector of size N-1, containing the offdiagonal
-     elements of A. Note that A is supposed to be symmatric
-  */
-  int info = 0;
-  const int N = diag.size ();
-  ScalarType scalar_dummy;
-  std::vector<MagnitudeType> mag_dummy(4*N);
-  char char_N = 'N';
-  Teuchos::LAPACK<int,ScalarType> lapack;
+  lambda_min = Teuchos::as<ScalarType> (lambdas[0]);
+  lambda_max = Teuchos::as<ScalarType> (lambdas[lambda.size()-1]);
 
-  lambdas.resize(N, 0.0);
-  lambda_min = STS::one ();
-  lambda_max = STS::one ();
-  if( N > 2 ) {
-    lapack.PTEQR (char_N, N, diag.getRawPtr (), offdiag.getRawPtr (),
-                  &scalar_dummy, 1, &mag_dummy[0], &info);
-    TEUCHOS_TEST_FOR_EXCEPTION
-      (info < 0, std::logic_error, "Belos::PseudoBlockCGSolMgr::"
-       "compute_condnum_tridiag_sym: LAPACK's _PTEQR failed with info = "
-       << info << " < 0.  This suggests there might be a bug in the way Belos "
-       "is calling LAPACK.  Please report this to the Belos developers.");
-    for (int k = 0; k < N; k++) {
-      lambdas[k] = diag[N - 1 - k];
-    }
-    lambda_min = Teuchos::as<ScalarType> (diag[N-1]);
-    lambda_max = Teuchos::as<ScalarType> (diag[0]);
-  }
-
-  // info > 0 means that LAPACK's eigensolver didn't converge.  This
-  // is unlikely but may be possible.  In that case, the best we can
-  // do is use the eigenvalues that it computes, as long as lambda_max
-  // >= lambda_min.
   if (STS::real (lambda_max) < STS::real (lambda_min)) {
     ConditionNumber = STS::one ();
   }
