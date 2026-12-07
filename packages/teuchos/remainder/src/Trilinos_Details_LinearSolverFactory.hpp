@@ -18,6 +18,10 @@
 ///   interface of Trilinos.  It or its contents may change or
 ///   disappear at any time.
 ///
+/// \note This header requires C++17 or later: the factories live in
+///   std::shared_ptr and registry keys are passed as std::string_view.  The
+///   pre-C++11 Teuchos::RCP fallback is gone.
+///
 /// Tpetra::Details::getLinearSolver,
 /// Tpetra::Details::registerLinearSolverFactory, and
 /// Tpetra::Details::LinearSolverFactory implement the Dependency
