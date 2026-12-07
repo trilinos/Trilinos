@@ -187,7 +187,6 @@ void SaPFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::BuildP(Level& fineLe
         lambdaMax = A->GetMaxEigenvalueEstimate();
         if (lambdaMax == -Teuchos::ScalarTraits<SC>::one() || estimateMaxEigen) {
           GetOStream(Statistics1) << "Calculating max eigenvalue estimate now (method = " << eigenAnalysisType << ", max iters = " << maxEigenIterations << ((useAbsValueRowSum) ? ", use rowSumAbs diagonal)" : ", use point diagonal)") << std::endl;
-          Coordinate stopTol = 1e-4;
           if (useAbsValueRowSum) {
             const bool returnReciprocal = true;
             invDiag                     = Utilities::GetLumpedMatrixDiagonal(*A, returnReciprocal,
@@ -198,18 +197,18 @@ void SaPFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::BuildP(Level& fineLe
             TEUCHOS_TEST_FOR_EXCEPTION(invDiag.is_null(), Exceptions::RuntimeError,
                                        "SaPFactory: eigenvalue estimate: diagonal reciprocal is null.");
             if (eigenAnalysisType == "power-method")
-              lambdaMax = Utilities::PowerMethod(*A, invDiag, GetOStream(Statistics2), maxEigenIterations, stopTol);
+              lambdaMax = Utilities::PowerMethod(*A, invDiag, GetOStream(Statistics2), maxEigenIterations);
             else if ((eigenAnalysisType == "cg") || (eigenAnalysisType == "lanczos"))
-              lambdaMax = Utilities::KrylovMethod(*A, invDiag, "Pseudo Block CG", GetOStream(Statistics2), maxEigenIterations, stopTol);
+              lambdaMax = Utilities::KrylovMethod(*A, invDiag, "Pseudo Block CG", GetOStream(Statistics2), maxEigenIterations);
             else if ((eigenAnalysisType == "gmres") || (eigenAnalysisType == "arnoldi"))
-              lambdaMax = Utilities::KrylovMethod(*A, invDiag, "Block GMRES", GetOStream(Statistics2), maxEigenIterations, stopTol);
+              lambdaMax = Utilities::KrylovMethod(*A, invDiag, "Block GMRES", GetOStream(Statistics2), maxEigenIterations);
           } else {
             if (eigenAnalysisType == "power-method")
-              lambdaMax = Utilities::PowerMethod(*A, GetOStream(Statistics2), true, maxEigenIterations, stopTol, diagonalReplacementTolerance);
+              lambdaMax = Utilities::PowerMethod(*A, GetOStream(Statistics2), true, maxEigenIterations, diagonalReplacementTolerance);
             else if ((eigenAnalysisType == "cg") || (eigenAnalysisType == "lanczos"))
-              lambdaMax = Utilities::KrylovMethod(*A, "Pseudo Block CG", GetOStream(Statistics2), true, maxEigenIterations, stopTol, diagonalReplacementTolerance);
+              lambdaMax = Utilities::KrylovMethod(*A, "Pseudo Block CG", GetOStream(Statistics2), true, maxEigenIterations, diagonalReplacementTolerance);
             else if ((eigenAnalysisType == "gmres") || (eigenAnalysisType == "arnoldi"))
-              lambdaMax = Utilities::KrylovMethod(*A, "Block GMRES", GetOStream(Statistics2), true, maxEigenIterations, stopTol, diagonalReplacementTolerance);
+              lambdaMax = Utilities::KrylovMethod(*A, "Block GMRES", GetOStream(Statistics2), true, maxEigenIterations, diagonalReplacementTolerance);
           }
           A->SetMaxEigenvalueEstimate(lambdaMax);
         } else {
@@ -314,7 +313,6 @@ void SaPFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::BuildP(Level& fineLe
         lambdaMax = CurlCurl->GetMaxEigenvalueEstimate();
         if (lambdaMax == -Teuchos::ScalarTraits<SC>::one() || estimateMaxEigen) {
           GetOStream(Statistics1) << "Calculating max eigenvalue estimate now (method = " << eigenAnalysisType << ", max iters = " << maxEigenIterations << ((useAbsValueRowSum) ? ", use rowSumAbs diagonal)" : ", use point diagonal)") << std::endl;
-          Coordinate stopTol = 1e-4;
           if (useAbsValueRowSum) {
             const bool returnReciprocal = true;
             invDiag                     = Utilities::GetLumpedMatrixDiagonal(*CurlCurl, returnReciprocal,
@@ -325,18 +323,18 @@ void SaPFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::BuildP(Level& fineLe
             TEUCHOS_TEST_FOR_EXCEPTION(invDiag.is_null(), Exceptions::RuntimeError,
                                        "SaPFactory: eigenvalue estimate: diagonal reciprocal is null.");
             if (eigenAnalysisType == "power-method")
-              lambdaMax = Utilities::PowerMethod(*CurlCurl, invDiag, GetOStream(Statistics2), maxEigenIterations, stopTol);
+              lambdaMax = Utilities::PowerMethod(*CurlCurl, invDiag, GetOStream(Statistics2), maxEigenIterations);
             else if ((eigenAnalysisType == "cg") || (eigenAnalysisType == "lanczos"))
-              lambdaMax = Utilities::KrylovMethod(*CurlCurl, invDiag, "Pseudo Block CG", GetOStream(Statistics2), maxEigenIterations, stopTol);
+              lambdaMax = Utilities::KrylovMethod(*CurlCurl, invDiag, "Pseudo Block CG", GetOStream(Statistics2), maxEigenIterations);
             else if ((eigenAnalysisType == "gmres") || (eigenAnalysisType == "arnoldi"))
-              lambdaMax = Utilities::KrylovMethod(*CurlCurl, invDiag, "Block GMRES", GetOStream(Statistics2), maxEigenIterations, stopTol);
+              lambdaMax = Utilities::KrylovMethod(*CurlCurl, invDiag, "Block GMRES", GetOStream(Statistics2), maxEigenIterations);
           } else {
             if (eigenAnalysisType == "power-method")
-              lambdaMax = Utilities::PowerMethod(*CurlCurl, GetOStream(Statistics2), true, maxEigenIterations, stopTol, diagonalReplacementTolerance);
+              lambdaMax = Utilities::PowerMethod(*CurlCurl, GetOStream(Statistics2), true, maxEigenIterations, diagonalReplacementTolerance);
             else if ((eigenAnalysisType == "cg") || (eigenAnalysisType == "lanczos"))
-              lambdaMax = Utilities::KrylovMethod(*CurlCurl, "Pseudo Block CG", GetOStream(Statistics2), true, maxEigenIterations, stopTol, diagonalReplacementTolerance);
+              lambdaMax = Utilities::KrylovMethod(*CurlCurl, "Pseudo Block CG", GetOStream(Statistics2), true, maxEigenIterations, diagonalReplacementTolerance);
             else if ((eigenAnalysisType == "gmres") || (eigenAnalysisType == "arnoldi"))
-              lambdaMax = Utilities::KrylovMethod(*CurlCurl, "Block GMRES", GetOStream(Statistics2), true, maxEigenIterations, stopTol, diagonalReplacementTolerance);
+              lambdaMax = Utilities::KrylovMethod(*CurlCurl, "Block GMRES", GetOStream(Statistics2), true, maxEigenIterations, diagonalReplacementTolerance);
           }
           CurlCurl->SetMaxEigenvalueEstimate(lambdaMax);
         } else {

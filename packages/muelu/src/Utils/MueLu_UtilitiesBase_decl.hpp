@@ -213,7 +213,7 @@ class UtilitiesBase {
     (Shamelessly grabbed from tpetra/examples.)
   */
   static Scalar PowerMethod(const Matrix& A, Teuchos::FancyOStream& out, bool scaleByDiag = true,
-                            LocalOrdinal niters = 10, Magnitude tolerance = 1e-2, Magnitude diagonalReplacementTol = Teuchos::ScalarTraits<Scalar>::eps() * 100, unsigned int seed = 123);
+                            LocalOrdinal niters = 10, Magnitude diagonalReplacementTol = Teuchos::ScalarTraits<Scalar>::eps() * 100, unsigned int seed = 123);
 
   /*! @brief Power method.
 
@@ -227,7 +227,7 @@ class UtilitiesBase {
     (Shamelessly grabbed from tpetra/examples.)
   */
   static Scalar PowerMethod(const Matrix& A, const RCP<Vector>& diagInvVec, Teuchos::FancyOStream& out,
-                            LocalOrdinal niters = 10, Magnitude tolerance = 1e-2, unsigned int seed = 123);
+                            LocalOrdinal niters = 10, unsigned int seed = 123);
 
   /*! @brief Compute eigenvalue approximations using a Krylov method.
 
@@ -241,7 +241,7 @@ class UtilitiesBase {
     @seed  seed for randomizing initial guess
   */
   static Scalar KrylovMethod(const Matrix& A, const std::string& belosMethod, Teuchos::FancyOStream& out, bool scaleByDiag = true,
-                             LocalOrdinal niters = 10, Magnitude tolerance = 1e-2, Magnitude diagonalReplacementTol = Teuchos::ScalarTraits<Scalar>::eps() * 100, unsigned int seed = 123);
+                             LocalOrdinal niters = 10, Magnitude diagonalReplacementTol = Teuchos::ScalarTraits<Scalar>::eps() * 100, unsigned int seed = 123);
 
   /*! @brief Compute eigenvalue approximations using a Krylov method.
 
@@ -256,7 +256,7 @@ class UtilitiesBase {
     (Shamelessly grabbed from tpetra/examples.)
   */
   static Scalar KrylovMethod(const Matrix& A, const RCP<Vector>& diagInvVec, const std::string& belosMethod, Teuchos::FancyOStream& out,
-                             LocalOrdinal niters = 10, Magnitude tolerance = 1e-2, unsigned int seed = 123);
+                             LocalOrdinal niters = 10, unsigned int seed = 123);
 
   static RCP<Teuchos::FancyOStream> MakeFancy(std::ostream& os);
 

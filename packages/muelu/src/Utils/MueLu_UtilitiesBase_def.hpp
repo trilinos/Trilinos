@@ -968,7 +968,7 @@ template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 Scalar
 UtilitiesBase<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     PowerMethod(const Matrix& A, Teuchos::FancyOStream& out, bool scaleByDiag,
-                LocalOrdinal niters, typename Teuchos::ScalarTraits<Scalar>::magnitudeType tolerance, typename Teuchos::ScalarTraits<Scalar>::magnitudeType diagonalReplacementTolerance, unsigned int seed) {
+                LocalOrdinal niters, typename Teuchos::ScalarTraits<Scalar>::magnitudeType diagonalReplacementTolerance, unsigned int seed) {
   TEUCHOS_TEST_FOR_EXCEPTION(!(A.getRangeMap()->isSameAs(*(A.getDomainMap()))), Exceptions::Incompatible,
                              "Utils::PowerMethod: operator must have domain and range maps that are equivalent.");
 
@@ -978,7 +978,7 @@ UtilitiesBase<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     diagInvVec = GetMatrixDiagonalInverse(A, diagonalReplacementTolerance);
   }
 
-  Scalar lambda = PowerMethod(A, diagInvVec, out, niters, tolerance, seed);
+  Scalar lambda = PowerMethod(A, diagInvVec, out, niters, seed);
   return lambda;
 }
 
@@ -986,7 +986,7 @@ template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 Scalar
 UtilitiesBase<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     PowerMethod(const Matrix& A, const RCP<Vector>& diagInvVec, Teuchos::FancyOStream& out,
-                LocalOrdinal niters, typename Teuchos::ScalarTraits<Scalar>::magnitudeType tolerance, unsigned int seed) {
+                LocalOrdinal niters, unsigned int seed) {
   TEUCHOS_TEST_FOR_EXCEPTION(!(A.getRangeMap()->isSameAs(*(A.getDomainMap()))), Exceptions::Incompatible,
                              "Utils::PowerMethod: operator must have domain and range maps that are equivalent.");
 
@@ -1042,7 +1042,7 @@ template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 Scalar
 UtilitiesBase<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     KrylovMethod(const Matrix& A, const RCP<Vector>& diagInvVec, const std::string& belosMethod, Teuchos::FancyOStream& out,
-                 LocalOrdinal niters, typename Teuchos::ScalarTraits<Scalar>::magnitudeType tolerance, unsigned int seed) {
+                 LocalOrdinal niters, unsigned int seed) {
   TEUCHOS_TEST_FOR_EXCEPTION(!(A.getRangeMap()->isSameAs(*(A.getDomainMap()))), Exceptions::Incompatible,
                              "Utils::PowerMethod: operator must have domain and range maps that are equivalent.");
 
@@ -1074,7 +1074,7 @@ UtilitiesBase<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   auto belosList = rcp(new Teuchos::ParameterList());
   belosList->set("Timer Label", "Lanczos");
   belosList->set("Maximum Iterations", niters);
-  belosList->set("Convergence Tolerance", tolerance);
+  belosList->set("Convergence Tolerance", Teuchos::ScalarTraits<typename Teuchos::ScalarTraits<Scalar>::magnitudeType>::zero());
   belosList->set("Implicit Residual Scaling", "None");
   belosList->set("Verbosity", Belos::Errors + Belos::Warnings + Belos::StatusTestDetails);
   belosList->set("Output Frequency", 1);
@@ -1129,7 +1129,7 @@ template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 Scalar
 UtilitiesBase<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     KrylovMethod(const Matrix& A, const std::string& belosMethod, Teuchos::FancyOStream& out, bool scaleByDiag,
-                 LocalOrdinal niters, typename Teuchos::ScalarTraits<Scalar>::magnitudeType tolerance, typename Teuchos::ScalarTraits<Scalar>::magnitudeType diagonalReplacementTolerance, unsigned int seed) {
+                 LocalOrdinal niters, typename Teuchos::ScalarTraits<Scalar>::magnitudeType diagonalReplacementTolerance, unsigned int seed) {
   TEUCHOS_TEST_FOR_EXCEPTION(!(A.getRangeMap()->isSameAs(*(A.getDomainMap()))), Exceptions::Incompatible,
                              "Utils::PowerMethod: operator must have domain and range maps that are equivalent.");
 
@@ -1139,7 +1139,7 @@ UtilitiesBase<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     diagInvVec = GetMatrixDiagonalInverse(A, diagonalReplacementTolerance);
   }
 
-  Scalar lambda = KrylovMethod(A, diagInvVec, belosMethod, out, niters, tolerance, seed);
+  Scalar lambda = KrylovMethod(A, diagInvVec, belosMethod, out, niters, seed);
   return lambda;
 }
 
