@@ -33,12 +33,12 @@ class TrapezoidRuleSolver
   //@{
 
   /** \brief . */
-  TrapezoidRuleSolver(const Teuchos::RCP<Teuchos::ParameterList> &appParams,
-                      const Teuchos::RCP<Thyra::ModelEvaluator<Scalar> > &model,
-                      const Teuchos::RCP<Thyra::AdaptiveSolutionManager> &solMgr,
-                      const Teuchos::RCP<Piro::ObserverBase<Scalar> > &observer = Teuchos::null
+  TrapezoidRuleSolver(const Teuchos::RCP<Teuchos::ParameterList> &appParams_,
+                      const Teuchos::RCP<Thyra::ModelEvaluator<Scalar> > &model_,
+                      const Teuchos::RCP<Thyra::AdaptiveSolutionManager> &solMgr_,
+                      const Teuchos::RCP<Piro::ObserverBase<Scalar> > &observer_ = Teuchos::null
                       ) :
-    NewmarkSolver<Scalar>(appParams, model, solMgr, observer, "Trapezoid Rule", 0.25, 0.5)
+    NewmarkSolver<Scalar>(appParams_, model_, solMgr_, observer_, "Trapezoid Rule", 0.25, 0.5)
   {
   }
 
