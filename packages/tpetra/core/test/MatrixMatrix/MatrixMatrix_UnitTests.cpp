@@ -30,6 +30,7 @@
 #include "Tpetra_Details_gathervPrint.hpp"
 #include "Tpetra_Details_makeColMap.hpp"
 #include "Tpetra_Import_Util.hpp"
+#include "KokkosSparse_SortCrs.hpp"
 #include <cmath>
 
 namespace {
@@ -2870,6 +2871,223 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Tpetra_MatMatAdd, locally_unsorted, SC, LO, GO
   TEST_ASSERT(verifySum(*A, *B, *C));
 }
 
+namespace ATBRemapTestUtils {
+
+// The entries of [0, N) split into nprocs contiguous blocks, block b owned by process (b + shift) % nprocs.
+template <class LO, class GO, class NT>
+Teuchos::RCP<const Tpetra::Map<LO, GO, NT>> shiftedBlockMap(GO N, int shift, const Teuchos::RCP<const Teuchos::Comm<int>>& comm) {
+  const int np = comm->getSize();
+  const int b  = ((comm->getRank() - shift) % np + np) % np;
+  Teuchos::Array<GO> gids;
+  for (GO i = N * b / np; i < N * (b + 1) / np; ++i) gids.push_back(i);
+  return Teuchos::rcp(new Tpetra::Map<LO, GO, NT>(N, gids(), 0, comm));
+}
+
+// Contiguous Map of N entries where even processes own 3/4 and odd ones 5/4 of the average share.
+template <class LO, class GO, class NT>
+Teuchos::RCP<const Tpetra::Map<LO, GO, NT>> unevenMap(GO N, const Teuchos::RCP<const Teuchos::Comm<int>>& comm) {
+  const int np = comm->getSize(), r = comm->getRank();
+  auto w     = [](int k) { return (k % 2) ? 5.0 : 3.0; };
+  double tot = 0, before = 0;
+  for (int k = 0; k < np; ++k) tot += w(k);
+  for (int k = 0; k < r; ++k) before += w(k);
+  const GO lo = GO(N * before / tot), hi = (r + 1 == np) ? N : GO(N * (before + w(r)) / tot);
+  return Teuchos::rcp(new Tpetra::Map<LO, GO, NT>(N, size_t(hi - lo), 0, comm));
+}
+
+// Fill-complete CrsMatrix whose row i (global index) has Stencil::count(i) entries, given by Stencil::entry(i, k, col,
+// val), k = 0, ..., count(i) - 1. Assembled on the device: count the row lengths, scan them into the row offsets, fill
+// the global column indices and values, build the column Map from them (Details::makeColMap), make the indices local,
+// sort each row, and construct the matrix from the local matrix in one shot.
+template <class SC, class LO, class GO, class NT, class Stencil>
+Teuchos::RCP<Tpetra::CrsMatrix<SC, LO, GO, NT>> assembleFromStencil(const Teuchos::RCP<const Tpetra::Map<LO, GO, NT>>& rowMap,
+                                                                    const Teuchos::RCP<const Tpetra::Map<LO, GO, NT>>& domMap,
+                                                                    const Stencil& stencil) {
+  using crs_matrix_type = Tpetra::CrsMatrix<SC, LO, GO, NT>;
+  using local_matrix    = typename crs_matrix_type::local_matrix_device_type;
+  using exec_space      = typename NT::execution_space;
+  using memory_space    = typename NT::memory_space;
+  using row_map_type    = typename local_matrix::row_map_type::non_const_type;
+  using entries_type    = typename local_matrix::index_type::non_const_type;
+  using values_type     = typename local_matrix::values_type::non_const_type;
+  using offset_type     = typename row_map_type::non_const_value_type;
+  using ISC             = typename crs_matrix_type::impl_scalar_type;
+  using policy          = Kokkos::RangePolicy<exec_space, LO>;
+
+  const LO numRows  = LO(rowMap->getLocalNumElements());
+  const auto lclRow = rowMap->getLocalMap();
+
+  row_map_type rowPtr("ATB rowptr", numRows + 1);
+  Kokkos::parallel_for(
+      "ATB count", policy(0, numRows), KOKKOS_LAMBDA(const LO r) { rowPtr(r + 1) = stencil.count(lclRow.getGlobalElement(r)); });
+  offset_type nnz = 0;
+  Kokkos::parallel_scan(
+      "ATB offsets", policy(0, numRows + 1), KOKKOS_LAMBDA(const LO r, offset_type& sum, const bool final) {
+        sum += rowPtr(r);
+        if (final) rowPtr(r) = sum;
+      },
+      nnz);
+
+  Kokkos::View<GO*, memory_space> gblCols("ATB global cols", nnz);
+  values_type vals("ATB vals", nnz);
+  Kokkos::parallel_for(
+      "ATB fill", policy(0, numRows), KOKKOS_LAMBDA(const LO r) {
+        const GO i = lclRow.getGlobalElement(r);
+        for (offset_type k = rowPtr(r); k < rowPtr(r + 1); ++k) {
+          GO col;
+          ISC val;
+          stencil.entry(i, LO(k - rowPtr(r)), col, val);
+          gblCols(k) = col;
+          vals(k)    = val;
+        }
+      });
+
+  Teuchos::RCP<const Tpetra::Map<LO, GO, NT>> colMap;
+  Tpetra::Details::makeColMap<LO, GO, NT>(colMap, domMap, gblCols);
+  const auto lclCol = colMap->getLocalMap();
+  entries_type lclCols("ATB local cols", nnz);
+  Kokkos::parallel_for(
+      "ATB localize", Kokkos::RangePolicy<exec_space, offset_type>(0, nnz),
+      KOKKOS_LAMBDA(const offset_type k) { lclCols(k) = lclCol.getLocalElement(gblCols(k)); });
+
+  // The local matrix constructor below expects each row sorted by local column index; makeColMap's column order (owned
+  // ones first, then remote ones grouped by owner) differs from the stencil's global order.
+  KokkosSparse::sort_crs_matrix<exec_space>(rowPtr, lclCols, vals);
+  local_matrix lclA("ATB local matrix", numRows, LO(colMap->getLocalNumElements()), nnz, vals, rowPtr, lclCols);
+  return Teuchos::rcp(new crs_matrix_type(lclA, rowMap, colMap, domMap, rowMap));
+}
+
+// Banded n x n operator, half bandwidth 2: 4 on the diagonal, -1 next to it.
+template <class GO, class ISC>
+struct BandedStencil {
+  GO n;
+  KOKKOS_INLINE_FUNCTION int count(const GO i) const {
+    const GO lo = i - 2 < 0 ? 0 : i - 2, hi = i + 2 > n - 1 ? n - 1 : i + 2;
+    return int(hi - lo + 1);
+  }
+  KOKKOS_INLINE_FUNCTION void entry(const GO i, const int k, GO& col, ISC& val) const {
+    col = (i - 2 < 0 ? 0 : i - 2) + k;
+    val = (col == i) ? ISC(4) : ISC(-1);
+  }
+};
+
+// Aggregation-like prolongator to nc coarse unknowns (aggregates of 3 consecutive points), where the first and last
+// point of an aggregate also touch the neighboring aggregate, as after one prolongator smoothing step.
+template <class GO, class ISC>
+struct AggregationStencil {
+  GO nc;
+  KOKKOS_INLINE_FUNCTION GO aggregate(const GO i) const { return i / 3 < nc - 1 ? i / 3 : nc - 1; }
+  KOKKOS_INLINE_FUNCTION int count(const GO i) const {
+    const GO a = aggregate(i);
+    return 1 + int((i % 3 == 0 && a > 0) || (i % 3 == 2 && a + 1 < nc));
+  }
+  KOKKOS_INLINE_FUNCTION void entry(const GO i, const int k, GO& col, ISC& val) const {
+    const GO a = aggregate(i);
+    col        = (k == 0) ? a : (i % 3 == 0 ? a - 1 : a + 1);
+    val        = (k == 0) ? ISC(1) : ISC(0.5);
+  }
+};
+
+template <class SC, class LO, class GO, class NT>
+Teuchos::RCP<Tpetra::CrsMatrix<SC, LO, GO, NT>> bandedMatrix(const Teuchos::RCP<const Tpetra::Map<LO, GO, NT>>& rowMap,
+                                                             const Teuchos::RCP<const Tpetra::Map<LO, GO, NT>>& domMap) {
+  using ISC = typename Tpetra::CrsMatrix<SC, LO, GO, NT>::impl_scalar_type;
+  return assembleFromStencil<SC, LO, GO, NT>(rowMap, domMap, BandedStencil<GO, ISC>{GO(domMap->getGlobalNumElements())});
+}
+
+template <class SC, class LO, class GO, class NT>
+Teuchos::RCP<Tpetra::CrsMatrix<SC, LO, GO, NT>> aggregationProlongator(const Teuchos::RCP<const Tpetra::Map<LO, GO, NT>>& fineMap,
+                                                                       const Teuchos::RCP<const Tpetra::Map<LO, GO, NT>>& coarseMap) {
+  using ISC = typename Tpetra::CrsMatrix<SC, LO, GO, NT>::impl_scalar_type;
+  return assembleFromStencil<SC, LO, GO, NT>(fineMap, coarseMap, AggregationStencil<GO, ISC>{GO(coarseMap->getGlobalNumElements())});
+}
+
+}  // namespace ATBRemapTestUtils
+
+/*
+ * C = P0^T (A P1) with the fused A^T*B Multiply, where the coarse unknowns of P0 are owned by processes other than the
+ * ones holding the fine rows that feed them (as after repartitioning a multigrid coarse level). The final export of the
+ * fused A^T*B then moves rows of C to other processes, and C's column Map Import must still be the Import from C's
+ * domain Map to its column Map. With the optimized transferAndFillComplete path (MM_TAFC_OptimizationCoreCount at or
+ * below the number of processes, as in MatrixMatrix_UnitTests_OptimizedTAFC) that Import used to send entries to
+ * processes that did not expect them, and the next Multiply with C failed with MPI_ERR_TRUNCATE.
+ */
+TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Tpetra_MatMat, ATB_remapped_coarse_importer, SC, LO, GO, NT) {
+  using namespace ATBRemapTestUtils;
+  using crs_matrix_type     = Tpetra::CrsMatrix<SC, LO, GO, NT>;
+  using import_type         = Tpetra::Import<LO, GO, NT>;
+  RCP<const Comm<int>> comm = Tpetra::getDefaultComm();
+  const GO n                = 120;
+
+  auto fine0   = Teuchos::rcp(new Tpetra::Map<LO, GO, NT>(n, 0, comm));
+  auto fine1   = unevenMap<LO, GO, NT>(n, comm);
+  auto coarse0 = shiftedBlockMap<LO, GO, NT>(n / 3, 2, comm);  // remapped coarse unknowns
+  auto coarse1 = Teuchos::rcp(new Tpetra::Map<LO, GO, NT>(n / 3, 0, comm));
+  auto coarser = unevenMap<LO, GO, NT>(n / 9, comm);
+
+  auto A01 = bandedMatrix<SC, LO, GO, NT>(fine0, fine1);
+  auto P0  = aggregationProlongator<SC, LO, GO, NT>(fine0, coarse0);
+  auto P1  = aggregationProlongator<SC, LO, GO, NT>(fine1, coarse1);
+  auto P1c = aggregationProlongator<SC, LO, GO, NT>(coarse1, coarser);
+
+  auto AP = rcp(new crs_matrix_type(A01->getRowMap(), 0));
+  Tpetra::MatrixMatrix::Multiply(*A01, false, *P1, false, *AP);
+  auto C = rcp(new crs_matrix_type(P0->getDomainMap(), 0));
+  Tpetra::MatrixMatrix::Multiply(*P0, true, *AP, false, *C);  // fused A^T*B
+
+  // C's Import must agree with the Import from its domain Map to its column Map.
+  auto imp  = C->getGraph()->getImporter();
+  int lclOK = 1;
+  if (!imp.is_null()) {
+    import_type ref(C->getDomainMap(), C->getColMap());
+    lclOK = imp->getNumExportIDs() == ref.getNumExportIDs() && imp->getNumRemoteIDs() == ref.getNumRemoteIDs() &&
+            imp->getNumSameIDs() == ref.getNumSameIDs() && imp->getNumPermuteIDs() == ref.getNumPermuteIDs();
+    for (size_t k = 0; lclOK && k < imp->getNumExportIDs(); ++k)
+      lclOK = imp->getExportPIDs()[k] == ref.getExportPIDs()[k] && imp->getExportLIDs()[k] == ref.getExportLIDs()[k];
+  }
+  int gblOK = 0;
+  reduceAll<int, int>(*comm, REDUCE_MIN, lclOK, outArg(gblOK));
+  TEST_EQUALITY_CONST(gblOK, 1);
+  // With a wrong Import the next transfer through it aborts the MPI job (MPI_ERR_TRUNCATE); stop at the clean failure.
+  if (gblOK != 1) return;
+
+  // A product that imports remote rows of C through that Import.
+  auto C2 = rcp(new crs_matrix_type(C->getRowMap(), 0));
+  TEST_NOTHROW(Tpetra::MatrixMatrix::Multiply(*C, false, *P1c, false, *C2));
+  TEST_ASSERT(C2->isFillComplete());
+
+  // The same through TripleMatrixMultiply's fused P^T A P (it ends with the same kind of Export): Ac = P0^T A00 P0.
+  {
+    auto A00 = bandedMatrix<SC, LO, GO, NT>(fine0, fine0);
+    auto Ac  = rcp(new crs_matrix_type(P0->getDomainMap(), 0));
+    Tpetra::TripleMatrixMultiply::MultiplyRAP(*P0, true, *A00, false, *P0, false, *Ac);
+    auto impAc  = Ac->getGraph()->getImporter();
+    int lclOKAc = 1;
+    if (!impAc.is_null()) {
+      import_type ref(Ac->getDomainMap(), Ac->getColMap());
+      lclOKAc = impAc->getNumExportIDs() == ref.getNumExportIDs() && impAc->getNumRemoteIDs() == ref.getNumRemoteIDs();
+      for (size_t k = 0; lclOKAc && k < impAc->getNumExportIDs(); ++k)
+        lclOKAc = impAc->getExportPIDs()[k] == ref.getExportPIDs()[k] && impAc->getExportLIDs()[k] == ref.getExportLIDs()[k];
+    }
+    int gblOKAc = 0;
+    reduceAll<int, int>(*comm, REDUCE_MIN, lclOKAc, outArg(gblOKAc));
+    TEST_EQUALITY_CONST(gblOKAc, 1);
+    if (gblOKAc != 1) return;
+    // A product that imports remote rows of Ac through that Import, with a prolongator on Ac's domain Map.
+    auto P0c = aggregationProlongator<SC, LO, GO, NT>(Ac->getDomainMap(), coarser);
+    auto Ac2 = rcp(new crs_matrix_type(Ac->getRowMap(), 0));
+    TEST_NOTHROW(Tpetra::MatrixMatrix::Multiply(*Ac, false, *P0c, false, *Ac2));
+  }
+
+  // C must equal P0^T (A P1) computed through an explicit transpose.
+  Tpetra::RowMatrixTransposer<SC, LO, GO, NT> transposer(P0);
+  auto P0t  = transposer.createTranspose();
+  auto Cref = rcp(new crs_matrix_type(P0t->getRowMap(), 0));
+  Tpetra::MatrixMatrix::Multiply(*P0t, false, *AP, false, *Cref);
+  auto diff = Tpetra::MatrixMatrix::add(Teuchos::ScalarTraits<SC>::one(), false, *C, -Teuchos::ScalarTraits<SC>::one(), false, *Cref);
+  TEST_COMPARE(diff->getFrobeniusNorm(), <, 100 * Teuchos::ScalarTraits<typename crs_matrix_type::mag_type>::eps() * Cref->getFrobeniusNorm());
+}
+
 /*
  * This test was added at the request of Chris Siefert
  * Turns out it fails because the original algorithm in
@@ -2924,7 +3142,8 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Tpetra_MatMatAdd, locally_unsorted, SC, LO, GO
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(Tpetra_MatMatAdd, locally_unsorted, SC, LO, GO, NT)          \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(Tpetra_MatMatAdd, different_col_maps, SC, LO, GO, NT)        \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(Tpetra_MatMatAdd, different_index_base, SC, LO, GO, NT)      \
-  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(Tpetra_MatMatMult, BlockCrsMult, SC, LO, GO, NT)
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(Tpetra_MatMatMult, BlockCrsMult, SC, LO, GO, NT)             \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(Tpetra_MatMat, ATB_remapped_coarse_importer, SC, LO, GO, NT)
 
 // FIXME_SYCL requires querying free device memory in KokkosKernels, see
 // https://github.com/kokkos/kokkos-kernels/issues/1062.
