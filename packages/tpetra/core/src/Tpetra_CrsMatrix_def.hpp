@@ -8666,6 +8666,8 @@ void CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
         stillNeeded(k) = MyColMap->isNodeGlobalElement(srcColMap.getGlobalElement(remoteLIDs[k])) ? 1 : 0;
       Kokkos::View<int*, Kokkos::HostSpace> neededByReceiver("isMM type1 needed by receiver", ELID1.size());
       MyImporter->getDistributor().doReversePostsAndWaits(stillNeeded, 1, neededByReceiver);
+      prunedEPID1.reserve(ELID1.size());
+      prunedELID1.reserve(ELID1.size());
       for (Array_size_type k = 0; k < ELID1.size(); ++k) {
         if (neededByReceiver(k) != 0) {
           prunedEPID1.push_back(EPID1[k]);
