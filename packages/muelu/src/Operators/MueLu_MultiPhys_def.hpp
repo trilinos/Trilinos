@@ -146,10 +146,6 @@ void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::setupSubblockLists() 
     else
       arrayOfParamLists_[iii]->set("repartition: use subcommunicators", true);
   }
-  // repartitioning should only happen when createing the individual P's , not
-  // when combiing them
-
-  paramListMultiphysics_->set<bool>("repartition: enable", false);
 }
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
@@ -214,9 +210,6 @@ void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::setupComboHierarchy()
   }
   copySubblockDataToCombo();
 
-  paramListMultiphysics_->set("coarse: max size", 1);
-  paramListMultiphysics_->set("max levels", maxLevels_);
-
   AmatMultiphysics_->setObjectLabel("A: block " + Teuchos::toString(nBlks_) + " x " + Teuchos::toString(nBlks_) + "multiphysics matrix");
 
   // Rip off non-serializable data before validation
@@ -230,6 +223,13 @@ void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::setupComboHierarchy()
     const std::string& levelName = inListEntry->first;
     if (levelName.find("subblockList") != 0) stripped.setEntry(inListEntry->first, inListEntry->second);
   }
+
+  // Combined-hierarchy settings go on this copy, not on the user's list: setupSubblockLists() reads the user's
+  // "repartition: enable" again on every full rebuild. Repartitioning should only happen when creating the individual
+  // P's, not when combining them.
+  stripped.set<bool>("repartition: enable", false);
+  stripped.set("coarse: max size", 1);
+  stripped.set("max levels", maxLevels_);
 
   RCP<HierarchyManager<SC, LO, GO, NO>> mueLuFactory = rcp(new ParameterListInterpreter<SC, LO, GO, NO>(stripped, AmatMultiphysics_->getDomainMap()->getComm()));
   hierarchyMultiphysics_->setlib(AmatMultiphysics_->getDomainMap()->lib());

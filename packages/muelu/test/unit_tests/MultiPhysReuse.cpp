@@ -84,7 +84,7 @@ Teuchos::ParameterList reuseList(const std::string& subblockReuseType, bool repa
     sub.set("reuse: type", subblockReuseType);
     if (repartition) {
       sub.set("repartition: start level", 1);
-      sub.set("repartition: min rows per proc", 100);
+      sub.set("repartition: min rows per proc", 300);
       sub.set("repartition: partitioner", "zoltan2");
       sub.sublist("repartition: params").set("algorithm", "multijagged");
     }
@@ -112,11 +112,32 @@ typename Teuchos::ScalarTraits<Scalar>::magnitudeType applyDifference(const MueL
   return diffNorm[0] / refNorm[0];
 }
 
+/// Number of ranks that own rows of the operator on the given level of a subblock hierarchy.
+template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
+int numActiveRanks(MueLu::Hierarchy<Scalar, LocalOrdinal, GlobalOrdinal, Node>& H, int levelId) {
+  using Operator = Xpetra::Operator<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
+  auto A         = H.GetLevel(levelId)->template Get<Teuchos::RCP<Operator>>("A");
+  const int mine = (A->getRangeMap()->getLocalNumElements() > 0) ? 1 : 0;
+  int active     = 0;
+  auto comm      = H.GetLevel(0)->template Get<Teuchos::RCP<Operator>>("A")->getRangeMap()->getComm();
+  Teuchos::reduceAll(*comm, Teuchos::REDUCE_SUM, mine, Teuchos::outArg(active));
+  return active;
+}
+
+/// The repartitioning cases to cover; repartitioning needs Zoltan2 and MPI.
+std::vector<bool> repartitionCases() {
+  std::vector<bool> cases{false};
+#if defined(HAVE_MUELU_ZOLTAN2) && defined(HAVE_MPI)
+  cases.push_back(true);
+#endif
+  return cases;
+}
+
 }  // namespace
 
 // The one-argument resetMatrix is correct when the caller updates the subblock matrices in place: after shifting
 // every block (and the merged operator) in place, the reset preconditioner matches a fresh MultiPhys built on the
-// shifted problem.
+// shifted problem. With repartitioning, the rebuild must still repartition the subblocks.
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MultiPhys, ReuseInPlaceUpdate, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include "MueLu_UseShortNames.hpp"
   MUELU_TESTING_SET_OSTREAM;
@@ -129,20 +150,34 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MultiPhys, ReuseInPlaceUpdate, Scalar, LocalOr
   const GO nx = 60, ny = 60;
   const SC alpha = 0.05, beta = -0.05, sigma0 = 2.0, sigma1 = 0.5;
 
-  auto problem   = TestHelpers::MultiPhys::BuildTwoFieldProblem<SC, LO, GO, NO>(comm, lib, nx, ny, alpha, beta);
-  auto list      = reuseList("none", false);
-  auto multiPhys = rcp(new MueLu::MultiPhys<SC, LO, GO, NO>(problem.A, problem.auxMatrices, problem.nullspaces, problem.coords, 2, list));
+  for (const bool repartition : repartitionCases()) {
+    out << "repartition " << repartition << std::endl;
+    auto problem   = TestHelpers::MultiPhys::BuildTwoFieldProblem<SC, LO, GO, NO>(comm, lib, nx, ny, alpha, beta);
+    auto list      = reuseList("none", repartition);
+    auto multiPhys = rcp(new MueLu::MultiPhys<SC, LO, GO, NO>(problem.A, problem.auxMatrices, problem.nullspaces, problem.coords, 2, list));
 
-  shiftProblem(problem, sigma0, sigma1);
-  multiPhys->resetMatrix(problem.A);
+    shiftProblem(problem, sigma0, sigma1);
+    multiPhys->resetMatrix(problem.A);
 
-  auto reference     = buildShiftedProblem<SC, LO, GO, NO>(comm, lib, nx, ny, alpha, beta, sigma0, sigma1);
-  auto referenceList = reuseList("none", false);
-  auto fresh         = rcp(new MueLu::MultiPhys<SC, LO, GO, NO>(reference.A, reference.auxMatrices, reference.nullspaces, reference.coords, 2, referenceList));
+    auto reference     = buildShiftedProblem<SC, LO, GO, NO>(comm, lib, nx, ny, alpha, beta, sigma0, sigma1);
+    auto referenceList = reuseList("none", repartition);
+    auto fresh         = rcp(new MueLu::MultiPhys<SC, LO, GO, NO>(reference.A, reference.auxMatrices, reference.nullspaces, reference.coords, 2, referenceList));
 
-  const auto diff = applyDifference(*multiPhys, *fresh);
-  out << "||M_reset x - M_fresh x|| / ||M_fresh x|| = " << diff << std::endl;
-  TEST_COMPARE(diff, <=, 1e3 * STS::eps());
+    const auto diff = applyDifference(*multiPhys, *fresh);
+    out << "  ||M_reset x - M_fresh x|| / ||M_fresh x|| = " << diff << std::endl;
+    TEST_COMPARE(diff, <=, 1e3 * STS::eps());
+
+    // The full rebuild in resetMatrix keeps the subblock repartitioning, and the user's list is not changed.
+    TEST_EQUALITY(list.get<bool>("repartition: enable", false), repartition);
+    TEST_EQUALITY(list.sublist("subblockList0").get<bool>("repartition: enable"), repartition);
+    if (repartition && comm->getSize() > 1) {
+      const int activeReset = numActiveRanks(*multiPhys->subblockHierarchies()[0], 1);
+      const int activeFresh = numActiveRanks(*fresh->subblockHierarchies()[0], 1);
+      out << "  ranks owning subblock 0, level 1: reset " << activeReset << ", fresh " << activeFresh << std::endl;
+      TEST_COMPARE(activeFresh, <, comm->getSize());
+      TEST_EQUALITY(activeReset, activeFresh);
+    }
+  }
 }
 
 #define MUELU_ETI_GROUP(SC, LO, GO, Node) \
