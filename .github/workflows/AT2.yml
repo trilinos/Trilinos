@@ -19,7 +19,7 @@ jobs:
   gcc12-openmpi4:
     uses: ./.github/workflows/ci.yml
     with:
-      target-runner-labels: "['self-hosted', 'gcc-12.3.0-openmpi-4.1.6', '20260903']"
+      target-runner-labels: "['self-hosted', 'gcc-12.3.0-openmpi-4.1.6', '20261201']"
       genconfig-string: "rhel8_gcc-openmpi_debug_shared_no-kokkos-arch_no-asan_complex_no-fpic_mpi_no-pt_no-rdc_no-uvm_deprecated-on_no-package-enables"
       image: registry-ex.sandia.gov/trilinos-project/trilinos-containers/production/ubi8-gcc-12.3.0-openmpi-4.1.6:20260903
       cdash-track: "Pull Request"
@@ -32,7 +32,7 @@ jobs:
   clang19-openmpi4:
     uses: ./.github/workflows/ci.yml
     with:
-      target-runner-labels: "['self-hosted', 'clang-19.1.7-openmpi-4.1.6', '20260903']"
+      target-runner-labels: "['self-hosted', 'clang-19.1.7-openmpi-4.1.6', '20261130']"
       genconfig-string: "rhel_clang-openmpi_release-debug_shared_no-kokkos-arch_no-asan_no-complex_no-fpic_mpi_no-pt_no-rdc_no-uvm_deprecated-on_no-package-enables"
       image: registry-ex.sandia.gov/trilinos-project/trilinos-containers/production/ubi9-clang-19.1.7-openmpi-4.1.6:20260903
       cdash-track: "Pull Request"
@@ -44,7 +44,7 @@ jobs:
   clang19-openmpi4-experimental:
     uses: ./.github/workflows/ci.yml
     with:
-      target-runner-labels: "['self-hosted', 'clang-19.1.7-openmpi-4.1.6', '20260903']"
+      target-runner-labels: "['self-hosted', 'clang-19.1.7-openmpi-4.1.6', '20261130']"
       genconfig-string: "rhel_clang-openmpi_release-debug_shared_no-kokkos-arch_no-asan_no-complex_no-fpic_mpi_no-pt_no-rdc_no-uvm_deprecated-on_no-package-enables"
       image: registry-ex.sandia.gov/trilinos-project/trilinos-containers/production/ubi9-clang-19.1.7-openmpi-4.1.6:20260903
       cdash-track: "Pull Request (Non-blocking)"
@@ -59,7 +59,7 @@ jobs:
   clang19-openmpi4-performance-tests:
     uses: ./.github/workflows/ci.yml
     with:
-      target-runner-labels: "['self-hosted', 'clang-19.1.7-openmpi-4.1.6', '20260903']"
+      target-runner-labels: "['self-hosted', 'clang-19.1.7-openmpi-4.1.6', '20261130']"
       genconfig-string: "rhel_clang-openmpi_release_shared_no-kokkos-arch_no-asan_no-complex_no-fpic_mpi_no-pt_no-rdc_no-uvm_deprecated-on_no-package-enables"
       image: registry-ex.sandia.gov/trilinos-project/trilinos-containers/production/ubi9-clang-19.1.7-openmpi-4.1.6:20260903
       cdash-track: "Pull Request"
@@ -72,7 +72,7 @@ jobs:
   cuda12:
     uses: ./.github/workflows/ci.yml
     with:
-      target-runner-labels: "['self-hosted', 'cuda-12.4.1-gcc-12.3.0-openmpi-4.1.6', '20260903', 'gpu:A100']"
+      target-runner-labels: "['self-hosted', 'cuda-12.4.1-gcc-12.3.0-openmpi-4.1.6', '20261201', 'gpu:A100']"
       genconfig-string: "rhel_cuda-12-gcc-openmpi_release_static_Ampere80_no-asan_complex_no-fpic_mpi_pt_no-rdc_no-uvm_deprecated-on_no-package-enables"
       image: registry-ex.sandia.gov/trilinos-project/trilinos-containers/production/ubi8-cuda-12.4.1-gcc-12.3.0-openmpi-4.1.6:20260903
       cdash-track: "Pull Request"
@@ -85,7 +85,7 @@ jobs:
   gcc14:
     uses: ./.github/workflows/ci.yml
     with:
-      target-runner-labels: "['self-hosted', 'gcc-14', '20260903']"
+      target-runner-labels: "['self-hosted', 'gcc-14', '20261130']"
       genconfig-string: "rhel_gcc_release-debug_shared_no-kokkos-arch_no-asan_no-complex_no-fpic_no-mpi_no-pt_no-rdc_no-uvm_deprecated-on_no-package-enables"
       image: registry-ex.sandia.gov/trilinos-project/trilinos-containers/production/ubi10-gcc-14:20260903
       cdash-track: "Pull Request"
@@ -97,7 +97,7 @@ jobs:
   cuda12-uvm:
     uses: ./.github/workflows/ci.yml
     with:
-      target-runner-labels: "['self-hosted', 'cuda-12.4.1-gcc-12.3.0-openmpi-4.1.6', '20260903']"
+      target-runner-labels: "['self-hosted', 'cuda-12.4.1-gcc-12.3.0-openmpi-4.1.6', '20261130']"
       genconfig-string: "rhel_cuda-gcc-openmpi_release_static_Ampere80_no-asan_complex_no-fpic_mpi_pt_no-rdc_uvm_deprecated-on_no-package-enables"
       image: registry-ex.sandia.gov/trilinos-project/trilinos-containers/production/ubi8-cuda-12.4.1-gcc-12.3.0-openmpi-4.1.6:20260903
       cdash-track: "Pull Request"
@@ -109,7 +109,7 @@ jobs:
   rocm6-clang19-openmpi4:
     uses: ./.github/workflows/ci.yml
     with:
-      target-runner-labels: "['self-hosted', 'rocm-6.4.3-clang-19.0.0-openmpi-4.1.6-x86_64-gfx942', '20261105']"
+      target-runner-labels: "['self-hosted', 'rocm-6.4.3-clang-19.0.0-openmpi-4.1.6-x86_64-gfx942', '20261130']"
       genconfig-string: "rhel_rocm-clang-openmpi_release-debug_static_AMDgfx942_Zen4_no-asan_complex_no-fpic_mpi_pt_no-rdc_no-uvm_deprecated-on_no-package-enables"
       image: registry-ex.sandia.gov/trilinos-project/trilinos-containers/production/ubi9-rocm-6.4.3-clang-19.0.0-openmpi-4.1.6-x86_64-gfx942:20261105
       cdash-track: "Pull Request (Non-blocking)"
@@ -121,7 +121,7 @@ jobs:
   oneapi2024:
     uses: ./.github/workflows/ci.yml
     with:
-      target-runner-labels: "['self-hosted', 'oneapi-2024.2', '20260903']"
+      target-runner-labels: "['self-hosted', 'oneapi-2024.2', '20261130']"
       genconfig-string: "rhel_oneapi-intelmpi_release-debug_shared_no-kokkos-arch_no-asan_no-complex_fpic_mpi_no-pt_no-rdc_no-uvm_deprecated-on_no-package-enables"
       image: registry-ex.sandia.gov/trilinos-project/trilinos-containers/production/ubi9-oneapi-2024.2:20260903
       cdash-track: "Pull Request"
@@ -133,7 +133,7 @@ jobs:
   openmp:
     uses: ./.github/workflows/ci.yml
     with:
-      target-runner-labels: "['self-hosted', 'gcc-12.3.0-openmpi-4.1.6', '20260903']"
+      target-runner-labels: "['self-hosted', 'gcc-12.3.0-openmpi-4.1.6', '20261201']"
       genconfig-string: "rhel8_gcc-openmpi-openmp_release-debug_static_no-kokkos-arch_no-asan_no-complex_no-fpic_mpi_no-pt_no-rdc_no-uvm_deprecated-on_no-package-enables"
       image: registry-ex.sandia.gov/trilinos-project/trilinos-containers/production/ubi8-gcc-12.3.0-openmpi-4.1.6:20260903
       cdash-track: "Pull Request"
@@ -145,7 +145,7 @@ jobs:
   framework-tests:
     uses: ./.github/workflows/ci.yml
     with:
-      target-runner-labels: "['self-hosted', 'python-3.9', '20260903']"
+      target-runner-labels: "['self-hosted', 'python-3.9', '20261201']"
       genconfig-string: "rhel8_python_debug_shared_no-kokkos-arch_no-asan_no-complex_no-fpic_no-mpi_no-pt_no-rdc_no-uvm_deprecated-on_pr-framework"
       image: registry-ex.sandia.gov/trilinos-project/trilinos-containers/production/ubi8-python-3.9:20260903
       cdash-track: "Pull Request"
@@ -156,7 +156,7 @@ jobs:
   ramses-openmp:
     uses: ./.github/workflows/ci.yml
     with:
-      target-runner-labels: "['self-hosted', 'gcc-12.3.0-openmpi-4.1.6', '20260903']"
+      target-runner-labels: "['self-hosted', 'gcc-12.3.0-openmpi-4.1.6', '20261201']"
       genconfig-string: "rhel8_gcc-openmpi-openmp_release_static_no-kokkos-arch_no-asan_no-complex_no-fpic_mpi_no-pt_no-rdc_no-uvm_deprecated-on_ramses"
       image: registry-ex.sandia.gov/trilinos-project/trilinos-containers/production/ubi8-gcc-12.3.0-openmpi-4.1.6:20260903
       cdash-track: "Pull Request"
