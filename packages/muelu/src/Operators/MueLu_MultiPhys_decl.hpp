@@ -160,6 +160,20 @@ class MultiPhys : public VerboseObject, public Xpetra::Operator<Scalar, LocalOrd
                   Teuchos::ParameterList& List,
                   const Teuchos::ArrayRCP<Teuchos::RCP<MultiVector>> arrayOfMaterials);
 
+  //! Set the per-subblock parameters (user data, forced repartitioning options) on the subblock parameter lists
+  void setupSubblockLists();
+
+  //! Build the hierarchy of each diagonal subblock from scratch
+  void buildSubblockHierarchies();
+
+  //! Copy "P" and "A" of each subblock hierarchy to "Psubblock<i>" and "Operatorsubblock<i>" on the existing levels
+  //! of the combined hierarchy. With "combine: useMaxLevels", a shorter subblock's coarsest "A" is also copied to the
+  //! deeper levels.
+  void copySubblockDataToCombo();
+
+  //! Create the combined hierarchy from the subblock hierarchies and set it up
+  void setupComboHierarchy();
+
   //! apply standard MultiPhys cycle
   void applyInverse(const MultiVector& RHS, MultiVector& X) const;
 
@@ -189,6 +203,9 @@ class MultiPhys : public VerboseObject, public Xpetra::Operator<Scalar, LocalOrd
 
   int nBlks_;  // number of PDE sub-systems within multiphysics system
   bool useKokkos_, enable_reuse_, syncTimers_;
+
+  bool useMaxLevels_ = false;  // "combine: useMaxLevels"
+  LO maxLevels_      = 0;      // number of levels of the combined hierarchy
 };
 
 }  // namespace MueLu

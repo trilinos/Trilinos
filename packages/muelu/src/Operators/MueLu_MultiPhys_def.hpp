@@ -102,6 +102,15 @@ void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::compute(bool reuse) {
     timerLabel = "MueLu MultiPhys: compute";
   RCP<Teuchos::TimeMonitor> tmCompute = getTimer(timerLabel);
 
+  setupSubblockLists();
+  buildSubblockHierarchies();
+  setupComboHierarchy();
+
+  describe(GetOStream(Runtime0));
+}
+
+template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
+void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::setupSubblockLists() {
   ////////////////////////////////////////////////////////////////////////////////
   // Generate the (iii,iii) Hierarchy
 
@@ -141,51 +150,72 @@ void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::compute(bool reuse) {
   // when combiing them
 
   paramListMultiphysics_->set<bool>("repartition: enable", false);
+}
 
-  bool useMaxLevels = false;
-  if (paramListMultiphysics_->isParameter("combine: useMaxLevels"))
-    useMaxLevels = paramListMultiphysics_->get<bool>("combine: useMaxLevels");
-
-  LO maxLevels = useMaxLevels ? 0 : std::numeric_limits<LO>::max();
+template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
+void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::buildSubblockHierarchies() {
   for (int i = 0; i < nBlks_; i++) {
     std::string operatorLabel = "MultiPhys (" + Teuchos::toString(i) + "," + Teuchos::toString(i) + ")";
     arrayOfAuxMatrices_[i]->setObjectLabel(operatorLabel);
     arrayOfHierarchies_[i] = MueLu::CreateXpetraPreconditioner(arrayOfAuxMatrices_[i], *arrayOfParamLists_[i]);
-    LO tempNlevels         = arrayOfHierarchies_[i]->GetGlobalNumLevels();
-    if (useMaxLevels) {
-      if (tempNlevels > maxLevels) maxLevels = tempNlevels;
-    } else {
-      if (tempNlevels < maxLevels) maxLevels = tempNlevels;
-    }
   }
+}
 
-  hierarchyMultiphysics_ = rcp(new Hierarchy("Combo"));
-  for (LO i = 0; i < maxLevels; i++) {
-    hierarchyMultiphysics_->AddNewLevel();
-  }
+template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
+void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::copySubblockDataToCombo() {
+  // Only the existing levels of the combined hierarchy are filled. Its setup drops any level beyond "max levels", so
+  // copying a deeper subblock's extra levels would have no effect.
+  const int numComboLevels = hierarchyMultiphysics_->GetNumLevels();
   for (int i = 0; i < nBlks_; i++) {
-    std::string subblkName = "Psubblock" + Teuchos::toString(i);
-    MueLu::HierarchyUtils<SC, LO, GO, NO>::CopyBetweenHierarchies(*(arrayOfHierarchies_[i]), *(hierarchyMultiphysics_), "P", subblkName, "RCP<Matrix>");
-
+    std::string subblkName   = "Psubblock" + Teuchos::toString(i);
     std::string subblkOpName = "Operatorsubblock" + Teuchos::toString(i);
-    MueLu::HierarchyUtils<SC, LO, GO, NO>::CopyBetweenHierarchies(*(arrayOfHierarchies_[i]), *(hierarchyMultiphysics_), "A", subblkOpName, "RCP<Matrix>");
+    const int numLevelsBlk   = arrayOfHierarchies_[i]->GetNumLevels();
+    for (int levelId = 0; levelId < std::min(numLevelsBlk, numComboLevels); ++levelId) {
+      auto fromLevel = arrayOfHierarchies_[i]->GetLevel(levelId);
+      auto toLevel   = hierarchyMultiphysics_->GetLevel(levelId);
+      MueLu::HierarchyUtils<SC, LO, GO, NO>::CopyBetweenLevels(*fromLevel, *toLevel, "P", subblkName, "RCP<Matrix>");
+      MueLu::HierarchyUtils<SC, LO, GO, NO>::CopyBetweenLevels(*fromLevel, *toLevel, "A", subblkOpName, "RCP<Matrix>");
+    }
 
     // Copy remaining levels, if needed
-    if (useMaxLevels) {
-      const auto numLevelsBlk       = arrayOfHierarchies_[i]->GetNumLevels();
+    if (useMaxLevels_) {
       const auto numGlobalLevelsBlk = arrayOfHierarchies_[i]->GetGlobalNumLevels();
       if (numLevelsBlk == numGlobalLevelsBlk) {
         auto crsLevel = arrayOfHierarchies_[i]->GetLevel(numLevelsBlk - 1);
         TEUCHOS_ASSERT(crsLevel->IsAvailable("A"));
-        for (int levelId = numLevelsBlk; levelId < maxLevels; ++levelId) {
+        for (int levelId = numLevelsBlk; levelId < numComboLevels; ++levelId) {
           auto level = hierarchyMultiphysics_->GetLevel(levelId);
           MueLu::HierarchyUtils<SC, LO, GO, NO>::CopyBetweenLevels(*crsLevel, *level, "A", subblkOpName, "RCP<Matrix>");
         }
       }
     }
   }
+}
+
+template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
+void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::setupComboHierarchy() {
+  useMaxLevels_ = false;
+  if (paramListMultiphysics_->isParameter("combine: useMaxLevels"))
+    useMaxLevels_ = paramListMultiphysics_->get<bool>("combine: useMaxLevels");
+
+  maxLevels_ = useMaxLevels_ ? 0 : std::numeric_limits<LO>::max();
+  for (int i = 0; i < nBlks_; i++) {
+    LO tempNlevels = arrayOfHierarchies_[i]->GetGlobalNumLevels();
+    if (useMaxLevels_) {
+      if (tempNlevels > maxLevels_) maxLevels_ = tempNlevels;
+    } else {
+      if (tempNlevels < maxLevels_) maxLevels_ = tempNlevels;
+    }
+  }
+
+  hierarchyMultiphysics_ = rcp(new Hierarchy("Combo"));
+  for (LO i = 0; i < maxLevels_; i++) {
+    hierarchyMultiphysics_->AddNewLevel();
+  }
+  copySubblockDataToCombo();
+
   paramListMultiphysics_->set("coarse: max size", 1);
-  paramListMultiphysics_->set("max levels", maxLevels);
+  paramListMultiphysics_->set("max levels", maxLevels_);
 
   AmatMultiphysics_->setObjectLabel("A: block " + Teuchos::toString(nBlks_) + " x " + Teuchos::toString(nBlks_) + "multiphysics matrix");
 
@@ -212,8 +242,6 @@ void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::compute(bool reuse) {
   // Not sure that we need this, since we don't use it in building the multiphysics hierarchy
   HierarchyUtils<SC, LO, GO, NO>::AddNonSerializableDataToHierarchy(*mueLuFactory, *hierarchyMultiphysics_, nonSerialListMultiphysics);
   mueLuFactory->SetupHierarchy(*hierarchyMultiphysics_);
-
-  describe(GetOStream(Runtime0));
 }
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
