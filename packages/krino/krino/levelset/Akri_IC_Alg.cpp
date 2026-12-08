@@ -23,7 +23,6 @@
 #include <Akri_RefinementSupport.hpp>
 #include <Akri_BoundingBox.hpp>
 #include <Akri_CSG_Surface.hpp>
-#include <Akri_MeshHelpers.hpp>
 #include <Akri_NodalSurfaceDistance.hpp>
 #include <Akri_Sign.hpp>
 #include <stk_util/util/ReportHandler.hpp>

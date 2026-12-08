@@ -106,6 +106,13 @@ TEST(Cylinder, closestPointNormal_lateralSurfacePointsRadiallyOutward)
   expect_eq(stk::math::Vector3d(1.,0.,0.), cylinder.closest_point_normal(stk::math::Vector3d(0.5,0.,2.)));
 }
 
+TEST(Cylinder, negativeSign_closestPointNormalPointsInwardTowardPositive)
+{
+  Cylinder cylinder(endPt1, endPt2, radius, -1);
+  expect_eq(stk::math::Vector3d(-1.,0.,0.), cylinder.closest_point_normal(stk::math::Vector3d(2.,0.,2.)));
+  expect_eq(stk::math::Vector3d(0.,0.,-1.), cylinder.closest_point_normal(stk::math::Vector3d(0.2,0.,5.)));
+}
+
 TEST(Cylinder, closestPointNormal_capsPointAlongAxis)
 {
   Cylinder cylinder(endPt1, endPt2, radius);

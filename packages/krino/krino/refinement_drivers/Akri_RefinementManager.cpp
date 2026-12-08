@@ -11,7 +11,9 @@
 #include <Akri_ParallelErrorMessage.hpp>
 #include <Akri_RefinementRebalance.hpp>
 #include <Akri_DiagWriter.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshChecks.hpp>
+#include <Akri_MeshOwnership.hpp>
+#include <Akri_StkMeshEntities.hpp>
 #include <Akri_ReportHandler.hpp>
 #include <Akri_TransitionElementEdgeMarker.hpp>
 #include <stk_util/environment/Env.hpp>

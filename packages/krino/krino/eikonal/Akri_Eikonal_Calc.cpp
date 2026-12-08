@@ -11,7 +11,6 @@
 #include <Akri_FieldRef.hpp>
 #include <stk_math/StkVector.hpp>
 #include <Akri_DiagWriter.hpp>
-#include <Akri_MeshHelpers.hpp>
 #include <Akri_SimplexGradient.hpp>
 
 namespace krino {

@@ -10,7 +10,19 @@
 #include <stk_util/util/ReportHandler.hpp>
 #include <stk_util/parallel/ParallelReduce.hpp>
 #include <stk_util/parallel/CommSparse.hpp>
-#include <Akri_EntityIdPool.hpp>
+#include <stk_math/StkVector.hpp>
+#include <stk_util/parallel/ParallelReduce.hpp>
+#include <Akri_FieldRef.hpp>
+#include <stk_mesh/base/MetaData.hpp>
+#include <stk_mesh/base/Part.hpp>
+#include <stk_topology/topology.hpp>
+#include <algorithm>
+#include <cmath>
+#include <set>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace krino {
 
@@ -257,6 +269,187 @@ void batch_create_child_nodes(stk::mesh::BulkData & mesh, const std::vector< Chi
 
     std::vector<bool>::iterator iter = std::find(communicate_request.begin(), communicate_request.end(), false);
     STK_ThrowRequireMsg(iter == communicate_request.end(), "Invalid child node request. Contact sierra-help.");
+}
+
+//--------------------------------------------------------------------------------
+
+unsigned get_edge_longest_dimension(const unsigned dim, const double * edgeCoord0, const double * edgeCoord1)
+{
+  unsigned bestDim = 0;
+  double bestExtent = std::abs(edgeCoord1[0]-edgeCoord0[0]);
+  for (unsigned d=1; d<dim; ++d)
+  {
+    const double extent = std::abs(edgeCoord1[d]-edgeCoord0[d]);
+    if (extent > bestExtent)
+    {
+      bestDim = d;
+      bestExtent = extent;
+    }
+  }
+  return bestDim;
+}
+
+double compute_child_position(const unsigned dim, const double * childCoords, const double * parentCoords0, const double * parentCoords1)
+{
+  const unsigned bestDim = get_edge_longest_dimension(dim, parentCoords0, parentCoords1);
+  return (childCoords[bestDim] - parentCoords0[bestDim])/(parentCoords1[bestDim] - parentCoords0[bestDim]);
+}
+
+double compute_child_position(const unsigned dim, const stk::math::Vector3d & childCoords, const stk::math::Vector3d & parentCoords0, const stk::math::Vector3d & parentCoords1)
+{
+  return compute_child_position(dim, childCoords.data(), parentCoords0.data(), parentCoords1.data());
+}
+
+double compute_child_position(const stk::mesh::BulkData & mesh, stk::mesh::Entity child, stk::mesh::Entity parent0, stk::mesh::Entity parent1)
+{
+  // if this function is not sufficiently precise or too expensive, then this position should be stored elsewhere
+  const FieldRef coordsField(mesh.mesh_meta_data().coordinate_field());
+  auto coordsData = coordsField.data<double>();
+  const stk::math::Vector3d childCoords(coordsData.entity_values(child));
+  const stk::math::Vector3d parent0Coords(coordsData.entity_values(parent0));
+  const stk::math::Vector3d parent1Coords(coordsData.entity_values(parent1));
+  return compute_child_position(mesh.mesh_meta_data().spatial_dimension(),
+    childCoords,
+    parent0Coords,
+    parent1Coords);
+}
+
+//--------------------------------------------------------------------------------
+
+template<typename PARENTIDTYPE>
+void store_child_node_parent_ids(const stk::mesh::BulkData & mesh,
+    const FieldRef & parentIdsField,
+    const stk::mesh::Entity childNode,
+    const std::vector<stk::mesh::Entity> & parentNodes)
+{
+  STK_ThrowAssertMsg(has_field_data(parentIdsField, childNode), "No parent ids are stored for node " << mesh.identifier(childNode)
+      << ", suggesting that it is a mesh node, not a child node.");
+  auto parentIdsData = parentIdsField.data<PARENTIDTYPE, stk::mesh::ReadWrite>().entity_values(childNode);
+  for (size_t i=0; i<4; ++i)
+    parentIdsData(stk::mesh::ScalarIdx(i)) = (i<parentNodes.size()) ? mesh.identifier(parentNodes[i]) : 0;
+}
+
+void store_child_node_parent_weights([[maybe_unused]] const stk::mesh::BulkData & mesh,
+    const FieldRef & parentWtsField,
+    const stk::mesh::Entity childNode,
+    const std::vector<double> & parentWts)
+{
+  STK_ThrowAssertMsg(has_field_data(parentWtsField, childNode), "No parent weights are stored for node " << mesh.identifier(childNode)
+      << ", suggesting that it is a mesh node, not a child node.");
+  auto parentWtsData = parentWtsField.data<double, stk::mesh::ReadWrite>().entity_values(childNode);
+  for (size_t i=0; i<4; ++i)
+    parentWtsData(stk::mesh::ScalarIdx(i)) = (i<parentWts.size()) ? parentWts[i] : 0.0;
+}
+
+void store_child_node_parent_ids_and_weights(const stk::mesh::BulkData & mesh,
+    const FieldRef & parentIdsField,
+    const FieldRef & parentWtsField,
+    const stk::mesh::Entity childNode,
+    const std::vector<stk::mesh::Entity> & parentNodes,
+    const std::vector<double> & parentWts)
+{
+  if (parentIdsField.type_is<unsigned>())
+    store_child_node_parent_ids<unsigned>(mesh, parentIdsField, childNode, parentNodes);
+  else if (parentIdsField.type_is<uint64_t>())
+    store_child_node_parent_ids<uint64_t>(mesh, parentIdsField, childNode, parentNodes);
+  else
+    STK_ThrowErrorMsg("Unsupported field type for parentIdsField");
+  store_child_node_parent_weights(mesh, parentWtsField, childNode, parentWts);
+}
+
+//--------------------------------------------------------------------------------
+
+template<typename PARENTIDTYPE>
+std::vector<stk::mesh::EntityId> get_child_node_parent_ids([[maybe_unused]] const stk::mesh::BulkData & mesh,
+                                                           const FieldRef & parentIdsField,
+                                                           const stk::mesh::Entity childNode)
+{
+  std::vector<stk::mesh::EntityId> parentIds;
+  parentIds.reserve(4);
+
+  STK_ThrowAssertMsg(has_field_data(parentIdsField, childNode), "No parent ids are stored for node " << mesh.identifier(childNode)
+      << ", suggesting that it is a mesh node, not a child node.");
+  const auto parentIdsData = parentIdsField.data<PARENTIDTYPE>().entity_values(childNode);
+  for (int i=0; i<4; ++i)
+    if (0 != parentIdsData(stk::mesh::ScalarIdx(i)))
+      parentIds.push_back(parentIdsData(stk::mesh::ScalarIdx(i)));
+  return parentIds;
+}
+
+std::vector<stk::mesh::EntityId> get_child_node_parent_ids(const stk::mesh::BulkData & mesh,
+    const FieldRef & parentIdsField,
+    const stk::mesh::Entity childNode)
+{
+  if (parentIdsField.type_is<unsigned>())
+    return get_child_node_parent_ids<unsigned>(mesh, parentIdsField, childNode);
+  else if (parentIdsField.type_is<uint64_t>())
+    return get_child_node_parent_ids<uint64_t>(mesh, parentIdsField, childNode);
+  STK_ThrowErrorMsg("Unsupported field type for parentIdsField");
+  return {}; // unreachable; STK_ThrowErrorMsg does not return
+}
+
+std::vector<std::pair<stk::mesh::Entity, double>> get_child_node_parents_and_weights(const stk::mesh::BulkData & mesh,
+    const FieldRef & parentIdsField,
+    const FieldRef & parentWtsField,
+    const stk::mesh::Entity childNode)
+{
+  const std::vector<stk::mesh::EntityId> parentIds = get_child_node_parent_ids(mesh, parentIdsField, childNode);
+  STK_ThrowAssertMsg(has_field_data(parentWtsField, childNode), "No parent weights are stored for node " << mesh.identifier(childNode)
+      << ", suggesting that it is a mesh node, not a child node.");
+  const auto parentWtsData = parentWtsField.data<double>().entity_values(childNode);
+
+  std::vector<std::pair<stk::mesh::Entity, double>> parentsAndWts;
+  parentsAndWts.reserve(parentIds.size());
+  for (size_t i=0; i<parentIds.size(); ++i)
+  {
+    const stk::mesh::Entity parent = mesh.get_entity(stk::topology::NODE_RANK, parentIds[i]);
+    STK_ThrowAssert(mesh.is_valid(parent));
+
+    parentsAndWts.emplace_back(parent, parentWtsData(stk::mesh::ScalarIdx(i)));
+  }
+
+  return parentsAndWts;
+}
+
+std::vector<std::pair<stk::mesh::EntityId, double>> get_child_node_parent_ids_and_weights(const stk::mesh::BulkData & mesh,
+    const FieldRef & parentIdsField,
+    const FieldRef & parentWtsField,
+    const stk::mesh::Entity childNode)
+{
+  const std::vector<stk::mesh::EntityId> parentIds = get_child_node_parent_ids(mesh, parentIdsField, childNode);
+  STK_ThrowAssertMsg(has_field_data(parentWtsField, childNode), "No parent weights are stored for node " << mesh.identifier(childNode)
+      << ", suggesting that it is a mesh node, not a child node.");
+  const auto parentWtsData = parentWtsField.data<double>().entity_values(childNode);
+
+  std::vector<std::pair<stk::mesh::EntityId, double>> parentIdsAndWts;
+  parentIdsAndWts.reserve(parentIds.size());
+  for (size_t i=0; i<parentIds.size(); ++i)
+    parentIdsAndWts.emplace_back(parentIds[i], parentWtsData(stk::mesh::ScalarIdx(i)));
+
+  return parentIdsAndWts;
+}
+
+//--------------------------------------------------------------------------------
+
+void recursively_fill_parent_nodes(const stk::mesh::BulkData & mesh,
+    const stk::mesh::Entity childNode,
+    const FieldRef & parentIdsField,
+    std::set<stk::mesh::Entity> & parentNodes)
+{
+  if (has_field_data(parentIdsField, childNode))
+  {
+    const std::vector<stk::mesh::EntityId> parentIds = get_child_node_parent_ids(mesh, parentIdsField, childNode);
+    for (auto && parentId : parentIds)
+    {
+      const stk::mesh::Entity parent = mesh.get_entity(stk::topology::NODE_RANK, parentId);
+      STK_ThrowAssert(mesh.is_valid(parent));
+      recursively_fill_parent_nodes(mesh, parent, parentIdsField, parentNodes);
+    }
+  }
+  else
+  {
+    parentNodes.insert(childNode);
+  }
 }
 
 }

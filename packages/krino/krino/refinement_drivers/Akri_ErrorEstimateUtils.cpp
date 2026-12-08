@@ -7,11 +7,15 @@
 // license that can be found in the LICENSE file.
 
 #include <Akri_ErrorEstimateUtils.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_ElementMeasures.hpp>
+#include <Akri_MeshFieldAccess.hpp>
+#include <Akri_SideAttachedElements.hpp>
 #include <stk_mesh/base/BulkData.hpp>
 #include <stk_mesh/base/MetaData.hpp>
 
 #include <cmath>
+
+#include <stk_util/util/ReportHandler.hpp>
 
 namespace krino {
 
@@ -22,6 +26,8 @@ void accumulate_facet_angle_errors_from_interface_normals(const stk::mesh::BulkD
     const std::vector<stk::math::Vector3d> & interfaceNormals,
     std::vector<double> & errorByElemOffset)
 {
+  STK_ThrowRequireMsg(mesh.is_automatic_aura_on() || mesh.parallel_size() == 1,
+      "The facet error estimates compare the interface normals of side neighbors, so on more than one processor they need the aura.");
   std::vector<stk::mesh::Entity> sideNbrs;
   for (auto * bucket : mesh.buckets(stk::topology::ELEMENT_RANK))
   {
@@ -61,6 +67,8 @@ void accumulate_facet_chordal_errors_from_interface_normals(const stk::mesh::Bul
     const std::vector<stk::math::Vector3d> & interfaceNormals,
     std::vector<double> & errorByElemOffset)
 {
+  STK_ThrowRequireMsg(mesh.is_automatic_aura_on() || mesh.parallel_size() == 1,
+      "The facet error estimates compare the interface normals of side neighbors, so on more than one processor they need the aura.");
   std::vector<stk::mesh::Entity> sideNbrs;
   std::vector<stk::math::Vector3d> elemNodesCoords;
   /*

@@ -9,6 +9,7 @@
 #include <Akri_CDFEM_Support.hpp>
 #include <Akri_DiagWriter.hpp>
 #include <stk_util/diag/Timer.hpp>
+#include <stk_util/util/ReportHandler.hpp>
 #include <stk_util/environment/RuntimeDoomed.hpp>
 #include <Akri_Phase_Support.hpp>
 
@@ -50,7 +51,6 @@ CDFEM_Support::CDFEM_Support(stk::mesh::MetaData & meta)
     myGlobalIDsAreParallelConsistent(true),
     my_post_cdfem_refinement_levels(0),
     my_cdfem_edge_degeneracy_handling(SNAP_TO_NODE),
-    my_cdfem_snapper(),
     my_cdfem_dof_edge_tol(0.0),
     my_internal_face_stabilization_multiplier(0.0),
     mySnappingSharpFeatureAngleInDegrees(0.),
@@ -294,6 +294,18 @@ CDFEM_Support::finalize_fields()
   krinolog << stk::diag::pop << stk::diag::dendl;
 
   set_snap_fields();
+}
+
+void CDFEM_Support::set_capture_tolerance(const CaptureTolerance & tolerance)
+{
+  mySetCaptureTolerance = tolerance;
+  myCaptureTolerance = myCaptureLengthScale ? tolerance.with_length_scale(*myCaptureLengthScale) : tolerance;
+}
+
+void CDFEM_Support::set_capture_length_scale(const double lengthScale)
+{
+  myCaptureLengthScale = lengthScale;
+  myCaptureTolerance = mySetCaptureTolerance.with_length_scale(lengthScale);
 }
 
 void CDFEM_Support::set_cdfem_edge_degeneracy_handling( const Edge_Degeneracy_Handling type )

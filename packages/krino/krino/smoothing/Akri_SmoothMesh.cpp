@@ -8,7 +8,7 @@
 
 #include <Akri_DiagWriter.hpp>
 #include <Akri_FieldRef.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_Objective_MeanRatioNorm.hpp>
 #include <Akri_Optimize.hpp>
 #include <Akri_MeshQuality.hpp>

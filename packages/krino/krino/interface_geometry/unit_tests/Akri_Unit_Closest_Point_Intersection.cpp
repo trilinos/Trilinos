@@ -78,7 +78,7 @@ TEST(ClosestPointFixture, TriIntersection)
 
   for(unsigned i=0; i<3; i++)
   {
-    IntersectionPoint intPt(true, {myNodes[0], myNodes[i+1]}, {0.5, 0.5}, {});
+    IntersectionPoint intPt(true, {myNodes[0], myNodes[i+1]}, {0.5, 0.5}, DomainsOfPoint());
     intersectionPoints.push_back(intPt);
   }
 
@@ -114,11 +114,11 @@ TEST(ClosestPointFixture, QuadIntersection)
   for(unsigned i=2; i<4; i++)
   {
     {
-      IntersectionPoint intPt(true, {myNodes[0], myNodes[i]}, {0.5, 0.5}, {});
+      IntersectionPoint intPt(true, {myNodes[0], myNodes[i]}, {0.5, 0.5}, DomainsOfPoint());
       intersectionPoints.push_back(intPt);
     }
     {
-      IntersectionPoint intPt(true, {myNodes[1], myNodes[i]}, {0.5, 0.5}, {});
+      IntersectionPoint intPt(true, {myNodes[1], myNodes[i]}, {0.5, 0.5}, DomainsOfPoint());
       intersectionPoints.push_back(intPt);
     }
   }
@@ -155,7 +155,7 @@ TEST(ClosestPointFixture, OnlyTwoIntersections)
 
   for(unsigned i=2; i<4; i++)
   {
-    IntersectionPoint intPt(true, {myNodes[1], myNodes[i]}, {0.5, 0.5}, {});
+    IntersectionPoint intPt(true, {myNodes[1], myNodes[i]}, {0.5, 0.5}, DomainsOfPoint());
     intersectionPoints.push_back(intPt);
   }
 
@@ -204,7 +204,7 @@ TEST(ClosestPointFixture, TriFuzzTest)
     {
       if(i==vert) continue;
       double wt = realDist(mt);
-      IntersectionPoint intPt(true, {myNodes[vert], myNodes[i]}, {wt, 1.-wt}, {});
+      IntersectionPoint intPt(true, {myNodes[vert], myNodes[i]}, {wt, 1.-wt}, DomainsOfPoint());
       intersectionPoints.push_back(intPt);
 
       edgeInters.push_back(wt * myVerts[vert] + (1.-wt) * myVerts[i]);
@@ -284,13 +284,13 @@ TEST(ClosestPointFixture, QuadFuzzTest)
       if(i==vert0 || i==vert1) continue;
       {
         double wt = realDist(mt);
-        IntersectionPoint intPt(true, {myNodes[vert0], myNodes[i]}, {wt, 1.-wt}, {});
+        IntersectionPoint intPt(true, {myNodes[vert0], myNodes[i]}, {wt, 1.-wt}, DomainsOfPoint());
         intersectionPoints.push_back(intPt);
         edgeInters.push_back(wt * myVerts[vert0] + (1.-wt) * myVerts[i]);
       }
       {
         double wt = realDist(mt);
-        IntersectionPoint intPt(true, {myNodes[vert1], myNodes[i]}, {wt, 1.-wt}, {});
+        IntersectionPoint intPt(true, {myNodes[vert1], myNodes[i]}, {wt, 1.-wt}, DomainsOfPoint());
         intersectionPoints.push_back(intPt);
         edgeInters.push_back(wt * myVerts[vert1] + (1.-wt) * myVerts[i]);
       }
@@ -366,7 +366,7 @@ TEST(ClosestPointFixture, NearZeroArea)
 
   for(unsigned i=0; i<3; i++)
   {
-    IntersectionPoint intPt(true, {myNodes[0], myNodes[i+1]}, {1.0-1e-12, 1e-12}, {});
+    IntersectionPoint intPt(true, {myNodes[0], myNodes[i+1]}, {1.0-1e-12, 1e-12}, DomainsOfPoint());
     intersectionPoints.push_back(intPt);
   }
 

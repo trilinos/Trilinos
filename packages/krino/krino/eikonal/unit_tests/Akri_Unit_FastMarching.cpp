@@ -4,7 +4,8 @@
 #include <Akri_BoundingBoxMesh.hpp>
 #include <Akri_Fast_Marching.hpp>
 #include <Akri_FieldRef.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshModification.hpp>
+#include <Akri_MeshParts.hpp>
 #include <Akri_NodalSurfaceDistance.hpp>
 #include <Akri_OutputUtils.hpp>
 #include <Akri_PostProcess.hpp>

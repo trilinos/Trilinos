@@ -40,6 +40,8 @@ void BlockSkinMeshFile::read_mesh_with_skin_sides()
   myIoBroker->property_add(Ioss::Property("DECOMPOSITION_METHOD", "RIB"));
   myIoBroker->add_mesh_database(myFilename, stk::io::READ_MESH);
   myIoBroker->create_input_mesh();
+  stk::mesh::MetaData & meta = myIoBroker->meta_data();
+  mySkinSidesPart = &meta.declare_part("krino_block_skin_sides", meta.side_rank());
   std::shared_ptr<stk::mesh::BulkData> mesh = stk::mesh::MeshBuilder(myComm)
                                                   .set_aura_option(stk::mesh::BulkData::NO_AUTO_AURA)
                                                   .create(myIoBroker->meta_data_ptr());
@@ -47,8 +49,9 @@ void BlockSkinMeshFile::read_mesh_with_skin_sides()
   myIoBroker->populate_bulk_data();
 
   const stk::mesh::Part & universal = mesh->mesh_meta_data().universal_part();
-  stk::mesh::create_exposed_block_boundary_sides(*mesh, universal, {});
-  stk::mesh::create_interior_block_boundary_sides(*mesh, universal, {});
+  // Sides the file already has (its sidesets) are put in the part too if they are on the skins.
+  stk::mesh::create_exposed_block_boundary_sides(*mesh, universal, {mySkinSidesPart});
+  stk::mesh::create_interior_block_boundary_sides(*mesh, universal, {mySkinSidesPart});
 }
 
 const stk::mesh::BulkData & BlockSkinMeshFile::mesh()
@@ -56,6 +59,12 @@ const stk::mesh::BulkData & BlockSkinMeshFile::mesh()
   if (!myIoBroker)
     read_mesh_with_skin_sides();
   return myIoBroker->bulk_data();
+}
+
+const stk::mesh::Part & BlockSkinMeshFile::skin_sides_part()
+{
+  mesh();
+  return *mySkinSidesPart;
 }
 
 static std::string names_of_element_blocks(const stk::mesh::MetaData & meta)
@@ -152,7 +161,8 @@ void MeshBlockSkinSurface::build_local_facets(const std::vector<BoundingBox> & /
                        << "D, but the skins of its blocks bound a " << myDim << "D mesh.");
   const stk::mesh::PartVector blocks = myFile->get_blocks(myBlockNames);
   krinolog << "Building facets for the skin of " << stk::mesh::selectUnion(blocks) << " of " << myFilename << stk::diag::dendl;
-  append_skin_facets(mesh, coordinates_field_of(mesh), blocks, mesh.mesh_meta_data().locally_owned_part(), mySign, vertexIdsAndCoords, facetVertexIds);
+  const stk::mesh::Selector ownedSkinSides = mesh.mesh_meta_data().locally_owned_part() & myFile->skin_sides_part();
+  append_skin_facets(mesh, coordinates_field_of(mesh), blocks, ownedSkinSides, mySign, vertexIdsAndCoords, facetVertexIds);
   myFile.reset();
 }
 

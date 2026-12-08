@@ -10,10 +10,16 @@
 #define Akri_LevelSet_Parser_h
 
 namespace krino { namespace Parser { class Node; } }
+namespace krino { class Surface; }
+namespace krino { struct FeatureCaptureOptions; }
+namespace krino { struct FacetedBoundingSurfaceFeatures; }
 namespace stk { namespace diag { class Timer; } }
 namespace stk { namespace mesh { class MetaData; } }
 
+#include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace krino {
 // Name of a level set or bounding surface from the name key of its input: either given directly
@@ -30,7 +36,19 @@ namespace LevelSet_Parser {
 }
 
 namespace BoundingSurface_Parser {
-  void parse(const Parser::Node & region_node, stk::mesh::MetaData & meta, const stk::diag::Timer & parentTimer);
+  // The region's bounding surfaces, the faceted ones with its sharp features as the region parsed them
+  // (FeatureCapture_Parser); returns what the faceted ones have.
+  FacetedBoundingSurfaceFeatures parse(const Parser::Node & region_node,
+      stk::mesh::MetaData & meta,
+      const stk::diag::Timer & parentTimer,
+      const FeatureCaptureOptions & featureCapture);
+  // For faceted_surface_features: domain_junctions, makes the faceted surfaces (MeshFacetedSurface) among the named
+  // bounding surfaces a group of MeetingFacetedSurfaces, with the features where their domains meet, if there are
+  // two or more; returns whether there are.  One that is not connected (merge_coincident_vertices: false) or moves
+  // is left out, an input error if domain_junctions was given.
+  bool capture_features_where_faceted_domains_meet(
+      const std::vector<std::pair<std::string, std::shared_ptr<Surface>>> & namedBoundingSurfaces,
+      const bool isOptionGiven);
 }
 }
 

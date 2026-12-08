@@ -1,7 +1,8 @@
 #include <Akri_ClosestPointRedistance.hpp>
 #include <Akri_LevelSetInterfaceGeometry.hpp>
 #include <Akri_LevelSetSurfaceInterfaceGeometry.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_ElementMeasures.hpp>
+#include <Akri_MeshConnectivity.hpp>
 
 #include <stk_mesh/base/GetEntities.hpp>
 #include <stk_util/environment/EnvData.hpp>
@@ -51,24 +52,25 @@ std::vector<stk::mesh::Selector> LevelSetSurfaceInterfaceGeometry::get_levelset_
   return levelsetElementSelector;
 }
 
-static bool is_node_snapped_to_levelset(const NodeToCapturedDomainsMap & nodesToCapturedDomains,
+static bool is_node_snapped_to_levelset(const DomainInfo & domainInfo,
+    const NodeToCapturedDomainsMap & nodesToCapturedDomains,
     const stk::mesh::Entity node,
     const int lsIndex)
 {
   const auto iter = nodesToCapturedDomains.find(node);
   if (iter == nodesToCapturedDomains.end())
     return false;
-  const std::vector<int> & nodeSortedDomains = iter->second;
-  return std::binary_search(nodeSortedDomains.begin(), nodeSortedDomains.end(), lsIndex);
+  return is_on_surface(domainInfo, iter->second, lsIndex);
 }
 
-static int determine_node_sign_from_nodal_levelset(const NodeToCapturedDomainsMap & nodesToCapturedDomains,
+static int determine_node_sign_from_nodal_levelset(const DomainInfo & domainInfo,
+    const NodeToCapturedDomainsMap & nodesToCapturedDomains,
     const stk::mesh::Entity node,
     const std::vector<LS_Field> & lsFields,
     const int lsIndex)
 {
   // In general maybe it makes sense to use ls_node_value here
-  if (is_node_snapped_to_levelset(nodesToCapturedDomains, node, lsIndex))
+  if (is_node_snapped_to_levelset(domainInfo, nodesToCapturedDomains, node, lsIndex))
     return 0;
   const FieldRef isovar = lsFields[lsIndex].isovar;
   if (!has_field_data(isovar, node))
@@ -81,6 +83,7 @@ static int determine_node_sign_from_nodal_levelset(const NodeToCapturedDomainsMa
 static void fill_node_signs_from_nodal_levelsets(const stk::mesh::BulkData & mesh,
   const stk::mesh::Entity node,
   const std::vector<stk::mesh::Selector> & perSurfaceElementSelector,
+  const DomainInfo & domainInfo,
   const NodeToCapturedDomainsMap & nodesToCapturedDomains,
   const std::vector<LS_Field> & lsFields,
   std::vector<int8_t> & nodeSigns)
@@ -90,7 +93,7 @@ static void fill_node_signs_from_nodal_levelsets(const stk::mesh::BulkData & mes
 
   for (size_t lsIndex=0; lsIndex<numLS; ++lsIndex)
     if (is_entity_selected(mesh, perSurfaceElementSelector[lsIndex], node))
-      nodeSigns[lsIndex] = determine_node_sign_from_nodal_levelset(nodesToCapturedDomains, node, lsFields, lsIndex);
+      nodeSigns[lsIndex] = determine_node_sign_from_nodal_levelset(domainInfo, nodesToCapturedDomains, node, lsFields, lsIndex);
 }
 
 void LevelSetSurfaceInterfaceGeometry::set_node_signs_from_nodal_levelsets(const stk::mesh::BulkData & mesh,
@@ -100,10 +103,11 @@ void LevelSetSurfaceInterfaceGeometry::set_node_signs_from_nodal_levelsets(const
 
   const stk::mesh::Selector elementSelector = get_mesh_parent_element_selector();
   const std::vector<stk::mesh::Selector> levelsetElementSelectors = get_levelset_element_selectors();
+  const DomainInfo & domainInfo = get_domain_info();
 
   for(const auto & bucketPtr : mesh.get_buckets(stk::topology::NODE_RANK, elementSelector))
     for (const auto & node : *bucketPtr)
-      fill_node_signs_from_nodal_levelsets(mesh, node, levelsetElementSelectors, nodesToCapturedDomains, myLSFields, nodesToSigns[node]);
+      fill_node_signs_from_nodal_levelsets(mesh, node, levelsetElementSelectors, domainInfo, nodesToCapturedDomains, myLSFields, nodesToSigns[node]);
 
   set_node_signs(nodesToSigns);
 }

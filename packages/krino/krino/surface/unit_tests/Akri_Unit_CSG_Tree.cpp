@@ -944,6 +944,68 @@ TEST(CSGTreeNaryTest, IntersectWithThreeOperandsCreatesNaryIntersectionTree)
     EXPECT_THROW(root->right_operand(), std::invalid_argument);
 }
 
+// -----------------------------------------------------------------------------
+// Closest-point normal: the normal of the leaf that gives the distance, reversed where it is subtracted, so the
+// gradient of the signed distance
+// -----------------------------------------------------------------------------
 
+static void expect_csg_normal_near(const stk::math::Vector3d & expected, const stk::math::Vector3d & actual)
+{
+  for (int i = 0; i < 3; ++i)
+    EXPECT_NEAR(expected[i], actual[i], 1.e-12) << "component " << i;
 }
 
+TEST(CSGSurface, closestPointNormal_shellPointsOutOfTheShellFromTheNearerFace)
+{
+  const auto outer = std::make_shared<Sphere>(stk::math::Vector3d(0,0,0), 2.);
+  const auto inner = std::make_shared<Sphere>(stk::math::Vector3d(0,0,0), 1.);
+  const CSG_Surface shell(CSGTree::subtract(outer, inner));
+  EXPECT_TRUE(shell.can_approximate_closest_point_normal());
+  expect_csg_normal_near(stk::math::Vector3d(1,0,0), shell.closest_point_normal(stk::math::Vector3d(1.7,0,0)));
+  expect_csg_normal_near(stk::math::Vector3d(-1,0,0), shell.closest_point_normal(stk::math::Vector3d(1.2,0,0)));
+  expect_csg_normal_near(stk::math::Vector3d(0,-1,0), shell.closest_point_normal(stk::math::Vector3d(0,0.5,0)));
+}
+
+TEST(CSGSurface, closestPointNormal_unionAndIntersectionTakeTheLeafThatGivesTheDistance)
+{
+  const auto left = std::make_shared<Sphere>(stk::math::Vector3d(-1,0,0), 1.5);
+  const auto right = std::make_shared<Sphere>(stk::math::Vector3d(1,0,0), 1.5);
+  const CSG_Surface both(CSGTree::unite(left, right));
+  expect_csg_normal_near(stk::math::Vector3d(1,0,0), both.closest_point_normal(stk::math::Vector3d(3,0,0)));
+  expect_csg_normal_near(stk::math::Vector3d(-1,0,0), both.closest_point_normal(stk::math::Vector3d(-3,0,0)));
+  const CSG_Surface lens(CSGTree::intersect(left, right));
+  // the lens spans x in [-0.5, 0.5]: its face at x = 0.5 is the left sphere's, and at x = -0.5 the right one's
+  expect_csg_normal_near(stk::math::Vector3d(1,0,0), lens.closest_point_normal(stk::math::Vector3d(0.4,0,0)));
+  expect_csg_normal_near(stk::math::Vector3d(-1,0,0), lens.closest_point_normal(stk::math::Vector3d(-0.4,0,0)));
+}
+
+TEST(CSGSurface, closestPointNormal_withPositiveInsideIsStillTheGradientOfTheDistance)
+{
+  const auto outer = std::make_shared<Sphere>(stk::math::Vector3d(0,0,0), 2., -1);
+  const auto inner = std::make_shared<Sphere>(stk::math::Vector3d(0,0,0), 1., -1);
+  CSG_Surface shell(CSGTree::subtract(outer, inner));
+  shell.set_inside_to_be_positive();
+  shell.prepare_to_compute(0., BoundingBox(stk::math::Vector3d(-3,-3,-3), stk::math::Vector3d(3,3,3)), 0.);
+  for (const stk::math::Vector3d & x : {stk::math::Vector3d(1.7,0.1,0.), stk::math::Vector3d(1.2,0.,0.3), stk::math::Vector3d(0.,0.5,0.)})
+  {
+    constexpr double h = 1.e-6;
+    stk::math::Vector3d gradient;
+    for (int i = 0; i < 3; ++i)
+    {
+      stk::math::Vector3d dx(0,0,0);
+      dx[i] = h;
+      gradient[i] = (shell.point_signed_distance(x + dx) - shell.point_signed_distance(x - dx)) / (2. * h);
+    }
+    for (int i = 0; i < 3; ++i)
+      EXPECT_NEAR(gradient[i], shell.closest_point_normal(x)[i], 1.e-6) << "component " << i;
+  }
+}
+
+TEST(CSGSurface, closestPointNormal_notAvailableIfALeafHasNone)
+{
+  const auto sphere = std::make_shared<Sphere>(stk::math::Vector3d(0,0,0), 1.);
+  const auto cuboid = std::make_shared<Cuboid>(stk::math::Vector3d(0,0,0), stk::math::Vector3d(1,1,1));
+  EXPECT_FALSE(CSG_Surface(CSGTree::unite(sphere, cuboid)).can_approximate_closest_point_normal());
+}
+
+}

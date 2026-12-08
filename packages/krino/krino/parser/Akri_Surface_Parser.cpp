@@ -349,44 +349,47 @@ parse_cylinder(const Parser::Node & ic_node)
   return std::make_shared<Cylinder>(stk::math::Vector3d(p1.data()), stk::math::Vector3d(p2.data()), radius, sign);
 }
 
-// The sharp feature options of a faceted surface: sharp_feature_angle (in degrees) turns on its
-// sharp features, and open_boundary_edges_are_sharp_features also makes its open boundary edges
-// features.
-struct SharpFeatureOptions
+// A surface without connected facets cannot have sharp features: they are an input error for it if the input asked
+// for them, and are dropped otherwise; open boundary edges as features are an error.
+static void
+drop_sharp_features_of_unconnected_surface(FacetedSurfaceSharpFeatures & features, const std::string & surfaceType)
 {
-  std::optional<double> featureAngleInDegrees;
-  bool areOpenBoundaryEdgesFeatures{false};
-};
-
-static SharpFeatureOptions
-parse_sharp_feature_options(const Parser::Node & ic_node, const std::string & surfaceType)
-{
-  SharpFeatureOptions options;
-  double featureAngle = 0.;
-  if (ic_node.get_if_present("sharp_feature_angle", featureAngle))
-  {
-    if (!(featureAngle > 0. && featureAngle < 180.))
-      stk::RuntimeDoomedAdHoc() << "sharp_feature_angle for " << surfaceType
-                                << " must be more than 0 and less than 180 degrees.\n";
-    options.featureAngleInDegrees = featureAngle;
-  }
-  ic_node.get_if_present(
-      "open_boundary_edges_are_sharp_features", options.areOpenBoundaryEdgesFeatures);
-  if (options.areOpenBoundaryEdgesFeatures && !options.featureAngleInDegrees)
-    stk::RuntimeDoomedAdHoc() << "open_boundary_edges_are_sharp_features for " << surfaceType
-                              << " needs a sharp_feature_angle.\n";
-  return options;
+  if (features.areBoundaryEdgesFeatures)
+    stk::RuntimeDoomedAdHoc() << "faceted_surface_features: boundary_edges for the " << surfaceType
+                              << " of a bounding surface needs merge_coincident_vertices.\n";
+  if (features.featureAngle && features.featureAngle->isRequested)
+    stk::RuntimeDoomedAdHoc() << "faceted_surface_features: sharp_features for the " << surfaceType
+                              << " of a bounding surface needs merge_coincident_vertices.\n";
+  features = FacetedSurfaceSharpFeatures{};
 }
 
 static void
-set_sharp_feature_options(MeshFacetedSurface & surface, const SharpFeatureOptions & options)
+set_sharp_features(MeshFacetedSurface & surface, FacetedSurfaceSharpFeatures features, const std::string & surfaceType)
 {
-  if (options.featureAngleInDegrees)
-    surface.set_sharp_feature_angle(
-        *options.featureAngleInDegrees, options.areOpenBoundaryEdgesFeatures);
+  if (!surface.has_connected_surface()) drop_sharp_features_of_unconnected_surface(features, surfaceType);
+  if (features.featureAngle) surface.set_sharp_feature_angle(features.featureAngle->degrees);
+  if (features.areBoundaryEdgesFeatures) surface.set_open_boundary_edges_are_sharp_features();
 }
 
-static std::shared_ptr<Surface> parse_facets(const Parser::Node & ic_node)
+// sign_method of a faceted surface: pseudo_normal (the default) or winding_number (see FacetedSurfaceSignMethod).
+static std::optional<FacetedSurfaceSignMethod> parse_sign_method(const Parser::Node & node, const std::string & surfaceName)
+{
+  std::string method;
+  if (!node.get_if_present("sign_method", method)) return std::nullopt;
+  std::transform(method.begin(), method.end(), method.begin(), ::tolower);
+  if (method == "pseudo_normal") return FacetedSurfaceSignMethod::PSEUDO_NORMAL;
+  if (method == "winding_number") return FacetedSurfaceSignMethod::WINDING_NUMBER;
+  stk::RuntimeDoomedAdHoc() << "sign_method for " << surfaceName << " must be pseudo_normal or winding_number, not " << method << ".\n";
+  return std::nullopt;
+}
+
+static void set_sign_method_if_given(MeshFacetedSurface & surface, const std::optional<FacetedSurfaceSignMethod> & method)
+{
+  if (method) surface.set_sign_method(*method);
+}
+
+static std::shared_ptr<Surface> parse_facets(const Parser::Node & ic_node,
+    FacetedSurfaceSharpFeatures facetedFeatures)
 {
   const auto oldDoomedCount = stk::get_doomed_count();
 
@@ -434,6 +437,7 @@ static std::shared_ptr<Surface> parse_facets(const Parser::Node & ic_node)
 
   bool removeCoincidentFacets = false;
   ic_node.get_if_present("remove_coincident_facets", removeCoincidentFacets);
+  const std::optional<FacetedSurfaceSignMethod> signMethod = parse_sign_method(ic_node, "facets");
 
   bool checkWatertight = false;
   ic_node.get_if_present("check_watertight", checkWatertight);
@@ -452,10 +456,7 @@ static std::shared_ptr<Surface> parse_facets(const Parser::Node & ic_node)
   bool mergeCoincidentVertices = true;
   ic_node.get_if_present("merge_coincident_vertices", mergeCoincidentVertices);
 
-  const SharpFeatureOptions sharpFeatureOptions = parse_sharp_feature_options(ic_node, "facets");
-  if (sharpFeatureOptions.featureAngleInDegrees && !mergeCoincidentVertices)
-    stk::RuntimeDoomedAdHoc()
-        << "sharp_feature_angle for facets needs merge_coincident_vertices.\n";
+  if (!mergeCoincidentVertices) drop_sharp_features_of_unconnected_surface(facetedFeatures, "facets");
 
   std::transform(facet_format.begin(), facet_format.end(), facet_format.begin(), ::toupper);
   if (!is_facet_file_format(facet_format))
@@ -471,12 +472,13 @@ static std::shared_ptr<Surface> parse_facets(const Parser::Node & ic_node)
       scaleVec,
       mergeCoincidentVertices);
   surface->set_remove_coincident_facets(removeCoincidentFacets);
+  set_sign_method_if_given(*surface, signMethod);
   surface->set_check_watertight(checkWatertight);
   if (watertightBounds.size() == 6)
     surface->set_watertight_bounding_box(BoundingBox(
         stk::math::Vector3d(watertightBounds[0], watertightBounds[1], watertightBounds[2]),
         stk::math::Vector3d(watertightBounds[3], watertightBounds[4], watertightBounds[5])));
-  set_sharp_feature_options(*surface, sharpFeatureOptions);
+  set_sharp_features(*surface, facetedFeatures, "facets");
   return surface;
 }
 
@@ -502,7 +504,9 @@ static std::vector<std::string> parse_mesh_block_skin_block_names(const Parser::
 
 // The skin of blocks of an Exodus mesh file (see MeshBlockSkinSurface): filename, block or blocks, sign
 // and the sharp feature options.  The file is read when the surface is first prepared.
-static std::shared_ptr<Surface> parse_mesh_block_skin(const Parser::Node & skinNode, const stk::mesh::MetaData & meta)
+static std::shared_ptr<Surface> parse_mesh_block_skin(const Parser::Node & skinNode,
+    const stk::mesh::MetaData & meta,
+    const FacetedSurfaceSharpFeatures & facetedFeatures)
 {
   const auto oldDoomedCount = stk::get_doomed_count();
 
@@ -515,8 +519,8 @@ static std::shared_ptr<Surface> parse_mesh_block_skin(const Parser::Node & skinN
   double sign = 1.0;
   if (skinNode.get_if_present("sign", sign))
     validate_sign(sign, "mesh_block_skin");
+  const std::optional<FacetedSurfaceSignMethod> signMethod = parse_sign_method(skinNode, "mesh_block_skin");
 
-  const SharpFeatureOptions sharpFeatureOptions = parse_sharp_feature_options(skinNode, "mesh_block_skin");
 
   if (had_new_parse_error(oldDoomedCount))
     return nullptr;
@@ -525,12 +529,15 @@ static std::shared_ptr<Surface> parse_mesh_block_skin(const Parser::Node & skinN
       get_block_skin_mesh_file(stk::EnvData::parallel_comm(), filename),
       blockNames,
       int(sign));
-  set_sharp_feature_options(*surface, sharpFeatureOptions);
+  set_sign_method_if_given(*surface, signMethod);
+  set_sharp_features(*surface, facetedFeatures, "mesh_block_skin");
   return surface;
 }
 
 std::shared_ptr<MeshSurface>
-parse_mesh_surface(const Parser::Node & ic_node, const stk::mesh::MetaData & meta)
+parse_mesh_surface(const Parser::Node & ic_node,
+    const stk::mesh::MetaData & meta,
+    const FacetedSurfaceSharpFeatures & facetedFeatures)
 {
   const auto oldDoomedCount = stk::get_doomed_count();
 
@@ -557,6 +564,7 @@ parse_mesh_surface(const Parser::Node & ic_node, const stk::mesh::MetaData & met
 
   bool removeCoincidentFacets = false;
   ic_node.get_if_present("remove_coincident_facets", removeCoincidentFacets);
+  const std::optional<FacetedSurfaceSignMethod> signMethod = parse_sign_method(ic_node, "mesh surface");
 
   bool checkWatertight = false;
   ic_node.get_if_present("check_watertight", checkWatertight);
@@ -570,8 +578,6 @@ parse_mesh_surface(const Parser::Node & ic_node, const stk::mesh::MetaData & met
     }
   }
 
-  const SharpFeatureOptions sharpFeatureOptions =
-      parse_sharp_feature_options(ic_node, "mesh surface");
 
   if (!auxMeta.has_part(surface_name))
   {
@@ -597,10 +603,11 @@ parse_mesh_surface(const Parser::Node & ic_node, const stk::mesh::MetaData & met
   auto surface = std::make_shared<MeshSurface>(meta, *coords, surfaceSelector, sign);
 
   surface->set_remove_coincident_facets(removeCoincidentFacets);
+  set_sign_method_if_given(*surface, signMethod);
   surface->set_check_watertight(checkWatertight);
   if (watertightBounds.size() == 6)
     surface->set_watertight_bounding_box(BoundingBox(stk::math::Vector3d(watertightBounds[0],watertightBounds[1],watertightBounds[2]), stk::math::Vector3d(watertightBounds[3],watertightBounds[4],watertightBounds[5])));
-  set_sharp_feature_options(*surface, sharpFeatureOptions);
+  set_sharp_features(*surface, facetedFeatures, "mesh surface");
   return surface;
 }
 
@@ -727,7 +734,8 @@ static std::shared_ptr<Surface> with_motion_if_present(std::shared_ptr<Surface> 
 
 std::shared_ptr<Surface> Surface_Parser::parse(const Parser::Node & parserNode,
     const stk::mesh::MetaData & meta,
-    const stk::diag::Timer & /*parentTimer*/)
+    const stk::diag::Timer & /*parentTimer*/,
+    const FacetedSurfaceSharpFeatures & facetedFeatures)
 {
   if (parserNode.is_scalar())
   {
@@ -787,13 +795,13 @@ std::shared_ptr<Surface> Surface_Parser::parse(const Parser::Node & parserNode,
   surfaceNode = parserNode.get_options_if_present("facets");
   if (surfaceNode)
   {
-    return with_motion_if_present(parse_facets(surfaceNode), surfaceNode, "facets");
+    return with_motion_if_present(parse_facets(surfaceNode, facetedFeatures), surfaceNode, "facets");
   }
 
   surfaceNode = parserNode.get_options_if_present("mesh_block_skin");
   if (surfaceNode)
   {
-    return with_motion_if_present(parse_mesh_block_skin(surfaceNode, meta), surfaceNode, "mesh_block_skin");
+    return with_motion_if_present(parse_mesh_block_skin(surfaceNode, meta, facetedFeatures), surfaceNode, "mesh_block_skin");
   }
 
   surfaceNode = parserNode.get_options_if_present("implicit_neural_representation");
@@ -820,13 +828,13 @@ std::shared_ptr<Surface> Surface_Parser::parse(const Parser::Node & parserNode,
    */
   if (parserNode.get_scalar_if_present("mesh"))
   {
-    return with_motion_if_present(parse_mesh_surface(parserNode, meta), parserNode, "mesh");
+    return with_motion_if_present(parse_mesh_surface(parserNode, meta, facetedFeatures), parserNode, "mesh");
   }
 
   const Parser::Node meshNode = parserNode.get_map_if_present("mesh");
   if (meshNode)
   {
-    return with_motion_if_present(parse_mesh_surface(meshNode, meta), meshNode, "mesh");
+    return with_motion_if_present(parse_mesh_surface(meshNode, meta, facetedFeatures), meshNode, "mesh");
   }
 
   return nullptr;

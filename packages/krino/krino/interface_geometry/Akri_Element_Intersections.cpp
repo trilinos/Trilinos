@@ -15,7 +15,7 @@ namespace krino {
 std::ostream & operator<<(std::ostream & os, const ElementIntersection & elementIntersection)
 {
   os << elementIntersection.parametricCoords << ", interfaces={ ";
-  for (int domain : elementIntersection.sortedDomains)
+  for (const DomainId domain : elementIntersection.domains.get_sorted_domains())
     os << domain << " ";
   os << "}";
   return os;

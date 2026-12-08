@@ -18,7 +18,8 @@
 #include <Akri_LogRedirecter.hpp>
 #include <Akri_FieldRef.hpp>
 #include <Akri_LevelSetPolicy.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshChecks.hpp>
+#include <Akri_MeshParts.hpp>
 
 namespace krino {
 

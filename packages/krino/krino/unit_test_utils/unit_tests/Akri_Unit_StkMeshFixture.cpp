@@ -8,7 +8,7 @@
 
 #include <gtest/gtest.h>
 
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshCommunication.hpp>
 #include <Akri_MeshSpecs.hpp>
 #include <Akri_StkMeshFixture.hpp>
 #include <stk_mesh/base/BulkData.hpp>

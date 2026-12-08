@@ -3,7 +3,7 @@
 #include <tuple>
 #include <Akri_CDFEM_Support.hpp>
 #include <Akri_FieldRef.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshParts.hpp>
 #include <Akri_Phase_Support.hpp>
 #include <stk_mesh/base/MetaData.hpp>
 

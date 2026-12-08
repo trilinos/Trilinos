@@ -17,7 +17,6 @@
 #include <Akri_MeshCloneUtils.hpp>
 #include <Akri_DiagWriter.hpp>
 #include <Akri_AuxMetaData.hpp>
-#include <Akri_MeshHelpers.hpp>
 
 namespace krino{
 

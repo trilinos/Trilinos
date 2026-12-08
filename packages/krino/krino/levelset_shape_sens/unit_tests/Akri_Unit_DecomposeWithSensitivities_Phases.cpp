@@ -12,7 +12,10 @@
 #include <Akri_LevelSetPolicy.hpp>
 #include <Akri_LevelSetShapeSensitivities.hpp>
 #include <Akri_MeshFromFile.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshCommunication.hpp>
+#include <Akri_MeshFieldAccess.hpp>
+#include <Akri_MeshModification.hpp>
+#include <Akri_MeshParts.hpp>
 #include <Akri_MeshSpecs.hpp>
 #include <Akri_NodalSurfaceDistance.hpp>
 #include <Akri_Phase_Support.hpp>
@@ -626,7 +629,9 @@ public:
     setup_levelsets_and_populate_mesh(doSnapping);
 
     const krino::CDFEM_Support & cdfemSupport = krino::CDFEM_Support::get(mMesh.mesh_meta_data());
-    const double snapTol = cdfemSupport.get_snapper().get_edge_tolerance();
+    // The tolerance the setup sets: the default when snapping, otherwise the smallest the parser allows.
+    const double snapTol = doSnapping ? 1.e-3 : 1.e-12;
+    ASSERT_EQ(krino::CaptureTolerance::relative(snapTol), cdfemSupport.get_capture_tolerance());
 
     const stk::math::Vector3d planeNormal{0.,1.,0.};
     compute_nodal_distance_from_plane(mMesh, mMesh.mesh_meta_data().coordinate_field(), lsFields[0].isovar, planeNormal, -0.5*snapTol);

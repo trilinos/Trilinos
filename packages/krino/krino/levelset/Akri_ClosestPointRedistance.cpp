@@ -8,7 +8,7 @@
 #include <stk_mesh/base/Selector.hpp>
 #include <stk_util/diag/Timer.hpp>
 #include <Akri_FieldRef.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_NodalBoundingBox.hpp>
 #include <Akri_Sign.hpp>
 #include <stk_mesh/base/GetEntities.hpp>
