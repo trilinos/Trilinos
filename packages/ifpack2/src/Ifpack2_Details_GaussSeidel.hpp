@@ -101,9 +101,9 @@ struct GaussSeidel {
     else
       numApplyRows = numRows;
     // note: inverseDiagMV always has only one column
-    auto inverseDiag = Kokkos::subview(inverseDiagVec->getLocalViewHost(Tpetra::Access::ReadOnly), Kokkos::ALL(), 0);
     if constexpr (multipleRHS) {
-      LO numVecs = x.getNumVectors();
+      auto inverseDiag = Kokkos::subview(inverseDiagVec->getLocalViewHost(Tpetra::Access::ReadOnly), Kokkos::ALL(), 0);
+      LO numVecs       = x.getNumVectors();
       Teuchos::Array<IST> accum(numVecs);
       auto xlcl = x.get2dViewNonConst();
       auto blcl = b.get2dView();
@@ -161,8 +161,14 @@ struct GaussSeidel {
         IST accum       = KAT::zero();
         Offset rowBegin = Arowmap(row);
         Offset rowEnd   = Arowmap(row + 1);
-        for (Offset j = rowBegin; j < rowEnd; j++) {
-          accum += Avalues(j) * xlcl(Aentries(j));
+        if constexpr (forward) {
+          for (LO j = static_cast<LO>(rowEnd) - 1; j >= static_cast<LO>(rowBegin); j--) {
+            accum += Avalues(j) * xlcl(Aentries(j));
+          }
+        } else {
+          for (Offset j = rowBegin; j < rowEnd; j++) {
+            accum += Avalues(j) * xlcl(Aentries(j));
+          }
         }
         // Update x
         IST dinv = dlcl(row);
