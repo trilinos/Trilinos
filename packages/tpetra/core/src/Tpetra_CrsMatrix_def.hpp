@@ -8974,6 +8974,9 @@ class CopyAndPermuteFunctor {
     local_inds_device_value_t tend        = tgtLocalRowPtrsDevice_(targetLID + 1);
     local_inds_device_value_t numInTgtRow = (tend - tstart);
 
+    // An empty target row receives no values; tstart may equal the extent of tvals_
+    if (numInTgtRow == 0) return;
+
     KOKKOS_ASSERT(static_cast<size_t>(tstart) < tvals_.extent(0));
     impl_scalar_type* tgtRowVals                = const_cast<impl_scalar_type*>(reinterpret_cast<const impl_scalar_type*>(&tvals_(tstart)));
     const local_inds_device_value_t* tgtColInds = &tgtLocalColIndsDevice_(tstart);
