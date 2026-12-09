@@ -222,6 +222,9 @@ class MultiPhys : public VerboseObject, public Xpetra::Operator<Scalar, LocalOrd
 
   bool useMaxLevels_ = false;  // "combine: useMaxLevels"
   LO maxLevels_      = 0;      // number of levels of the combined hierarchy
+  // "reuse: type" of each subblock list at the last full setup. Like in a single hierarchy, a later change of the list
+  // takes effect at the next full setup only.
+  std::vector<std::string> subblockReuseTypes_;
 };
 
 }  // namespace MueLu

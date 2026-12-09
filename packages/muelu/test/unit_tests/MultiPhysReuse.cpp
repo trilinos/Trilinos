@@ -301,8 +301,8 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MultiPhys, ReuseNewBlocks, Scalar, LocalOrdina
 
 // Subblock reuse types that keep P ("RP", "RAP", "full", and "RAP" mixed with "none" on the other subblock): the kept
 // subblock prolongators are copied to the combined hierarchy as the same objects, the subblock operators follow the
-// reuse type ("RAP" and "full" keep them, "RP" recomputes them in place, "none" rebuilds them), and the combined
-// coarse operator is recomputed.
+// reuse type ("RAP" and "full" keep them, "RP" recomputes them in place, "none" rebuilds them), the combined
+// prolongator is kept if every subblock keeps its prolongator, and the combined coarse operator is recomputed.
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MultiPhys, ReuseSubblockKeepsP, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include "MueLu_UseShortNames.hpp"
   MUELU_TESTING_SET_OSTREAM;
@@ -330,7 +330,10 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MultiPhys, ReuseSubblockKeepsP, Scalar, LocalO
           oldP[l][i]  = levelMatrix(*H, l, "Psubblock" + Teuchos::toString(i));
           oldOp[l][i] = levelMatrix(*H, l, "Operatorsubblock" + Teuchos::toString(i));
         }
-      auto oldAc = levelMatrix(*H, 1, "A");
+      std::vector<RCP<Matrix>> oldComboP(numLevels);
+      for (int l = 1; l < numLevels; ++l) oldComboP[l] = levelMatrix(*H, l, "P");
+      // RAP reuse recomputes the combined coarse operator in the same object, so keep its norm.
+      const auto oldAcNorm = levelMatrix(*H, 1, "A")->getFrobeniusNorm();
 
       auto p2 = buildP2();
       multiPhys->resetMatrix(p2.A, p2.auxMatrices);
@@ -371,13 +374,23 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MultiPhys, ReuseSubblockKeepsP, Scalar, LocalO
         }
       }
 
-      // The combined coarse operator is recomputed from the new combined operator.
+      // The combined prolongator is kept exactly when every subblock keeps its prolongator; the combined coarse
+      // operator is recomputed from the new combined operator either way.
+      const bool keepComboP = reuseTypes[0] != "none" && reuseTypes[1] != "none";
+      for (int l = 1; l < numLevels; ++l) {
+        auto comboP = levelMatrix(*H, l, "P");
+        out << "  level " << l << ": combined prolongator kept " << (comboP.get() == oldComboP[l].get()) << std::endl;
+        if (keepComboP) {
+          TEST_EQUALITY(comboP.get(), oldComboP[l].get());
+        } else {
+          TEST_INEQUALITY(comboP.get(), oldComboP[l].get());
+        }
+      }
       auto Ac = levelMatrix(*H, 1, "A");
       TEST_ASSERT(!Ac.is_null());
       if (!Ac.is_null()) {
-        TEST_INEQUALITY(Ac.get(), oldAc.get());
-        const auto acChange = relativeFrobeniusDifference(*Ac, *oldAc);
-        out << "  relative change of the combined level-1 operator " << acChange << std::endl;
+        const auto acChange = std::abs(Ac->getFrobeniusNorm() - oldAcNorm) / oldAcNorm;
+        out << "  relative change of the norm of the combined level-1 operator " << acChange << std::endl;
         TEST_COMPARE(acChange, >, 1e-3);
       }
 
@@ -685,6 +698,55 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MultiPhys, ReuseLevelCountChange, Scalar, Loca
   }
 }
 
+// Changing a subblock list's "reuse: type" between resets takes effect at the next full setup only, as for a single
+// hierarchy. Here subblock 0 goes from "RP" to "none": until compute(false), subblock 0 and the combined prolongator are
+// still kept; after it, a reset rebuilds them and matches a fresh MultiPhys with the new reuse types.
+TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MultiPhys, ReuseTypeChange, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
+#include "MueLu_UseShortNames.hpp"
+  MUELU_TESTING_SET_OSTREAM;
+  MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
+
+  using STS = Teuchos::ScalarTraits<SC>;
+
+  MUELU_MULTIPHYS_REUSE_SETUP;
+
+  auto p1        = buildP1();
+  auto list      = blockReuseList("RP", "RP", false);
+  auto multiPhys = rcp(new MueLu::MultiPhys<SC, LO, GO, NO>(p1.A, p1.auxMatrices, p1.nullspaces, p1.coords, 2, list));
+  // The same setup without the change of the list.
+  auto unchangedList = blockReuseList("RP", "RP", false);
+  auto unchanged     = rcp(new MueLu::MultiPhys<SC, LO, GO, NO>(p1.A, p1.auxMatrices, p1.nullspaces, p1.coords, 2, unchangedList));
+  auto H             = multiPhys->multiphysicsHierarchy();
+  auto oldP0         = levelMatrix(*H, 1, "Psubblock0");
+  auto oldComboP     = levelMatrix(*H, 1, "P");
+
+  list.sublist("subblockList0").set("reuse: type", "none");
+  auto p2 = buildP2();
+  multiPhys->resetMatrix(p2.A, p2.auxMatrices);
+  unchanged->resetMatrix(p2.A, p2.auxMatrices);
+  TEST_EQUALITY(levelMatrix(*H, 1, "Psubblock0").get(), oldP0.get());
+  TEST_EQUALITY(levelMatrix(*H, 1, "P").get(), oldComboP.get());
+  const auto diffUnchanged = applyDifference(*multiPhys, *unchanged);
+  out << "before the full setup, vs the unchanged list: " << diffUnchanged << std::endl;
+  TEST_COMPARE(diffUnchanged, <=, 1e3 * STS::eps());
+
+  multiPhys->compute(false);
+  H         = multiPhys->multiphysicsHierarchy();
+  oldP0     = levelMatrix(*H, 1, "Psubblock0");
+  oldComboP = levelMatrix(*H, 1, "P");
+  auto p3   = buildShiftedProblem<SC, LO, GO, NO>(comm, lib, nx, ny, SC(0.1), SC(0.3), SC(0.5), SC(3.0));
+  multiPhys->resetMatrix(p3.A, p3.auxMatrices);
+  TEST_INEQUALITY(levelMatrix(*H, 1, "Psubblock0").get(), oldP0.get());
+  TEST_INEQUALITY(levelMatrix(*H, 1, "P").get(), oldComboP.get());
+  auto freshList   = blockReuseList("none", "RP", false);
+  auto fresh       = rcp(new MueLu::MultiPhys<SC, LO, GO, NO>(p3.A, p3.auxMatrices, p3.nullspaces, p3.coords, 2, freshList));
+  auto P0          = levelMatrix(*H, 1, "Psubblock0");
+  auto freshP0     = levelMatrix(*fresh->multiphysicsHierarchy(), 1, "Psubblock0");
+  const auto pDiff = relativeFrobeniusDifference(*P0, *freshP0);
+  out << "after the full setup, rebuilt subblock 0 prolongator vs fresh: " << pDiff << std::endl;
+  TEST_COMPARE(pDiff, <=, 1e3 * STS::eps());
+}
+
 #define MUELU_ETI_GROUP(SC, LO, GO, Node)                                                   \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(MultiPhys, ReuseInPlaceUpdate, SC, LO, GO, Node)     \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(MultiPhys, ReuseNewBlocks, SC, LO, GO, Node)         \
@@ -694,7 +756,8 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MultiPhys, ReuseLevelCountChange, Scalar, Loca
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(MultiPhys, ReuseComboSmoothers, SC, LO, GO, Node)    \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(MultiPhys, ReuseResetMatrixChecks, SC, LO, GO, Node) \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(MultiPhys, ReuseRepeatedResets, SC, LO, GO, Node)    \
-  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(MultiPhys, ReuseLevelCountChange, SC, LO, GO, Node)
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(MultiPhys, ReuseLevelCountChange, SC, LO, GO, Node)  \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(MultiPhys, ReuseTypeChange, SC, LO, GO, Node)
 
 #include <MueLu_ETI_4arg.hpp>
 

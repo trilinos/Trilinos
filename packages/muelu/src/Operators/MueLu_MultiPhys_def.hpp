@@ -133,7 +133,7 @@ bool MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::reuseSubblockHierarch
     const LO oldNumLevels     = arrayOfHierarchies_[i]->GetGlobalNumLevels();
     std::string operatorLabel = "MultiPhys (" + Teuchos::toString(i) + "," + Teuchos::toString(i) + ")";
     arrayOfAuxMatrices_[i]->setObjectLabel(operatorLabel);
-    if (reuseType(*arrayOfParamLists_[i]) == "none")
+    if (subblockReuseTypes_[i] == "none")
       arrayOfHierarchies_[i] = MueLu::CreateXpetraPreconditioner(arrayOfAuxMatrices_[i], *arrayOfParamLists_[i]);
     else
       MueLu::ReuseXpetraPreconditioner(arrayOfAuxMatrices_[i], arrayOfHierarchies_[i]);
@@ -157,7 +157,8 @@ void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::reuseComboHierarchy()
 
   AmatMultiphysics_->setObjectLabel("A: block " + Teuchos::toString(nBlks_) + " x " + Teuchos::toString(nBlks_) + "multiphysics matrix");
   hierarchyMultiphysics_->GetLevel(0)->Set("A", AmatMultiphysics_);
-  // The combined hierarchy keeps its level factory managers, so this re-runs CombinePFactory and the RAP.
+  // The combined hierarchy keeps its level factory managers, so this re-runs CombinePFactory (unless its prolongator
+  // is kept) and the RAP.
   hierarchyMultiphysics_->SetupRe();
 }
 
@@ -202,7 +203,9 @@ void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::setupSubblockLists() 
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::buildSubblockHierarchies() {
+  subblockReuseTypes_.resize(nBlks_);
   for (int i = 0; i < nBlks_; i++) {
+    subblockReuseTypes_[i]    = reuseType(*arrayOfParamLists_[i]);
     std::string operatorLabel = "MultiPhys (" + Teuchos::toString(i) + "," + Teuchos::toString(i) + ")";
     arrayOfAuxMatrices_[i]->setObjectLabel(operatorLabel);
     arrayOfHierarchies_[i] = MueLu::CreateXpetraPreconditioner(arrayOfAuxMatrices_[i], *arrayOfParamLists_[i]);
@@ -283,10 +286,18 @@ void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::setupComboHierarchy()
   stripped.set("coarse: max size", 1);
   stripped.set("max levels", maxLevels_);
 
-  // The combined prolongator is rebuilt from the subblock prolongators, so only the smoothers can be reused here.
+  // The combined prolongator is built from the subblock prolongators, so the user can only ask to reuse the smoothers.
+  // If every subblock keeps its prolongator, the combined one can't change either: keep it, and the structure of its
+  // RAP, too ("RP", which also reuses the smoother setup).
   const std::string comboReuseType = reuseType(stripped);
   TEUCHOS_TEST_FOR_EXCEPTION(comboReuseType != "none" && comboReuseType != "S", Exceptions::InvalidArgument,
                              "MueLu::MultiPhys: the top-level \"reuse: type\" must be \"none\" or \"S\"; set other reuse types in the subblock lists");
+  bool subblocksKeepP = true;
+  for (int i = 0; i < nBlks_; i++) {
+    const std::string& type = subblockReuseTypes_[i];
+    subblocksKeepP          = subblocksKeepP && (type == "RP" || type == "RAP" || type == "full");
+  }
+  if (subblocksKeepP) stripped.set("reuse: type", "RP");
 
   RCP<HierarchyManager<SC, LO, GO, NO>> mueLuFactory = rcp(new ParameterListInterpreter<SC, LO, GO, NO>(stripped, AmatMultiphysics_->getDomainMap()->getComm()));
   hierarchyMultiphysics_->setlib(AmatMultiphysics_->getDomainMap()->lib());
