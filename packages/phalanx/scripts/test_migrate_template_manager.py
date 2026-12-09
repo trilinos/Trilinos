@@ -99,7 +99,17 @@ class Reports(unittest.TestCase):
     def test_spelled_out_template_manager(self):
         why = reported("class A : public PHX::TemplateManager<S,B,F<_> > {};")
         self.assertEqual(len(why), 1)
-        self.assertIn("#ifdef", why[0])
+        self.assertIn("TemplateManager<Seq, Foo, Base>", why[0])
+
+    def test_spelled_out_over_several_lines(self):
+        why = reported("class A :\n  public PHX::TemplateManager<S,\n    B,\n    F<_,X> > {\n};\n")
+        self.assertEqual(len(why), 1)
+        self.assertEqual(mig.process("class A :\n  public PHX::TemplateManager<S,\n  B,\n  F<_> > {\n")[2][0][0], 2)
+
+    def test_typed_template_manager_is_not_reported(self):
+        for text in ("using C = PHX::TemplateManager<EvalTypes,Object,Base>;",
+                     "PHX::TemplateManager<S,\n  F,\n  B> c;\nfoo(_);\n"):
+            self.assertEqual(reported(text), [], text)
 
     def test_auto_iterators_are_guessed_from_the_name(self):
         for text in ("for (auto i=fm->begin(); ;)", "auto i = bcstm->begin();",
@@ -121,36 +131,6 @@ class Reports(unittest.TestCase):
 
     def test_line_number(self):
         self.assertEqual(mig.process("a;\nb;\nauto p = it.rcp();\n")[2][0][0], 3)
-
-
-class FlagConditionals(unittest.TestCase):
-    """Code that tests the flag has already been dealt with."""
-
-    GUARDED = ("#ifdef PHALANX_HIDE_DEPRECATED_CODE\n"
-               "public PHX::TemplateManager<S,F,B> {\n"
-               "#else\n"
-               "public PHX::TemplateManager<S,B,F<_> > {\n"
-               "  x.getAsObject<T>();\n"
-               "#endif\n")
-
-    def test_left_alone_and_not_reported(self):
-        new, counts, residuals = mig.process(self.GUARDED)
-        self.assertEqual(new, self.GUARDED)
-        self.assertEqual(counts, {})
-        self.assertEqual(residuals, [])
-
-    def test_applies_again_after_endif(self):
-        self.assertEqual(rewrite(self.GUARDED + "x.getAsObject<T>();\n"),
-                         self.GUARDED + "x.get<T>();\n")
-
-    def test_nested_conditional_inside_the_flag(self):
-        text = ("#ifndef PHALANX_HIDE_DEPRECATED_CODE\n#ifdef OTHER\nx.getAsObject<T>();\n"
-                "#endif\nx.getAsObject<T>();\n#endif\n")
-        self.assertEqual(rewrite(text), text)
-
-    def test_other_conditionals_are_still_migrated(self):
-        self.assertEqual(rewrite("#ifdef OTHER\nx.getAsObject<T>();\n#else\ny.deleteType<T>();\n#endif\n"),
-                         "#ifdef OTHER\nx.get<T>();\n#else\ny.reset<T>();\n#endif\n")
 
 
 class CommandLine(unittest.TestCase):
@@ -194,10 +174,9 @@ class CommandLine(unittest.TestCase):
     def test_extensions_and_excludes(self):
         other = self.write("notes.txt", "x.getAsObject<T>();\n")
         skipped = self.write("skip.cpp", "x.getAsObject<T>();\n")
-        own = self.write("Phalanx_TemplateManager_Def.hpp", "x.getAsObject<T>();\n")
-        docs = self.write("Phalanx_TemplateManager_Typed.hpp", "x.getAsObject<T>();\n")
+        docs = self.write("Phalanx_TemplateManager.hpp", "x.getAsObject<T>();\n")
         run_quietly(self.dir.name, "--apply", "--exclude", "skip.cpp")
-        for path in (other, skipped, own, docs):
+        for path in (other, skipped, docs):
             self.assertEqual(self.read(path), "x.getAsObject<T>();\n")
 
     def test_invalid_utf8_round_trips(self):

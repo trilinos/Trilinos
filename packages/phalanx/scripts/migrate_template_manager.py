@@ -1,20 +1,15 @@
 #!/usr/bin/env python3
-"""Migrate application code off the deprecated PHX::TemplateManager API.
+"""Migrate application code to the typed PHX::TemplateManager.
 
-Configuring Phalanx with Phalanx_HIDE_DEPRECATED_CODE=ON replaces
-PHX::TemplateManager with a form that stores each object with its full type.
-Both forms provide get(), set(), has(), build(), buildObjects(), disable(),
-isEnabled(), reset(), getAsBase(), forEach() and forEachBase(), so code written
-against those methods compiles either way.  This script moves code onto them.
+PHX::TemplateManager now stores each object with its full type.  It provides
+get(), set(), has(), build(), buildObjects(), disable(), isEnabled(), reset(),
+getAsBase(), forEach() and forEachBase(), and no iterators.
 
-It rewrites the three renamed methods:
+This script rewrites the three renamed methods:
 
     getAsObject<T>()  ->  get<T>()
     disableType<T>()  ->  disable<T>()
     deleteType<T>()   ->  reset<T>()
-
-The replacements work with Phalanx as it is configured today, so the result can
-be committed before the flag is turned on.
 
 What this script does NOT do, by design, and reports with file and line instead:
 
@@ -25,30 +20,18 @@ What this script does NOT do, by design, and reports with file and line instead:
     guessed at from the variable name; the compiler finds the rest.
   * It does not rewrite iterator.rcp().  Use getAsBase<T>() or forEachBase().
   * It does not rewrite PHX::TemplateManager<Seq, Base, Foo<_>> written out in
-    full.  The template parameters differ between the two forms, so code that
-    must build in both needs an #ifdef:
-
-        #ifdef PHALANX_HIDE_DEPRECATED_CODE
-          PHX::TemplateManager<Seq, Foo, Base>
-        #else
-          PHX::TemplateManager<Seq, Base, Foo<_> >
-        #endif
-
-    ObjectT takes one template parameter, so a template with more needs an
-    alias template.  If the objects reach Base only through a cross cast, use
-    an alias that ignores its argument, so that each slot holds a Base.
-
-Code inside a conditional on PHALANX_HIDE_DEPRECATED_CODE is left alone and not
-reported, since it has already been dealt with.
+    full.  It becomes PHX::TemplateManager<Seq, Foo, Base>.  ObjectT takes one
+    template parameter, so a template with more needs an alias template.  If
+    the objects reach Base only through a cross cast, use an alias that
+    ignores its argument, so that each slot holds a Base.
 
 The renames match on the method name, as there is no way to tell from the text
 what an object's type is.  Review the changes if your own classes have methods
 with these names.
 
 Treat a clean run as "the easy ones are done", not as "the migration is
-finished": build with Phalanx_HIDE_DEPRECATED_CODE=ON and fix whatever the
-compiler still rejects.  The typed form also checks a builder's result when it
-is built, so run your tests with the flag on as well.
+finished": build and fix whatever the compiler still rejects.  The typed form
+also checks a builder's result when it is built, so run your tests as well.
 """
 
 import argparse
@@ -58,10 +41,8 @@ import sys
 
 DEFAULT_EXTENSIONS = [".hpp", ".cpp", ".cc", ".h", ".cxx", ".hxx", ".C", ".impl"]
 
-# The deprecated class's own implementation, which defines the old names, and
-# the typed class, whose documentation lists them.
-DEFAULT_EXCLUDES = ["Phalanx_TemplateManager_Def.hpp", "Phalanx_TemplateIterator.hpp",
-                    "Phalanx_TemplateManager_Typed.hpp"]
+# The class itself, whose documentation lists the old names.
+DEFAULT_EXCLUDES = ["Phalanx_TemplateManager.hpp"]
 
 RENAMES = {
     "getAsObject": "get",
@@ -83,16 +64,25 @@ RESIDUALS = [
      "FieldManager iterator: use the methods templated on the evaluation type, in a PHX::mpl::for_each_type loop"),
     (re.compile(r"\b\w+\s*\.\s*rcp\s*\(\s*\)"),
      "iterator.rcp(): use getAsBase<T>() or forEachBase()"),
-    (re.compile(r"\bPHX::TemplateManager\s*<"),
-     "template parameters differ between the two forms: needs #ifdef PHALANX_HIDE_DEPRECATED_CODE"),
     # Singular names only: plurals like bc_field_managers are containers of them.
     (re.compile(r"\b(?:\w*tm|fm|\w*[Mm]anager_?|\w*[Ff]actory_?)\s*(?:\.|->)\s*begin\s*\(\s*\)"),
      "possible iterator loop over a template manager or field manager: use forEach() or forEachBase()"),
 ]
 
-CONDITIONAL_OPEN_RE = re.compile(r"^\s*#\s*if")
-CONDITIONAL_CLOSE_RE = re.compile(r"^\s*#\s*endif")
-FLAG = "PHALANX_HIDE_DEPRECATED_CODE"
+# The old form names its object type with a Sacado placeholder, often on a
+# later line than TemplateManager<, so a few lines are searched.
+SPELLED_OUT_RE = re.compile(r"\bPHX::TemplateManager\s*<")
+PLACEHOLDER_RE = re.compile(r"[<,]\s*_\s*[,>]")
+SPELLED_OUT_LINES = 4
+SPELLED_OUT_WHY = "TemplateManager<Seq, Base, Foo<_>> becomes TemplateManager<Seq, Foo, Base>"
+
+
+def uses_placeholder(lines, start):
+    """Whether the TemplateManager< on lines[start] has a `_` before its declaration ends."""
+    text = SPELLED_OUT_RE.split(lines[start].split("//", 1)[0], 1)[1]
+    for line in lines[start + 1:start + SPELLED_OUT_LINES]:
+        text += line.split("//", 1)[0]
+    return bool(PLACEHOLDER_RE.search(re.split(r"[;{]", text, maxsplit=1)[0]))
 
 
 def process(text):
@@ -100,24 +90,14 @@ def process(text):
     out = []
     counts = {}
     residuals = []
-    conditionals = []  # for each open #if, whether it tests the flag
 
     def rename(match):
         counts[match.group(1)] = counts.get(match.group(1), 0) + 1
         return RENAMES[match.group(1)] + match.group(2)
 
     # keepends, so that CRLF files stay CRLF
-    for number, line in enumerate(text.splitlines(keepends=True), 1):
-        if CONDITIONAL_OPEN_RE.match(line):
-            conditionals.append(FLAG in line)
-        elif CONDITIONAL_CLOSE_RE.match(line):
-            if conditionals:
-                conditionals.pop()
-
-        if any(conditionals):
-            out.append(line)
-            continue
-
+    lines = text.splitlines(keepends=True)
+    for number, line in enumerate(lines, 1):
         line = RENAME_RE.sub(rename, line)
         out.append(line)
 
@@ -126,6 +106,9 @@ def process(text):
             if pattern.search(code):
                 residuals.append((number, line.strip(), why))
                 break
+        else:
+            if SPELLED_OUT_RE.search(code) and uses_placeholder(lines, number - 1):
+                residuals.append((number, line.strip(), SPELLED_OUT_WHY))
 
     return "".join(out), counts, residuals
 

@@ -216,18 +216,6 @@ registerEvaluator(const Teuchos::RCP<PHX::Evaluator<Traits> >& e)
   m_eval_containers.template getAsBase<EvalT>()->registerEvaluator(e);
 }
 
-#ifndef PHALANX_HIDE_DEPRECATED_CODE
-// **************************************************************
-template<typename Traits>
-inline
-void PHX::FieldManager<Traits>::
-registerEvaluator(FieldManager::iterator it,
-		  const Teuchos::RCP<PHX::Evaluator<Traits> >& e)
-{
-  it->registerEvaluator(e);
-}
-#endif
-
 // **************************************************************
 template<typename Traits>
 template<typename EvalT>
@@ -346,26 +334,6 @@ PHX::FieldManager<Traits>::getDagManager() const
 {
   return m_eval_containers.template get<EvalT>()->getDagManager();
 }
-
-#ifndef PHALANX_HIDE_DEPRECATED_CODE
-// **************************************************************
-template<typename Traits>
-inline
-typename PHX::FieldManager<Traits>::iterator
-PHX::FieldManager<Traits>::begin()
-{
-  return m_eval_containers.begin();
-}
-
-// **************************************************************
-template<typename Traits>
-inline
-typename PHX::FieldManager<Traits>::iterator
-PHX::FieldManager<Traits>::end()
-{
-  return m_eval_containers.end();
-}
-#endif
 
 // **************************************************************
 template<typename Traits>
