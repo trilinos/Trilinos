@@ -1,5 +1,14 @@
 # Change Log
 
+## [5.3.1](https://github.com/kokkos/kokkos-kernels/tree/5.3.1)
+[Full Changelog](https://github.com/kokkos/kokkos-kernels/compare/5.3.0...5.3.1)
+
+### Bug Fixes
+
+- Use "GPU independent threads" codepaths on SYCL [\#3410](https://github.com/kokkos/kokkos-kernels/pull/3410)
+- Benchmarks: fix CUDA 13 removed cudaDeviceProp clock fields [\#3409](https://github.com/kokkos/kokkos-kernels/pull/3409)
+- ParILUT: Reorder operations for Stokhos [\#3401](https://github.com/kokkos/kokkos-kernels/pull/3401)
+
 ## [5.3.0](https://github.com/kokkos/kokkos-kernels/tree/5.3.0)
 [Full Changelog](https://github.com/kokkos/kokkos-kernels/compare/5.2.2...5.3.0)
 
