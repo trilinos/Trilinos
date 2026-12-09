@@ -194,9 +194,10 @@ struct GemmTriangular<Trans::Transpose, Trans::NoTranspose, Uplo::Upper, Algo::O
 #endif
 
 #if defined(TACHO_HAVE_KOKKOS_KERNELS)
-  template <typename ScalarType, typename ViewTypeA, typename ViewTypeB, typename ViewTypeC>
-  inline static int KokkosKernels_invoke(const ScalarType alpha, const ViewTypeA &A,
+  template <typename MemberType, typename ScalarType, typename ViewTypeA, typename ViewTypeB, typename ViewTypeC>
+  inline static int KokkosKernels_invoke(MemberType &member, const ScalarType alpha, const ViewTypeA &A,
                                          const ViewTypeB &B, const ScalarType beta, const ViewTypeC &C) {
+    typedef typename ViewTypeA::execution_space exec_space;
     typedef typename ViewTypeA::non_const_value_type value_type;
     typedef typename ViewTypeB::non_const_value_type value_type_b;
     typedef typename ViewTypeC::non_const_value_type value_type_c;
@@ -214,31 +215,29 @@ struct GemmTriangular<Trans::Transpose, Trans::NoTranspose, Uplo::Upper, Algo::O
     int r_val = 0;
     if (m > 0 && n > 0 && k > 0) {
       if (m == n) {
-        char *nb_env = getenv("TACHO_BLOCK_SIZE");
-        const ordinal_type nb = (nb_env == NULL ? 256 : atoi(nb_env));
-        if (m < 2 * nb) {
-          try {
-            KokkosBlas::gemm("T", "N", alpha, A, B, beta, C);
-          } catch (const std::exception& e) {
-            std::cout << " KokkosLapack::gemm threw for gemmTriangle: " << e.what() << std::endl;
-            r_val = -1;
-          }
-        } else {
-          for (ordinal_type i = 0; i < m && r_val == 0; i += nb) {
-            const ordinal_type m2 = i + nb;
-            const ordinal_type mm = (m2 > m ? m : m2);
-            const ordinal_type nn = mm - i;
+        try {
+          exec_space exec_instance;
+          ExecSpaceFactory<exec_space>::createInstance(member, exec_instance);
 
-            const auto a = Kokkos::subview(A, Kokkos::ALL(),     range_type(0, mm));
-            const auto b = Kokkos::subview(B, Kokkos::ALL(),     range_type(i, i+nn));
-            const auto c = Kokkos::subview(C, range_type(0, mm), range_type(i, i+nn));
-            try {
-              KokkosBlas::gemm("T", "N", alpha, a, b, beta, c);
-            } catch (const std::exception& e) {
-              std::cout << " KokkosLapack::gemm threw for gemmTriangle: " << e.what() << std::endl;
-              r_val = -1;
+          char *nb_env = getenv("TACHO_BLOCK_SIZE");
+          const ordinal_type nb = (nb_env == NULL ? 256 : atoi(nb_env));
+          if (m < 2 * nb) {
+            KokkosBlas::gemm(exec_instance, "T", "N", alpha, A, B, beta, C);
+          } else {
+            for (ordinal_type i = 0; i < m && r_val == 0; i += nb) {
+              const ordinal_type m2 = i + nb;
+              const ordinal_type mm = (m2 > m ? m : m2);
+              const ordinal_type nn = mm - i;
+
+              const auto a = Kokkos::subview(A, Kokkos::ALL(),     range_type(0, mm));
+              const auto b = Kokkos::subview(B, Kokkos::ALL(),     range_type(i, i+nn));
+              const auto c = Kokkos::subview(C, range_type(0, mm), range_type(i, i+nn));
+              KokkosBlas::gemm(exec_instance, "T", "N", alpha, a, b, beta, c);
             }
           }
+        } catch (const std::exception& e) {
+          std::cout << " KokkosBlas::gemm threw for gemmTriangle: " << e.what() << std::endl;
+          r_val = -1;
         }
       } else {
         TACHO_TEST_FOR_ABORT(true, "C is not a square matrix");
@@ -280,14 +279,12 @@ struct GemmTriangular<Trans::Transpose, Trans::NoTranspose, Uplo::Upper, Algo::O
       r_val = cublas_invoke(member, alpha, A, B, beta, C);
       return r_val;
     }
-#endif
-#if defined(KOKKOS_ENABLE_HIP)
+#elif defined(KOKKOS_ENABLE_HIP)
     if (std::is_same<memory_space, Kokkos::HIPSpace>::value) {
       r_val = rocblas_invoke(member, alpha, A, B, beta, C);
       return r_val;
     }
-#endif
-#if defined(KOKKOS_ENABLE_SYCL)
+#elif defined(KOKKOS_ENABLE_SYCL)
     if (std::is_same<memory_space, Kokkos::SYCLDeviceUSMSpace>::value) {
       r_val = oneapi_invoke(member, alpha, A, B, beta, C);
       return r_val;
@@ -295,8 +292,7 @@ struct GemmTriangular<Trans::Transpose, Trans::NoTranspose, Uplo::Upper, Algo::O
 #endif
 #if defined(TACHO_HAVE_KOKKOS_KERNELS)
     // Default (in case all the above did not return)
-    // TODO: pass exec_instance !!
-    r_val = KokkosKernels_invoke(alpha, A, B, beta, C);
+    r_val = KokkosKernels_invoke(member, alpha, A, B, beta, C);
 #endif
     return r_val;
   }

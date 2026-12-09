@@ -75,14 +75,19 @@ template <typename ArgUplo> struct Chol<ArgUplo, Algo::OnDevice> {
 #endif
 
 #if defined(TACHO_HAVE_KOKKOS_KERNELS)
-  template <typename ViewTypeA>
-  inline static int KokkosKernels_invoke(const ViewTypeA &A) {
+  template <typename MemberType, typename ViewTypeA>
+  inline static int KokkosKernels_invoke(MemberType &member, const ViewTypeA &A) {
+    typedef typename ViewTypeA::execution_space exec_space;
+
     const ordinal_type m = A.extent(0);
 
     int r_val(0);
     if (m > 0) {
       try {
-        KokkosLapack::potrf(&ArgUplo::param, A);
+        exec_space exec_instance;
+        ExecSpaceFactory<exec_space>::createInstance(member, exec_instance);
+
+        KokkosLapack::potrf(exec_instance, &ArgUplo::param, A);
       } catch (const std::exception& e) {
         std::cout << " KokkosLapack::potrf threw: " << e.what() << std::endl;
         r_val = -1;
@@ -163,9 +168,7 @@ template <typename ArgUplo> struct Chol<ArgUplo, Algo::OnDevice> {
       }
       return r_val;
     }
-#endif
-
-#if defined(KOKKOS_ENABLE_HIP)
+#elif defined(KOKKOS_ENABLE_HIP)
     if (std::is_same<memory_space, Kokkos::HIPSpace>::value) {
       if (W.span() == 0) {
         r_val = 2;
@@ -174,9 +177,7 @@ template <typename ArgUplo> struct Chol<ArgUplo, Algo::OnDevice> {
       }
       return r_val;
     }
-#endif
-
-#if defined(KOKKOS_ENABLE_SYCL)
+#elif defined(KOKKOS_ENABLE_SYCL)
     if (std::is_same<memory_space, Kokkos::SYCLDeviceUSMSpace>::value) {
       if (W.span() == 0) {
         int lwork;
@@ -189,7 +190,12 @@ template <typename ArgUplo> struct Chol<ArgUplo, Algo::OnDevice> {
 #endif
 #if defined(TACHO_HAVE_KOKKOS_KERNELS)
     // Default (in case all the above did not return)
-    r_val = KokkosKernels_invoke(A);
+    if (W.span() == 0) {
+      // Kokkos-Kernels will allocate workspace on the fly
+      return 1;
+    } else {
+      r_val = KokkosKernels_invoke(member, A);
+    }
 #endif
 
     return r_val;

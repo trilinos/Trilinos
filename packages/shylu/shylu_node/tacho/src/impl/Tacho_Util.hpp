@@ -570,29 +570,50 @@ template <typename ViewType> using ConstUnmanagedViewType = ConstViewType<Unmana
 
 using do_not_initialize_tag = Kokkos::ViewAllocateWithoutInitializing;
 
+// Host execution space
 template <typename T> struct ExecSpaceFactory {
   static void createInstance(T &exec_instance) { exec_instance = T(); }
+  static void createInstance(const int &s, T &exec_instance) { exec_instance = T(); }
 #if defined(KOKKOS_ENABLE_CUDA)
   static void createInstance(const cudaStream_t &s, T &exec_instance) { exec_instance = T(); }
+  static void createInstance(const cublasHandle_t &h, T &exec_instance) { exec_instance = T(); }
+  static void createInstance(const cusolverDnHandle_t &h, T &exec_instance) { exec_instance = T(); };
 #endif
 #if defined(KOKKOS_ENABLE_HIP)
   static void createInstance(const hipStream_t &s, T &exec_instance) { exec_instance = T(); }
+  static void createInstance(const rocblas_handle &h, T &exec_instance) { exec_instance = T(); }
 #endif
 #if defined(KOKKOS_ENABLE_SYCL)
   static void createInstance(const sycl::queue qs, T &exec_instance) { exec_instance = T(); }
 #endif
 };
 
+// Device execution space
 #if defined(KOKKOS_ENABLE_CUDA)
 template <> struct ExecSpaceFactory<Kokkos::Cuda> {
   static void createInstance(Kokkos::Cuda &exec_instance) { exec_instance = Kokkos::Cuda(); }
-  static void createInstance(const cudaStream_t &s, Kokkos::Cuda &exec_instance) { exec_instance = Kokkos::Cuda(s); }
+  static void createInstance(const cudaStream_t &s, Kokkos::Cuda &exec_instance) {
+    exec_instance = Kokkos::Cuda(s);
+  }
+  static void createInstance(const cublasHandle_t &h, Kokkos::Cuda &exec_instance) {
+    cudaStream_t s; cublasGetStream(h, &s);
+    exec_instance = Kokkos::Cuda(s);
+  }
+  static void createInstance(const cusolverDnHandle_t &h, Kokkos::Cuda &exec_instance) {
+    cudaStream_t s; cusolverDnGetStream(h, &s);
+    exec_instance = Kokkos::Cuda(s);
+  }
 };
 #endif
 #if defined(KOKKOS_ENABLE_HIP)
 template <> struct ExecSpaceFactory<Kokkos::HIP> {
   static void createInstance(Kokkos::HIP &exec_instance) { exec_instance = Kokkos::HIP(); }
   static void createInstance(const hipStream_t &s, Kokkos::HIP &exec_instance) {
+    exec_instance = Kokkos::HIP(s);
+  }
+  static void createInstance(const rocblas_handle &h, Kokkos::HIP &exec_instance) {
+    hipStream_t s;
+    rocblas_status status = rocblas_get_stream(h, &s);
     exec_instance = Kokkos::HIP(s);
   }
 };

@@ -110,9 +110,10 @@ template <typename ArgUplo, typename ArgTransA> struct Trsv<ArgUplo, ArgTransA, 
 #endif
 
 #if defined(TACHO_HAVE_KOKKOS_KERNELS)
-  template <typename DiagType, typename ViewTypeA, typename ViewTypeB>
-  inline static int KokkosKernels_invoke(const DiagType diagA, const ViewTypeA &A,
+  template <typename MemberType, typename DiagType, typename ViewTypeA, typename ViewTypeB>
+  inline static int KokkosKernels_invoke(MemberType &member, const DiagType diagA, const ViewTypeA &A,
                                          const ViewTypeB &B) {
+    typedef typename ViewTypeA::execution_space exec_space;
     typedef typename ViewTypeA::non_const_value_type value_type;
     const ordinal_type m = B.extent(0);
     const ordinal_type n = B.extent(1);
@@ -120,6 +121,8 @@ template <typename ArgUplo, typename ArgTransA> struct Trsv<ArgUplo, ArgTransA, 
     int r_val(0);
     if (m > 0 && n > 0)
       try {
+        exec_space exec_instance;
+        ExecSpaceFactory<exec_space>::createInstance(member, exec_instance);
         KokkosBlas::trsm(&Side::Left::param, &ArgUplo::param, &ArgTransA::param, &diagA.param,
                          value_type(1), A, B);
       } catch (const std::exception& e) {
@@ -154,14 +157,12 @@ template <typename ArgUplo, typename ArgTransA> struct Trsv<ArgUplo, ArgTransA, 
       r_val = cublas_invoke(member, diagA, A, B);
       return r_val;
     }
-#endif
-#if defined(KOKKOS_ENABLE_HIP)
+#elif defined(KOKKOS_ENABLE_HIP)
     if (std::is_same<memory_space, Kokkos::HIPSpace>::value) {
       r_val = rocblas_invoke(member, diagA, A, B);
       return r_val;
     }
-#endif
-#if defined(KOKKOS_ENABLE_SYCL)
+#elif defined(KOKKOS_ENABLE_SYCL)
     if (std::is_same<memory_space, Kokkos::SYCLDeviceUSMSpace>::value) {
       r_val = oneapi_invoke(member, diagA, A, B);
       return r_val;
@@ -169,8 +170,7 @@ template <typename ArgUplo, typename ArgTransA> struct Trsv<ArgUplo, ArgTransA, 
 #endif
 #if defined(TACHO_HAVE_KOKKOS_KERNELS)
     // Default (in case all the above did not return)
-    // TODO: needs exec_instance (to make sure it runs on same stream and avoid sync)
-    r_val = KokkosKernels_invoke(diagA, A, B);
+    r_val = KokkosKernels_invoke(member, diagA, A, B);
 #endif
     return r_val;
   }

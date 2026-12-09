@@ -98,10 +98,10 @@ template <typename ArgTransA, typename ArgTransB> struct Gemm<ArgTransA, ArgTran
 #endif
 
 #if defined(TACHO_HAVE_KOKKOS_KERNELS)
-  template <typename ScalarType, typename ViewTypeA, typename ViewTypeB, typename ViewTypeC>
-  inline static int KokkosKernels_invoke(const ScalarType alpha, const ViewTypeA &A,
+  template <typename MemberType, typename ScalarType, typename ViewTypeA, typename ViewTypeB, typename ViewTypeC>
+  inline static int KokkosKernels_invoke(MemberType &member, const ScalarType alpha, const ViewTypeA &A,
                                          const ViewTypeB &B, const ScalarType beta, const ViewTypeC &C) {
-    typedef typename ViewTypeA::non_const_value_type value_type;
+    typedef typename ViewTypeA::execution_space exec_space;
 
     const ordinal_type m = C.extent(0), n = C.extent(1),
                        k = (std::is_same<ArgTransB, Trans::NoTranspose>::value ? B.extent(0) : B.extent(1));
@@ -109,10 +109,13 @@ template <typename ArgTransA, typename ArgTransB> struct Gemm<ArgTransA, ArgTran
     int r_val(0);
     if (m > 0 && n > 0 && k > 0) {
       try {
-        KokkosBlas::gemm(&ArgTransA::param, &ArgTransB::param,
+        exec_space exec_instance;
+        ExecSpaceFactory<exec_space>::createInstance(member, exec_instance);
+
+        KokkosBlas::gemm(exec_instance, &ArgTransA::param, &ArgTransB::param,
                          alpha, A, B, beta, C);
       } catch (const std::exception& e) {
-        std::cout << " KokkosLapack::gemm threw: " << e.what() << std::endl;
+        std::cout << " KokkosBlas::gemm threw: " << e.what() << std::endl;
         r_val = -1;
       }
     }
@@ -142,32 +145,32 @@ template <typename ArgTransA, typename ArgTransB> struct Gemm<ArgTransA, ArgTran
                       std::is_same<memory_space_b, memory_space_c>::value,
                   "A, B and C do not have the same memory space.");
     int r_val(-1);
+    // check if HOST run
     if (std::is_same<memory_space, Kokkos::HostSpace>::value) {
       r_val = blas_invoke(alpha, A, B, beta, C);
       return r_val;
     }
+    // check if DEVICE backend is available
 #if defined(KOKKOS_ENABLE_CUDA)
     if (std::is_same<memory_space, Kokkos::CudaSpace>::value || std::is_same<memory_space, Kokkos::CudaUVMSpace>::value) {
       r_val = cublas_invoke(member, alpha, A, B, beta, C);
       return r_val;
     }
-#endif
-#if defined(KOKKOS_ENABLE_HIP)
+#elif defined(KOKKOS_ENABLE_HIP)
     if (std::is_same<memory_space, Kokkos::HIPSpace>::value) {
       r_val = rocblas_invoke(member, alpha, A, B, beta, C);
       return r_val;
     }
-#endif
-#if defined(KOKKOS_ENABLE_SYCL)
+#elif defined(KOKKOS_ENABLE_SYCL)
     if (std::is_same<memory_space, Kokkos::SYCLDeviceUSMSpace>::value) {
       r_val = oneapi_invoke(member, alpha, A, B, beta, C);
       return r_val;
     }
 #endif
+    // fallback
 #if defined(TACHO_HAVE_KOKKOS_KERNELS)
     // Default (in case all the above did not return)
-    // TODO: needs exec_instance (to make sure it runs on same stream and avoid sync)
-    r_val = KokkosKernels_invoke(alpha, A, B, beta, C);
+    r_val = KokkosKernels_invoke(member, alpha, A, B, beta, C);
 #endif
     return r_val;
   }

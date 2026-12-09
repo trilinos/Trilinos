@@ -124,16 +124,20 @@ template <typename ArgTrans> struct Gemv<ArgTrans, Algo::OnDevice> {
 #endif
 
 #if defined(TACHO_HAVE_KOKKOS_KERNELS)
-  template <typename ScalarType, typename ViewTypeA, typename ViewTypeB, typename ViewTypeC>
-  inline static int KokkosKernels_invoke(const ScalarType alpha, const ViewTypeA &A, const ViewTypeB &B,
+  template <typename MemberType, typename ScalarType, typename ViewTypeA, typename ViewTypeB, typename ViewTypeC>
+  inline static int KokkosKernels_invoke(MemberType &member, const ScalarType alpha, const ViewTypeA &A, const ViewTypeB &B,
                                          const ScalarType beta, const ViewTypeC &C) {
-    typedef typename ViewTypeA::non_const_value_type value_type;
-    const ordinal_type m = B.extent(0);
-    const ordinal_type n = B.extent(1);
+    typedef typename ViewTypeA::execution_space exec_space;
 
     int r_val(0);
-    if (m > 0 && n > 0)
-      KokkosBlas::gemm(&ArgTrans::param, "N", alpha, A, B, beta, C);
+    try {
+      exec_space exec_instance;
+      ExecSpaceFactory<exec_space>::createInstance(member, exec_instance);
+      KokkosBlas::gemm(exec_instance, &ArgTrans::param, "N", alpha, A, B, beta, C);
+    } catch (const std::exception& e) {
+      std::cout << " KokkosBlas::gemm threw for GEMV_OnDevice: " << e.what() << std::endl;
+      r_val = -1;
+    }
     return r_val;
   }
 #endif
@@ -169,14 +173,12 @@ template <typename ArgTrans> struct Gemv<ArgTrans, Algo::OnDevice> {
       r_val = cublas_invoke(member, alpha, A, B, beta, C);
       return r_val;
     }
-#endif
-#if defined(KOKKOS_ENABLE_HIP)
+#elif defined(KOKKOS_ENABLE_HIP)
     if (std::is_same<memory_space, Kokkos::HIPSpace>::value) {
       r_val = rocblas_invoke(member, alpha, A, B, beta, C);
       return r_val;
     }
-#endif
-#if defined(KOKKOS_ENABLE_SYCL)
+#elif defined(KOKKOS_ENABLE_SYCL)
     if (std::is_same<memory_space, Kokkos::SYCLDeviceUSMSpace>::value) {
       r_val = oneapi_invoke(member, alpha, A, B, beta, C);
       return r_val;
@@ -184,8 +186,7 @@ template <typename ArgTrans> struct Gemv<ArgTrans, Algo::OnDevice> {
 #endif
 #if defined(TACHO_HAVE_KOKKOS_KERNELS)
     // Default (in case all the above did not return)
-    // TODO: needs exec_instance (to make sure it runs on same stream and avoid sync)
-    r_val = KokkosKernels_invoke(alpha, A, B, beta, C);
+    r_val = KokkosKernels_invoke(member, alpha, A, B, beta, C);
 #endif
     return r_val;
   }
