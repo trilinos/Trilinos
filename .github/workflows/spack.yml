@@ -28,7 +28,7 @@ jobs:
         shell: bash -l {0}
         run: |
           cd /home/runner/spack
-          git checkout . && git checkout develop && git pull --quiet
+          git checkout .
           echo -n "Spack version is: "
           git rev-parse HEAD
           spack repo add $GITHUB_WORKSPACE/commonTools/spack_wrappers/spack_repo/trilinos_dev
