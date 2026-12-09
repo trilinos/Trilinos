@@ -102,11 +102,63 @@ void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::compute(bool reuse) {
     timerLabel = "MueLu MultiPhys: compute";
   RCP<Teuchos::TimeMonitor> tmCompute = getTimer(timerLabel);
 
-  setupSubblockLists();
-  buildSubblockHierarchies();
-  setupComboHierarchy();
+  // Reuse whenever a hierarchy exists: subblocks with "reuse: type" "none" are rebuilt, and the combined hierarchy is
+  // set up again either way, so without any reuse type this is equivalent to a full setup.
+  if (reuse && !hierarchyMultiphysics_.is_null()) {
+    if (reuseSubblockHierarchies())
+      reuseComboHierarchy();
+    else {
+      GetOStream(Warnings0) << "MueLu::MultiPhys::compute: the number of levels of a subblock hierarchy changed, "
+                            << "rebuilding the combined hierarchy" << std::endl;
+      setupComboHierarchy();
+    }
+  } else {
+    setupSubblockLists();
+    buildSubblockHierarchies();
+    setupComboHierarchy();
+  }
 
   describe(GetOStream(Runtime0));
+}
+
+template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
+std::string MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::reuseType(const Teuchos::ParameterList& list) {
+  return list.isParameter("reuse: type") ? list.get<std::string>("reuse: type") : std::string("none");
+}
+
+template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
+bool MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::reuseSubblockHierarchies() {
+  bool sameNumLevels = true;
+  for (int i = 0; i < nBlks_; i++) {
+    const LO oldNumLevels     = arrayOfHierarchies_[i]->GetGlobalNumLevels();
+    std::string operatorLabel = "MultiPhys (" + Teuchos::toString(i) + "," + Teuchos::toString(i) + ")";
+    arrayOfAuxMatrices_[i]->setObjectLabel(operatorLabel);
+    if (reuseType(*arrayOfParamLists_[i]) == "none")
+      arrayOfHierarchies_[i] = MueLu::CreateXpetraPreconditioner(arrayOfAuxMatrices_[i], *arrayOfParamLists_[i]);
+    else
+      MueLu::ReuseXpetraPreconditioner(arrayOfAuxMatrices_[i], arrayOfHierarchies_[i]);
+    if (arrayOfHierarchies_[i]->GetGlobalNumLevels() != oldNumLevels) sameNumLevels = false;
+  }
+  return sameNumLevels;
+}
+
+template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
+void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::reuseComboHierarchy() {
+  // Remove the old subblock data first: CopyBetweenLevels skips data that is not available on the subblock level, and
+  // nothing stale may be left behind.
+  for (int levelId = 0; levelId < hierarchyMultiphysics_->GetNumLevels(); ++levelId) {
+    auto level = hierarchyMultiphysics_->GetLevel(levelId);
+    for (int i = 0; i < nBlks_; i++) {
+      for (const std::string& name : {"Psubblock" + Teuchos::toString(i), "Operatorsubblock" + Teuchos::toString(i)})
+        if (level->IsAvailable(name, NoFactory::get())) level->Delete(name, NoFactory::get());
+    }
+  }
+  copySubblockDataToCombo();
+
+  AmatMultiphysics_->setObjectLabel("A: block " + Teuchos::toString(nBlks_) + " x " + Teuchos::toString(nBlks_) + "multiphysics matrix");
+  hierarchyMultiphysics_->GetLevel(0)->Set("A", AmatMultiphysics_);
+  // The combined hierarchy keeps its level factory managers, so this re-runs CombinePFactory and the RAP.
+  hierarchyMultiphysics_->SetupRe();
 }
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
@@ -231,6 +283,11 @@ void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::setupComboHierarchy()
   stripped.set("coarse: max size", 1);
   stripped.set("max levels", maxLevels_);
 
+  // The combined prolongator is rebuilt from the subblock prolongators, so only the smoothers can be reused here.
+  const std::string comboReuseType = reuseType(stripped);
+  TEUCHOS_TEST_FOR_EXCEPTION(comboReuseType != "none" && comboReuseType != "S", Exceptions::InvalidArgument,
+                             "MueLu::MultiPhys: the top-level \"reuse: type\" must be \"none\" or \"S\"; set other reuse types in the subblock lists");
+
   RCP<HierarchyManager<SC, LO, GO, NO>> mueLuFactory = rcp(new ParameterListInterpreter<SC, LO, GO, NO>(stripped, AmatMultiphysics_->getDomainMap()->getComm()));
   hierarchyMultiphysics_->setlib(AmatMultiphysics_->getDomainMap()->lib());
   hierarchyMultiphysics_->SetProcRankVerbose(AmatMultiphysics_->getDomainMap()->getComm()->getRank());
@@ -264,6 +321,17 @@ void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::resetMatrix(RCP<Matri
   bool reuse        = !AmatMultiphysics_.is_null();
   AmatMultiphysics_ = AmatMultiphysics_new;
   if (ComputePrec) compute(reuse);
+}
+
+template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
+void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::resetMatrix(RCP<Matrix> AmatMultiphysics_new,
+                                                                       const Teuchos::ArrayRCP<Teuchos::RCP<Matrix>>& arrayOfAuxMatrices_new,
+                                                                       bool ComputePrec) {
+  TEUCHOS_TEST_FOR_EXCEPTION(arrayOfAuxMatrices_new.size() != nBlks_, Exceptions::RuntimeError,
+                             "MueLu::MultiPhys::resetMatrix: expected " << nBlks_ << " subblock matrices, got " << arrayOfAuxMatrices_new.size());
+  arrayOfAuxMatrices_ = arrayOfAuxMatrices_new;
+
+  resetMatrix(AmatMultiphysics_new, ComputePrec);
 }
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
