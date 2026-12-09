@@ -411,6 +411,9 @@ protected:
 
   bool buildConnectivityRun_;
 
+  // Offsets returned by getGIDFieldOffsetsKokkos for blocks without a field pattern
+  PHX::View<const int*> emptyOffsets_;
+
   bool requireOrientations_;
   std::vector<std::vector<signed char> > orientation_;
 
