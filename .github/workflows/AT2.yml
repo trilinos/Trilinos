@@ -26,6 +26,7 @@ jobs:
       dashboard-build-name: PR-${{ github.event.pull_request.number }}_${AT2_IMAGE}_debug_shared
       max-cores-allowed: 29
       num-concurrent-tests: 16
+      extra-pr-driver-args: --extra-configure-args=-DKrino_Krino_LevelSet_Shape_Sens_MPI_4_DISABLE:BOOL=ON;-DKrino_Krino_Interface_Geometry_MPI_4_DISABLE:BOOL=ON
       target-branch: ${{ github.base_ref }}
 
   clang19-openmpi4:
