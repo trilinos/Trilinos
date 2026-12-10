@@ -121,9 +121,9 @@ jobs:
   oneapi2024:
     uses: ./.github/workflows/ci.yml
     with:
-      target-runner-labels: "['self-hosted', 'oneapi-2024.2', '20261130']"
+      target-runner-labels: "['self-hosted', 'oneapi-2024.2.1', '20261209']"
       genconfig-string: "rhel_oneapi-intelmpi_release-debug_shared_no-kokkos-arch_no-asan_no-complex_fpic_mpi_no-pt_no-rdc_no-uvm_deprecated-on_no-package-enables"
-      image: registry-ex.sandia.gov/trilinos-project/trilinos-containers/production/ubi9-oneapi-2024.2:20261130
+      image: registry-ex.sandia.gov/trilinos-project/trilinos-containers/production/ubi9-oneapi-2024.2.1:20261209
       cdash-track: "Pull Request"
       dashboard-build-name: PR-${{ github.event.pull_request.number }}_${AT2_IMAGE}_release-debug_shared
       max-cores-allowed: 29
