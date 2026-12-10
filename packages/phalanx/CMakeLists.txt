@@ -59,44 +59,12 @@ ELSE()
 ENDIF()
 
 SET(${PACKAGE_NAME}_INDEX_SIZE_TYPE "int" CACHE STRING "The default index type, choose a C++ integer type or PHX::DefaultExecutionSpace::size_type (default=int)")
-
-# PHX::Device is a Kokkos::Device, which carries an execution space and a
-# memory space independently.  It used to be a bare execution space, so code
-# that still writes e.g. Kokkos::RangePolicy<PHX::Device> needs this option
-# until it migrates.
-TRIBITS_ADD_OPTION_AND_DEFINE(${PACKAGE_NAME}_ENABLE_DEPRECATED_DEVICE_AS_EXECUTION_SPACE
-  PHX_DEPRECATED_DEVICE_AS_EXECUTION_SPACE
-  "DEPRECATED. Keep PHX::Device as an execution space rather than a Kokkos::Device, for applications that have not migrated yet. Shared space support requires this to be OFF."
-  OFF )
-IF (${PACKAGE_NAME}_ENABLE_DEPRECATED_DEVICE_AS_EXECUTION_SPACE)
-  MESSAGE(DEPRECATION "Phalanx: PHX::Device as an execution space is deprecated. Migrate uses of PHX::Device in execution space positions to PHX::ExecutionSpace -- packages/phalanx/scripts/migrate_phx_device.py does most of it -- then reconfigure with ${PACKAGE_NAME}_ENABLE_DEPRECATED_DEVICE_AS_EXECUTION_SPACE=OFF.")
-ENDIF()
+SET(PHX_INDEX_SIZE_TYPE_CXX "${${PACKAGE_NAME}_INDEX_SIZE_TYPE}")
 
 MESSAGE(STATUS "Enable Shared Space: ${${PACKAGE_NAME}_ENABLE_SHARED_SPACE}")
 MESSAGE(STATUS "Default Execution Space: ${${PACKAGE_NAME}_DEFAULT_EXECUTION_SPACE}")
 MESSAGE(STATUS "Default Memory Space: ${PHX_DEFAULT_MEMORY_SPACE_CXX}")
-
-# Map the keywords this option used to take onto the C++ types they selected,
-# so existing configure scripts and caches keep working.
-SET(PHX_LEGACY_INDEX_SIZE_TYPES KOKKOS INT UINT LONGINT ULONGINT)
-# PHX::DefaultExecutionSpace, not PHX::ExecutionSpace: this type is
-# substituted into Phalanx_config.hpp, which declares DefaultExecutionSpace
-# itself but is included BY the header that declares ExecutionSpace.
-SET(PHX_LEGACY_INDEX_SIZE_CXX_TYPES
-  "PHX::DefaultExecutionSpace::size_type" "int" "unsigned int" "long int" "unsigned long int")
-LIST(FIND PHX_LEGACY_INDEX_SIZE_TYPES "${${PACKAGE_NAME}_INDEX_SIZE_TYPE}" PHX_LEGACY_INDEX)
-IF (PHX_LEGACY_INDEX GREATER -1)
-  LIST(GET PHX_LEGACY_INDEX_SIZE_CXX_TYPES ${PHX_LEGACY_INDEX} PHX_INDEX_SIZE_TYPE_CXX)
-  MESSAGE(DEPRECATION "${PACKAGE_NAME}_INDEX_SIZE_TYPE=${${PACKAGE_NAME}_INDEX_SIZE_TYPE} is deprecated; set it to the C++ type instead: \"${PHX_INDEX_SIZE_TYPE_CXX}\"")
-ELSE()
-  SET(PHX_INDEX_SIZE_TYPE_CXX "${${PACKAGE_NAME}_INDEX_SIZE_TYPE}")
-ENDIF()
 MESSAGE(STATUS "Index Size Type: ${PHX_INDEX_SIZE_TYPE_CXX}")
-
-IF (${PACKAGE_NAME}_ENABLE_SHARED_SPACE AND
-    ${PACKAGE_NAME}_ENABLE_DEPRECATED_DEVICE_AS_EXECUTION_SPACE)
-  MESSAGE(FATAL_ERROR "ERROR (Phalanx): ${PACKAGE_NAME}_ENABLE_SHARED_SPACE needs PHX::Device to be a Kokkos::Device so that the configured memory space is honored. It cannot be used with ${PACKAGE_NAME}_ENABLE_DEPRECATED_DEVICE_AS_EXECUTION_SPACE=ON, which makes PHX::Device an execution space again and so forces the memory space to that execution space's own.")
-ENDIF()
 
 TRIBITS_ADD_OPTION_AND_DEFINE(${PACKAGE_NAME}_ENABLE_DEBUG
   PHX_DEBUG
