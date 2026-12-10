@@ -52,7 +52,7 @@ namespace Intrepid2
     :
     view_(view)
     {
-      for (unsigned d=0; d<getFunctorRank(view); d++)
+      for (size_t d=0; d<getFunctorRank(view); d++)
       {
         dims_[d] = view.extent_int(d);
         index_[d] = 0;
