@@ -749,7 +749,7 @@ TEUCHOS_UNIT_TEST(PhalanxViewOfViews,CtorAndAssignmentWithFadData) {
 
   // Test the move contructor
   {
-    VoV vov3(std::move(createVoV()));
+    VoV vov3(createVoV());
     initializeVoV(vov3);
     testVoV(vov3, out, success);
   }
