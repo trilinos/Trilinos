@@ -121,6 +121,8 @@ namespace panzer_stk {
                                     physics_blocks[0]->getWorksetNeeds());
 
 
+      const panzer::IntegrationDescriptor integration_descriptor(*physics_blocks[0]->getWorksetNeeds().int_rules[0]);
+
       if(tcomm->getRank()==0) {
         TEST_ASSERT(worksets!=Teuchos::null);
         TEST_EQUALITY(worksets->size(),6);
@@ -128,32 +130,32 @@ namespace panzer_stk {
         TEST_EQUALITY((*worksets)[0].num_cells,3);
         TEST_EQUALITY((*worksets)[0].subcell_dim,0);
         TEST_EQUALITY((*worksets)[0].subcell_index,0);
-        TEST_ASSERT(!(*worksets)[0].int_rules[0]->int_rule->isSide());
+        TEST_ASSERT(!(*worksets)[0].getIntegrationValues(integration_descriptor).getIntegrationRule()->isSide());
 
         TEST_EQUALITY((*worksets)[1].num_cells,1);
         TEST_EQUALITY((*worksets)[1].subcell_dim,0);
         TEST_EQUALITY((*worksets)[1].subcell_index,0);
-        TEST_ASSERT(!(*worksets)[1].int_rules[0]->int_rule->isSide());
+        TEST_ASSERT(!(*worksets)[1].getIntegrationValues(integration_descriptor).getIntegrationRule()->isSide());
 
         TEST_EQUALITY((*worksets)[2].num_cells,3);
         TEST_EQUALITY((*worksets)[2].subcell_dim,0);
         TEST_EQUALITY((*worksets)[2].subcell_index,3);
-        TEST_ASSERT(!(*worksets)[2].int_rules[0]->int_rule->isSide());
+        TEST_ASSERT(!(*worksets)[2].getIntegrationValues(integration_descriptor).getIntegrationRule()->isSide());
 
         TEST_EQUALITY((*worksets)[3].num_cells,1);
         TEST_EQUALITY((*worksets)[3].subcell_dim,0);
         TEST_EQUALITY((*worksets)[3].subcell_index,3);
-        TEST_ASSERT(!(*worksets)[3].int_rules[0]->int_rule->isSide());
+        TEST_ASSERT(!(*worksets)[3].getIntegrationValues(integration_descriptor).getIntegrationRule()->isSide());
 
         TEST_EQUALITY((*worksets)[4].num_cells,3);
         TEST_EQUALITY((*worksets)[4].subcell_dim,1);
         TEST_EQUALITY((*worksets)[4].subcell_index,3);
-        TEST_ASSERT(!(*worksets)[4].int_rules[0]->int_rule->isSide());
+        TEST_ASSERT(!(*worksets)[4].getIntegrationValues(integration_descriptor).getIntegrationRule()->isSide());
 
         TEST_EQUALITY((*worksets)[5].num_cells,1);
         TEST_EQUALITY((*worksets)[5].subcell_dim,1);
         TEST_EQUALITY((*worksets)[5].subcell_index,3);
-        TEST_ASSERT(!(*worksets)[5].int_rules[0]->int_rule->isSide());
+        TEST_ASSERT(!(*worksets)[5].getIntegrationValues(integration_descriptor).getIntegrationRule()->isSide());
       }
       else {
         TEST_ASSERT(worksets!=Teuchos::null);
@@ -190,6 +192,8 @@ namespace panzer_stk {
                                     physics_blocks[0]->getWorksetNeeds());
 
 
+      const panzer::IntegrationDescriptor integration_descriptor(*physics_blocks[0]->getWorksetNeeds().int_rules[0]);
+
       if(tcomm->getRank()==0) {
         TEST_ASSERT(worksets!=Teuchos::null);
         TEST_EQUALITY(worksets->size(),3);
@@ -198,7 +202,7 @@ namespace panzer_stk {
         TEST_EQUALITY((*worksets)[0].num_cells,2);
         TEST_EQUALITY((*worksets)[0].subcell_dim,0);
         TEST_EQUALITY((*worksets)[0].subcell_index,0);
-        TEST_ASSERT(!(*worksets)[0].int_rules[0]->int_rule->isSide());
+        TEST_ASSERT(!(*worksets)[0].getIntegrationValues(integration_descriptor).getIntegrationRule()->isSide());
 
         panzer::Workset & current = (*worksets)[0];
         for(panzer::index_t i=0;i<current.num_cells;i++) {
@@ -208,12 +212,12 @@ namespace panzer_stk {
         TEST_EQUALITY((*worksets)[1].num_cells,2);
         TEST_EQUALITY((*worksets)[1].subcell_dim,0);
         TEST_EQUALITY((*worksets)[1].subcell_index,3);
-        TEST_ASSERT(!(*worksets)[1].int_rules[0]->int_rule->isSide());
+        TEST_ASSERT(!(*worksets)[1].getIntegrationValues(integration_descriptor).getIntegrationRule()->isSide());
 
         TEST_EQUALITY((*worksets)[2].num_cells,2);
         TEST_EQUALITY((*worksets)[2].subcell_dim,1);
         TEST_EQUALITY((*worksets)[2].subcell_index,3);
-        TEST_ASSERT(!(*worksets)[2].int_rules[0]->int_rule->isSide());
+        TEST_ASSERT(!(*worksets)[2].getIntegrationValues(integration_descriptor).getIntegrationRule()->isSide());
       }
       else {
         TEST_ASSERT(worksets!=Teuchos::null);
@@ -222,17 +226,17 @@ namespace panzer_stk {
         TEST_EQUALITY((*worksets)[0].num_cells,2);
         TEST_EQUALITY((*worksets)[0].subcell_dim,0);
         TEST_EQUALITY((*worksets)[0].subcell_index,0);
-        TEST_ASSERT(!(*worksets)[0].int_rules[0]->int_rule->isSide());
+        TEST_ASSERT(!(*worksets)[0].getIntegrationValues(integration_descriptor).getIntegrationRule()->isSide());
 
         TEST_EQUALITY((*worksets)[1].num_cells,2);
         TEST_EQUALITY((*worksets)[1].subcell_dim,0);
         TEST_EQUALITY((*worksets)[1].subcell_index,3);
-        TEST_ASSERT(!(*worksets)[1].int_rules[0]->int_rule->isSide());
+        TEST_ASSERT(!(*worksets)[1].getIntegrationValues(integration_descriptor).getIntegrationRule()->isSide());
 
         TEST_EQUALITY((*worksets)[2].num_cells,2);
         TEST_EQUALITY((*worksets)[2].subcell_dim,1);
         TEST_EQUALITY((*worksets)[2].subcell_index,3);
-        TEST_ASSERT(!(*worksets)[2].int_rules[0]->int_rule->isSide());
+        TEST_ASSERT(!(*worksets)[2].getIntegrationValues(integration_descriptor).getIntegrationRule()->isSide());
       }
 
     }

@@ -37,7 +37,8 @@ namespace panzer {
 			 std::vector<panzer::BC>& bcs, const int integration_order);
 
   void testIpMatch(const panzer::WorksetDetails& d0, const panzer::WorksetDetails& d1,
-                   const index_t num_cells, Teuchos::FancyOStream& out, bool& success);
+                   const index_t num_cells, const int integration_order,
+                   Teuchos::FancyOStream& out, bool& success);
 
   TEUCHOS_UNIT_TEST(workset_builder, stk_edge)
   {
@@ -124,31 +125,25 @@ namespace panzer {
         TEST_EQUALITY(workset.cell_local_ids.size(),2);
         TEST_EQUALITY(workset.cell_local_ids[0],0);
         TEST_EQUALITY(workset.cell_local_ids[1],2);
-        TEST_EQUALITY(workset.ir_degrees->size(),1);
-        TEST_EQUALITY(workset.int_rules.size(),1);
-        TEST_EQUALITY(workset.basis_names->size(),2);
-        TEST_EQUALITY(workset.bases.size(),2);
+        TEST_EQUALITY(workset.numIntegrationValues(),1);
+        TEST_EQUALITY(workset.numBasisValues(),2);
 
         TEST_EQUALITY(workset(0).subcell_index, 1);
         TEST_EQUALITY(workset(0).block_id, "eblock-0_0");
         TEST_EQUALITY(workset(0).cell_local_ids.size(),2);
         TEST_EQUALITY(workset(0).cell_local_ids[0],0);
         TEST_EQUALITY(workset(0).cell_local_ids[1],2);
-        TEST_EQUALITY(workset(0).ir_degrees->size(),1);
-        TEST_EQUALITY(workset(0).int_rules.size(),1);
-        TEST_EQUALITY(workset(0).basis_names->size(),2);
-        TEST_EQUALITY(workset(0).bases.size(),2);
+        TEST_EQUALITY(workset(0).numIntegrationValues(),1);
+        TEST_EQUALITY(workset(0).numBasisValues(),2);
 
         TEST_EQUALITY(workset(1).subcell_index, 3);
         TEST_EQUALITY(workset(1).block_id, "eblock-1_0");
         TEST_EQUALITY(workset(1).cell_local_ids[0],5);
         TEST_EQUALITY(workset(1).cell_local_ids[1],7);
-        TEST_EQUALITY(workset(1).ir_degrees->size(),1);
-        TEST_EQUALITY(workset(1).int_rules.size(),1);
-        TEST_EQUALITY(workset(1).basis_names->size(),2);
-        TEST_EQUALITY(workset(1).bases.size(),2);
+        TEST_EQUALITY(workset(1).numIntegrationValues(),1);
+        TEST_EQUALITY(workset(1).numBasisValues(),2);
 
-        testIpMatch(workset(0), workset(1), workset.num_cells, out, success);
+        testIpMatch(workset(0), workset(1), workset.num_cells, default_integration_order, out, success);
       }
     }
 
@@ -177,31 +172,25 @@ namespace panzer {
         TEST_EQUALITY(workset.cell_local_ids.size(),2);
         TEST_EQUALITY(workset.cell_local_ids[0],1);
         TEST_EQUALITY(workset.cell_local_ids[1],3);
-        TEST_EQUALITY(workset.ir_degrees->size(),1);
-        TEST_EQUALITY(workset.int_rules.size(),1);
-        TEST_EQUALITY(workset.basis_names->size(),2);
-        TEST_EQUALITY(workset.bases.size(),2);
+        TEST_EQUALITY(workset.numIntegrationValues(),1);
+        TEST_EQUALITY(workset.numBasisValues(),2);
 
         TEST_EQUALITY(workset(0).subcell_index, 3);
         TEST_EQUALITY(workset(0).block_id, "eblock-1_0");
         TEST_EQUALITY(workset(0).cell_local_ids.size(),2);
         TEST_EQUALITY(workset(0).cell_local_ids[0],1);
         TEST_EQUALITY(workset(0).cell_local_ids[1],3);
-        TEST_EQUALITY(workset(0).ir_degrees->size(),1);
-        TEST_EQUALITY(workset(0).int_rules.size(),1);
-        TEST_EQUALITY(workset(0).basis_names->size(),2);
-        TEST_EQUALITY(workset(0).bases.size(),2);
+        TEST_EQUALITY(workset(0).numIntegrationValues(),1);
+        TEST_EQUALITY(workset(0).numBasisValues(),2);
 
         TEST_EQUALITY(workset(1).subcell_index, 1);
         TEST_EQUALITY(workset(1).block_id, "eblock-0_0");
         TEST_EQUALITY(workset(1).cell_local_ids[0],4);
         TEST_EQUALITY(workset(1).cell_local_ids[1],6);
-        TEST_EQUALITY(workset(1).ir_degrees->size(),1);
-        TEST_EQUALITY(workset(1).int_rules.size(),1);
-        TEST_EQUALITY(workset(1).basis_names->size(),2);
-        TEST_EQUALITY(workset(1).bases.size(),2);
+        TEST_EQUALITY(workset(1).numIntegrationValues(),1);
+        TEST_EQUALITY(workset(1).numBasisValues(),2);
 
-        testIpMatch(workset(0), workset(1), workset.num_cells, out, success);
+        testIpMatch(workset(0), workset(1), workset.num_cells, default_integration_order, out, success);
       }
     }
 
@@ -276,26 +265,36 @@ namespace panzer {
   }
 
   void testIpMatch(const panzer::WorksetDetails& d0, const panzer::WorksetDetails& d1,
-                   const index_t num_cells, Teuchos::FancyOStream& out, bool& success)
+                   const index_t num_cells, const int integration_order,
+                   Teuchos::FancyOStream& out, bool& success)
   {
-    TEST_EQUALITY(d0.int_rules.size(), d1.int_rules.size());
-    for (std::size_t iri = 0; iri < d0.int_rules.size(); ++iri) {
-      const std::size_t num_ip = d0.int_rules[iri]->cub_points.extent(0),
-        num_dim = d0.int_rules[iri]->cub_points.extent(1);
+    TEST_EQUALITY(d0.numIntegrationValues(), d1.numIntegrationValues());
 
-      auto d0_rules_view = d0.int_rules[iri]->ip_coordinates.get_static_view();
-      auto d0_rules_h = Kokkos::create_mirror_view(d0_rules_view);
-      Kokkos::deep_copy(d0_rules_h, d0_rules_view);
+    const panzer::IntegrationDescriptor d0_descriptor(integration_order,
+                                                      panzer::IntegrationDescriptor::SIDE,
+                                                      d0.getSubcellIndex());
+    const panzer::IntegrationDescriptor d1_descriptor(integration_order,
+                                                      panzer::IntegrationDescriptor::SIDE,
+                                                      d1.getSubcellIndex());
+    const auto & d0_integration_values = d0.getIntegrationValues(d0_descriptor);
+    const auto & d1_integration_values = d1.getIntegrationValues(d1_descriptor);
 
-      auto d1_rules_view = d1.int_rules[iri]->ip_coordinates.get_static_view();
-      auto d1_rules_h = Kokkos::create_mirror_view(d1_rules_view);
-      Kokkos::deep_copy(d1_rules_h, d1_rules_view);
+    const std::size_t num_ip = d0_integration_values.getUniformCubaturePointsRef().extent(0),
+      num_dim = d0_integration_values.getUniformCubaturePointsRef().extent(1);
 
-      for (index_t cell = 0; cell < num_cells; ++cell)
-        for (std::size_t ip = 0; ip < num_ip; ++ip)
-          for (std::size_t dim = 0; dim < num_dim; ++dim)
-            TEST_EQUALITY(d0_rules_h(cell, ip, dim), d1_rules_h(cell, ip, dim))
-    }
+    auto d0_rules_view = d0_integration_values.getCubaturePoints().get_static_view();
+    auto d0_rules_h = Kokkos::create_mirror_view(d0_rules_view);
+    Kokkos::deep_copy(d0_rules_h, d0_rules_view);
+
+    auto d1_rules_view = d1_integration_values.getCubaturePoints().get_static_view();
+    auto d1_rules_h = Kokkos::create_mirror_view(d1_rules_view);
+    Kokkos::deep_copy(d1_rules_h, d1_rules_view);
+
+    for (index_t cell = 0; cell < num_cells; ++cell)
+      for (std::size_t ip = 0; ip < num_ip; ++ip)
+        for (std::size_t dim = 0; dim < num_dim; ++dim) {
+          TEST_EQUALITY(d0_rules_h(cell, ip, dim), d1_rules_h(cell, ip, dim))
+        }
   }
 
 }

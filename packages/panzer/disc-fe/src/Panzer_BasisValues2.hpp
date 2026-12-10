@@ -11,13 +11,17 @@
 #ifndef PANZER_BASIS_VALUES2_HPP
 #define PANZER_BASIS_VALUES2_HPP
 
+#include <ostream>
+
 #include "Teuchos_RCP.hpp"
 
 #include "Intrepid2_Basis.hpp"
 #include "Intrepid2_Orientation.hpp"
 
+#include "PanzerDiscFE_config.hpp"
 #include "Panzer_BasisIRLayout.hpp"
 #include "Panzer_ArrayTraits.hpp"
+#include "Panzer_EvaluationPolicy.hpp"
 
 namespace panzer {
 
@@ -106,42 +110,60 @@ namespace panzer {
     void setupArrays(const Teuchos::RCP<const panzer::BasisIRLayout>& basis,
                      bool computeDerivatives=true);
 
-    void evaluateValues(const PHX::MDField<Scalar,IP,Dim> & cub_points,
-                        const PHX::MDField<Scalar,Cell,IP,Dim,Dim> & jac,
-                        const PHX::MDField<Scalar,Cell,IP> & jac_det,
-                        const PHX::MDField<Scalar,Cell,IP,Dim,Dim> & jac_inv,
+    /**
+     * \brief Evaluate basis values for a uniform reference point layout
+     *
+     * \note This deprecated eager-evaluation path always caches the computed arrays.
+     * \note This deprecated eager-evaluation path always forces recomputation of those cached arrays.
+     */
+    void evaluateValues(const PHX::MDField<const Scalar,IP,Dim> & cub_points,
+                        const PHX::MDField<const Scalar,Cell,IP,Dim,Dim> & jac,
+                        const PHX::MDField<const Scalar,Cell,IP> & jac_det,
+                        const PHX::MDField<const Scalar,Cell,IP,Dim,Dim> & jac_inv,
                         const int in_num_cells = -1);
 
-    void evaluateValues(const PHX::MDField<Scalar,IP,Dim> & cub_points,
-                        const PHX::MDField<Scalar,Cell,IP,Dim,Dim> & jac,
-                        const PHX::MDField<Scalar,Cell,IP> & jac_det,
-                        const PHX::MDField<Scalar,Cell,IP,Dim,Dim> & jac_inv,
-                        const PHX::MDField<Scalar,Cell,IP> & weighted_measure,
-                        const PHX::MDField<Scalar,Cell,NODE,Dim> & node_coordinates,
+    /**
+     * \brief Evaluate weighted basis values for a uniform reference point layout
+     *
+     * \note This deprecated eager-evaluation path always caches the computed arrays.
+     * \note This deprecated eager-evaluation path always forces recomputation of those cached arrays.
+     */
+    void evaluateValues(const PHX::MDField<const Scalar,IP,Dim> & cub_points,
+                        const PHX::MDField<const Scalar,Cell,IP,Dim,Dim> & jac,
+                        const PHX::MDField<const Scalar,Cell,IP> & jac_det,
+                        const PHX::MDField<const Scalar,Cell,IP,Dim,Dim> & jac_inv,
+                        const PHX::MDField<const Scalar,Cell,IP> & weighted_measure,
+                        const PHX::MDField<const Scalar,Cell,NODE,Dim> & node_coordinates,
                         bool use_node_coordinates=true,
                         const int in_num_cells = -1);
 
-    void evaluateValuesCV(const PHX::MDField<Scalar,Cell,IP,Dim> & cell_cub_points,
-                          const PHX::MDField<Scalar,Cell,IP,Dim,Dim> & jac,
-                          const PHX::MDField<Scalar,Cell,IP> & jac_det,
-                          const PHX::MDField<Scalar,Cell,IP,Dim,Dim> & jac_inv);
+    void evaluateValuesCV(const PHX::MDField<const Scalar,Cell,IP,Dim> & cell_cub_points,
+                          const PHX::MDField<const Scalar,Cell,IP,Dim,Dim> & jac,
+                          const PHX::MDField<const Scalar,Cell,IP> & jac_det,
+                          const PHX::MDField<const Scalar,Cell,IP,Dim,Dim> & jac_inv);
 
 
-    void evaluateValuesCV(const PHX::MDField<Scalar,Cell,IP,Dim> & cell_cub_points,
-                          const PHX::MDField<Scalar,Cell,IP,Dim,Dim> & jac,
-                          const PHX::MDField<Scalar,Cell,IP> & jac_det,
-                          const PHX::MDField<Scalar,Cell,IP,Dim,Dim> & jac_inv,
-                          const PHX::MDField<Scalar,Cell,NODE,Dim> & node_coordinates,
+    void evaluateValuesCV(const PHX::MDField<const Scalar,Cell,IP,Dim> & cell_cub_points,
+                          const PHX::MDField<const Scalar,Cell,IP,Dim,Dim> & jac,
+                          const PHX::MDField<const Scalar,Cell,IP> & jac_det,
+                          const PHX::MDField<const Scalar,Cell,IP,Dim,Dim> & jac_inv,
+                          const PHX::MDField<const Scalar,Cell,NODE,Dim> & node_coordinates,
                           bool use_node_coordinates=true,
                           const int in_num_cells = -1);
 
 
-    void evaluateValues(const PHX::MDField<Scalar,Cell,IP,Dim> & cub_points,
-                        const PHX::MDField<Scalar,Cell,IP,Dim,Dim> & jac,
-                        const PHX::MDField<Scalar,Cell,IP> & jac_det,
-                        const PHX::MDField<Scalar,Cell,IP,Dim,Dim> & jac_inv,
-                        const PHX::MDField<Scalar,Cell,IP> & weighted_measure,
-                        const PHX::MDField<Scalar,Cell,NODE,Dim> & node_coordinates,
+    /**
+     * \brief Evaluate weighted basis values for a non-uniform reference point layout
+     *
+     * \note This deprecated eager-evaluation path always caches the computed arrays.
+     * \note This deprecated eager-evaluation path always forces recomputation of those cached arrays.
+     */
+    void evaluateValues(const PHX::MDField<const Scalar,Cell,IP,Dim> & cub_points,
+                        const PHX::MDField<const Scalar,Cell,IP,Dim,Dim> & jac,
+                        const PHX::MDField<const Scalar,Cell,IP> & jac_det,
+                        const PHX::MDField<const Scalar,Cell,IP,Dim,Dim> & jac_inv,
+                        const PHX::MDField<const Scalar,Cell,IP> & weighted_measure,
+                        const PHX::MDField<const Scalar,Cell,NODE,Dim> & node_coordinates,
                         bool use_node_coordinates=true,
                         const int in_num_cells = -1);
 
@@ -158,6 +180,209 @@ namespace panzer {
     { ddims_ = ddims; }
 
     PureBasis::EElementSpace getElementSpace() const;
+
+    Teuchos::RCP<const panzer::BasisIRLayout>
+    getBasisIRLayout() const
+    {return basis_layout;}
+
+    /** \name Phalanx evaluator registration accessors
+     *
+     * These accessors expose the underlying PHX::MDField members used by Panzer
+     * evaluators to register and bind fields with Phalanx, for example through
+     * addEvaluatedField(), addDependentField(), addNonConstDependentField(), and
+     * setFieldData().
+     *
+     * These functions do not evaluate, recompute, or lazily populate basis
+     * values. Code that needs evaluated basis values should use the lazy value
+     * getter APIs, such as getBasisValues(), getGradBasisValues(), or
+     * getBasisCoordinates().
+     *
+     * \warning These are Phalanx setup/registration APIs. Application code
+     * should generally prefer the lazy value getter APIs unless it is explicitly
+     * registering or binding fields with Phalanx.
+     *
+     * \note The const overloads exist for Phalanx setup paths that hold a const
+     * BasisValues2 object while registering or binding its PHX::MDField members.
+     * The returned field is mutable because Phalanx field binding modifies field
+     * metadata/state rather than the mathematical value represented by this
+     * BasisValues2 object.
+     */
+    //@{
+
+    //! Return the Phalanx evaluator registration field for scalar basis values on the reference cell.
+    Array_BasisIP & getBasisValuesRefForPhalanxEvaluatorRegistration()
+    {return basis_ref_scalar;}
+
+    //! Return the Phalanx evaluator registration field for scalar basis values on the reference cell.
+    Array_BasisIP & getBasisValuesRefForPhalanxEvaluatorRegistration() const
+    {return basis_ref_scalar;}
+
+    //! Return the Phalanx evaluator registration field for scalar basis values.
+    Array_CellBasisIP & getBasisValuesForPhalanxEvaluatorRegistration()
+    {return basis_scalar;}
+
+    //! Return the Phalanx evaluator registration field for scalar basis values.
+    Array_CellBasisIP & getBasisValuesForPhalanxEvaluatorRegistration() const
+    {return basis_scalar;}
+
+    //! Return the Phalanx evaluator registration field for vector basis values on the reference cell.
+    Array_BasisIPDim & getVectorBasisValuesRefForPhalanxEvaluatorRegistration()
+    {return basis_ref_vector;}
+
+    //! Return the Phalanx evaluator registration field for vector basis values on the reference cell.
+    Array_BasisIPDim & getVectorBasisValuesRefForPhalanxEvaluatorRegistration() const
+    {return basis_ref_vector;}
+
+    //! Return the Phalanx evaluator registration field for vector basis values.
+    Array_CellBasisIPDim & getVectorBasisValuesForPhalanxEvaluatorRegistration()
+    {return basis_vector;}
+
+    //! Return the Phalanx evaluator registration field for vector basis values.
+    Array_CellBasisIPDim & getVectorBasisValuesForPhalanxEvaluatorRegistration() const
+    {return basis_vector;}
+
+    //! Return the Phalanx evaluator registration field for gradient basis values on the reference cell.
+    Array_BasisIPDim & getGradBasisValuesRefForPhalanxEvaluatorRegistration()
+    {return grad_basis_ref;}
+
+    //! Return the Phalanx evaluator registration field for gradient basis values on the reference cell.
+    Array_BasisIPDim & getGradBasisValuesRefForPhalanxEvaluatorRegistration() const
+    {return grad_basis_ref;}
+
+    //! Return the Phalanx evaluator registration field for gradient basis values.
+    Array_CellBasisIPDim & getGradBasisValuesForPhalanxEvaluatorRegistration()
+    {return grad_basis;}
+
+    //! Return the Phalanx evaluator registration field for gradient basis values.
+    Array_CellBasisIPDim & getGradBasisValuesForPhalanxEvaluatorRegistration() const
+    {return grad_basis;}
+
+    //! Return the Phalanx evaluator registration field for scalar curl basis values on the reference cell.
+    Array_BasisIP & getCurlBasisValuesRefForPhalanxEvaluatorRegistration()
+    {return curl_basis_ref_scalar;}
+
+    //! Return the Phalanx evaluator registration field for scalar curl basis values on the reference cell.
+    Array_BasisIP & getCurlBasisValuesRefForPhalanxEvaluatorRegistration() const
+    {return curl_basis_ref_scalar;}
+
+    //! Return the Phalanx evaluator registration field for scalar curl basis values.
+    Array_CellBasisIP & getCurlBasisValuesForPhalanxEvaluatorRegistration()
+    {return curl_basis_scalar;}
+
+    //! Return the Phalanx evaluator registration field for scalar curl basis values.
+    Array_CellBasisIP & getCurlBasisValuesForPhalanxEvaluatorRegistration() const
+    {return curl_basis_scalar;}
+
+    //! Return the Phalanx evaluator registration field for vector curl basis values on the reference cell.
+    Array_BasisIPDim & getCurlVectorBasisValuesRefForPhalanxEvaluatorRegistration()
+    {return curl_basis_ref_vector;}
+
+    //! Return the Phalanx evaluator registration field for vector curl basis values on the reference cell.
+    Array_BasisIPDim & getCurlVectorBasisValuesRefForPhalanxEvaluatorRegistration() const
+    {return curl_basis_ref_vector;}
+
+    //! Return the Phalanx evaluator registration field for vector curl basis values.
+    Array_CellBasisIPDim & getCurlVectorBasisValuesForPhalanxEvaluatorRegistration()
+    {return curl_basis_vector;}
+
+    //! Return the Phalanx evaluator registration field for vector curl basis values.
+    Array_CellBasisIPDim & getCurlVectorBasisValuesForPhalanxEvaluatorRegistration() const
+    {return curl_basis_vector;}
+
+    //! Return the Phalanx evaluator registration field for divergence basis values on the reference cell.
+    Array_BasisIP & getDivBasisValuesRefForPhalanxEvaluatorRegistration()
+    {return div_basis_ref;}
+
+    //! Return the Phalanx evaluator registration field for divergence basis values on the reference cell.
+    Array_BasisIP & getDivBasisValuesRefForPhalanxEvaluatorRegistration() const
+    {return div_basis_ref;}
+
+    //! Return the Phalanx evaluator registration field for divergence basis values.
+    Array_CellBasisIP & getDivBasisValuesForPhalanxEvaluatorRegistration()
+    {return div_basis;}
+
+    //! Return the Phalanx evaluator registration field for divergence basis values.
+    Array_CellBasisIP & getDivBasisValuesForPhalanxEvaluatorRegistration() const
+    {return div_basis;}
+
+    //! Return the Phalanx evaluator registration field for weighted scalar basis values.
+    Array_CellBasisIP & getWeightedBasisValuesForPhalanxEvaluatorRegistration()
+    {return weighted_basis_scalar;}
+
+    //! Return the Phalanx evaluator registration field for weighted scalar basis values.
+    Array_CellBasisIP & getWeightedBasisValuesForPhalanxEvaluatorRegistration() const
+    {return weighted_basis_scalar;}
+
+    //! Return the Phalanx evaluator registration field for weighted vector basis values.
+    Array_CellBasisIPDim & getWeightedVectorBasisValuesForPhalanxEvaluatorRegistration()
+    {return weighted_basis_vector;}
+
+    //! Return the Phalanx evaluator registration field for weighted vector basis values.
+    Array_CellBasisIPDim & getWeightedVectorBasisValuesForPhalanxEvaluatorRegistration() const
+    {return weighted_basis_vector;}
+
+    //! Return the Phalanx evaluator registration field for weighted gradient basis values.
+    Array_CellBasisIPDim & getWeightedGradBasisValuesForPhalanxEvaluatorRegistration()
+    {return weighted_grad_basis;}
+
+    //! Return the Phalanx evaluator registration field for weighted gradient basis values.
+    Array_CellBasisIPDim & getWeightedGradBasisValuesForPhalanxEvaluatorRegistration() const
+    {return weighted_grad_basis;}
+
+    //! Return the Phalanx evaluator registration field for weighted scalar curl basis values.
+    Array_CellBasisIP & getWeightedCurlBasisValuesForPhalanxEvaluatorRegistration()
+    {return weighted_curl_basis_scalar;}
+
+    //! Return the Phalanx evaluator registration field for weighted scalar curl basis values.
+    Array_CellBasisIP & getWeightedCurlBasisValuesForPhalanxEvaluatorRegistration() const
+    {return weighted_curl_basis_scalar;}
+
+    //! Return the Phalanx evaluator registration field for weighted vector curl basis values.
+    Array_CellBasisIPDim & getWeightedCurlVectorBasisValuesForPhalanxEvaluatorRegistration()
+    {return weighted_curl_basis_vector;}
+
+    //! Return the Phalanx evaluator registration field for weighted vector curl basis values.
+    Array_CellBasisIPDim & getWeightedCurlVectorBasisValuesForPhalanxEvaluatorRegistration() const
+    {return weighted_curl_basis_vector;}
+
+    //! Return the Phalanx evaluator registration field for weighted divergence basis values.
+    Array_CellBasisIP & getWeightedDivBasisValuesForPhalanxEvaluatorRegistration()
+    {return weighted_div_basis;}
+
+    //! Return the Phalanx evaluator registration field for weighted divergence basis values.
+    Array_CellBasisIP & getWeightedDivBasisValuesForPhalanxEvaluatorRegistration() const
+    {return weighted_div_basis;}
+
+    //! Return the Phalanx evaluator registration field for basis coordinates on the reference cell.
+    Array_BasisDim & getBasisCoordinatesRefForPhalanxEvaluatorRegistration()
+    {return basis_coordinates_ref;}
+
+    //! Return the Phalanx evaluator registration field for basis coordinates on the reference cell.
+    Array_BasisDim & getBasisCoordinatesRefForPhalanxEvaluatorRegistration() const
+    {return basis_coordinates_ref;}
+
+    //! Return the Phalanx evaluator registration field for basis coordinates.
+    Array_CellBasisDim & getBasisCoordinatesForPhalanxEvaluatorRegistration()
+    {return basis_coordinates;}
+
+    //! Return the Phalanx evaluator registration field for basis coordinates.
+    Array_CellBasisDim & getBasisCoordinatesForPhalanxEvaluatorRegistration() const
+    {return basis_coordinates;}
+
+    //@}
+
+
+    bool orientationsApplied() const
+    {return orientations_applied_;}
+
+    void evaluateBasisCoordinates(const PHX::MDField<Scalar,Cell,NODE,Dim> & node_coordinates,
+                                  const int in_num_cells = -1);
+
+#ifndef PANZER_HIDE_DEPRECATED_CODE
+  public:
+#else
+  private:
+#endif
 
     mutable Array_BasisIP     basis_ref_scalar;           // <BASIS,IP>
     mutable Array_CellBasisIP basis_scalar;               // <Cell,BASIS,IP>
@@ -184,14 +409,14 @@ namespace panzer {
     mutable Array_CellBasisIPDim weighted_curl_basis_vector;          // <Cell,BASIS,IP,Dim>
     mutable Array_CellBasisIP weighted_div_basis;                     // <Cell,BASIS,IP>
 
-    /** Carterisan coordinates for basis coefficients
+    /** Cartesian coordinates for basis coefficients
 
         NOTE: This quantity is not always available.  Certain bases
         may not have a corresponding coordiante value
     */
     mutable Array_BasisDim basis_coordinates_ref;     // <BASIS,Dim>
 
-    /** Carterisan coordinates for basis coefficients
+    /** Cartesian coordinates for basis coefficients
 
         NOTE: This quantity is not always available.  Certain bases
         may not have a corresponding coordiante value
@@ -199,7 +424,6 @@ namespace panzer {
     mutable Array_CellBasisDim basis_coordinates;     // <Cell,BASIS,Dim>
 
     Teuchos::RCP<const panzer::BasisIRLayout> basis_layout;
-
     Teuchos::RCP<IntrepidBasis> intrepid_basis;
 
     bool compute_derivatives;
@@ -208,23 +432,10 @@ namespace panzer {
     std::string prefix;
     std::vector<PHX::index_size_type> ddims_;
 
-    bool orientationsApplied() const
-    {return orientations_applied_;}
-
-    void evaluateBasisCoordinates(const PHX::MDField<Scalar,Cell,NODE,Dim> & node_coordinates,
-                                  const int in_num_cells = -1);
-
-  private:
-
     bool references_evaluated;
 
     // Have orientations been applied
     bool orientations_applied_;
-
-    //=======================================================================================================
-    // New Interface
-
-  protected:
 
     // Reset internal data structures for lazy evaluation
     void resetArrays();
@@ -284,6 +495,9 @@ namespace panzer {
     mutable bool basis_coordinates_ref_evaluated_;
     mutable bool basis_coordinates_evaluated_;
 
+    //=======================================================================================================
+    // New Interface
+
   public:
 
     /**
@@ -341,6 +555,23 @@ namespace panzer {
     void
     setCellNodeCoordinates(PHX::MDField<Scalar,Cell,NODE,Dim> node_coordinates);
 
+    /// Explicitly release cached lazy-evaluation data while preserving setup state.
+    void
+    releaseCachedData();
+
+    /// Print the values that have already been evaluated. Nothing is computed.
+    void
+    print(std::ostream & os) const;
+
+    static constexpr CacheValues cacheValues(const bool value)
+    { return value ? CacheValues::Yes : CacheValues::No; }
+
+    static constexpr ForceRecompute forceRecompute(const bool value)
+    { return value ? ForceRecompute::Yes : ForceRecompute::No; }
+
+    static constexpr WeightBasis weightBasis(const bool value)
+    { return value ? WeightBasis::Yes : WeightBasis::No; }
+
     /// Check if reference point space is uniform across all cells (faster evaluation)
     bool
     hasUniformReferenceSpace() const
@@ -363,11 +594,23 @@ namespace panzer {
      * \throws If reference points are not uniform
      * \throws If basis does not support a coordinate space
      *
-     * \param[in] cache If true, the returned object will be cached for later use
-     * \param[in] force Force re-evaluation of cached array
+     * \param[in] cache Whether to cache the returned object for later use
+     * \param[in] force Whether to force re-evaluation of the cached array
      *
-     * return Array <basis, dim>
+     * \return Array <basis, dim>
     */
+    ConstArray_BasisDim
+    getBasisCoordinatesRef(const CacheValues cache,
+                           const ForceRecompute force = ForceRecompute::No) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
+     * \param[in] cache If true, the returned object will be cached for later use
+     * \param[in] force If true, force re-evaluation of the cached array
+     *
+     * \return Array <basis, dim>
+     */
     ConstArray_BasisDim
     getBasisCoordinatesRef(const bool cache = true,
                            const bool force = false) const;
@@ -378,8 +621,20 @@ namespace panzer {
      * \throws If not a scalar basis
      * \throws If reference points are not uniform
      *
+     * \param[in] cache Whether to cache the returned object for later use
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <basis, point>
+     */
+    ConstArray_BasisIP
+    getBasisValuesRef(const CacheValues cache,
+                      const ForceRecompute force = ForceRecompute::No) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
      * \param[in] cache If true, the returned object will be cached for later use
-     * \param[in] force Force re-evaluation of cached array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <basis, point>
      */
@@ -393,8 +648,20 @@ namespace panzer {
      * \throws If not a vector basis
      * \throws If reference points are not uniform
      *
+     * \param[in] cache Whether to cache the returned object for later use
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <basis, point, dim>
+     */
+    ConstArray_BasisIPDim
+    getVectorBasisValuesRef(const CacheValues cache,
+                            const ForceRecompute force = ForceRecompute::No) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
      * \param[in] cache If true, the returned object will be cached for later use
-     * \param[in] force Force re-evaluation of cached array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <basis, point, dim>
      */
@@ -408,8 +675,20 @@ namespace panzer {
      * \throws If not a scalar basis
      * \throws If reference points are not uniform
      *
+     * \param[in] cache Whether to cache the returned object for later use
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <basis, point, dim>
+     */
+    ConstArray_BasisIPDim
+    getGradBasisValuesRef(const CacheValues cache,
+                          const ForceRecompute force = ForceRecompute::No) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
      * \param[in] cache If true, the returned object will be cached for later use
-     * \param[in] force Force re-evaluation of cached array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <basis, point, dim>
      */
@@ -424,8 +703,20 @@ namespace panzer {
      * \throws If not a 2D space
      * \throws If not a HCurl basis
      *
+     * \param[in] cache Whether to cache the returned object for later use
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <basis, point>
+     */
+    ConstArray_BasisIP
+    getCurl2DVectorBasisRef(const CacheValues cache,
+                            const ForceRecompute force = ForceRecompute::No) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
      * \param[in] cache If true, the returned object will be cached for later use
-     * \param[in] force Force re-evaluation of cached array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <basis, point>
      */
@@ -440,8 +731,20 @@ namespace panzer {
      * \throws If not a 3D space
      * \throws If not a HCurl basis
      *
+     * \param[in] cache Whether to cache the returned object for later use
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <basis, point, dim>
+     */
+    ConstArray_BasisIPDim
+    getCurlVectorBasisRef(const CacheValues cache,
+                          const ForceRecompute force = ForceRecompute::No) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
      * \param[in] cache If true, the returned object will be cached for later use
-     * \param[in] force Force re-evaluation of cached array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <basis, point, dim>
      */
@@ -456,8 +759,20 @@ namespace panzer {
      * \throws If not a 3D space
      * \throws If not a HDiv basis
      *
+     * \param[in] cache Whether to cache the returned object for later use
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <basis, point>
+     */
+    ConstArray_BasisIP
+    getDivVectorBasisRef(const CacheValues cache,
+                         const ForceRecompute force = ForceRecompute::No) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
      * \param[in] cache If true, the returned object will be cached for later use
-     * \param[in] force Force re-evaluation of cached array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <basis, point>
      */
@@ -469,12 +784,24 @@ namespace panzer {
     // Mesh evaluations
 
     /**
-     * \brief Carterisan coordinates for basis coefficients in mesh space
+     * \brief Cartesian coordinates for basis coefficients in mesh space
      *
      * \throws If basis does not support a coordinate space
      *
-     * return Array <cell, basis, dim>
+     * \return Array <cell, basis, dim>
     */
+    ConstArray_CellBasisDim
+    getBasisCoordinates(const CacheValues cache,
+                        const ForceRecompute force = ForceRecompute::No) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
+     * \param[in] cache If true, the returned object will be cached for later use
+     * \param[in] force If true, force re-evaluation of the cached array
+     *
+     * \return Array <cell, basis, dim>
+     */
     ConstArray_CellBasisDim
     getBasisCoordinates(const bool cache = true,
                         const bool force = false) const;
@@ -484,9 +811,29 @@ namespace panzer {
      *
      * \throws If not a scalar basis
      *
-     * \param[in] weighted Add cubature weighting for integration purposes
+     * \param[in] weighting Whether to add cubature weighting for integration purposes
+     * \param[in] cache Whether to cache the returned object for later use
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <cell, basis, point>
+     */
+    ConstArray_CellBasisIP
+    getBasisValues(const WeightBasis weighting,
+                   const CacheValues cache = CacheValues::Yes,
+                   const ForceRecompute force = ForceRecompute::No) const;
+
+    ConstArray_CellBasisIP
+    getBasisValues(const WeightBasis weighting,
+                   const CacheValues cache,
+                   const ForceRecompute force,
+                   const CacheDependencies cache_dependencies) const;
+
+    /**
+     * \brief Compatibility overload using boolean weighting and cache controls
+     *
+     * \param[in] weighted If true, add cubature weighting for integration purposes
      * \param[in] cache If true, the returned object will be cached for later use
-     * \param[in] force Force re-evaluation of cached array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <cell, basis, point>
      */
@@ -500,9 +847,29 @@ namespace panzer {
      *
      * \throws If not a vector basis
      *
-     * \param[in] weighted Add cubature weighting for integration purposes
+     * \param[in] weighting Whether to add cubature weighting for integration purposes
+     * \param[in] cache Whether to cache the returned object for later use
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <cell, basis, point, dim>
+     */
+    ConstArray_CellBasisIPDim
+    getVectorBasisValues(const WeightBasis weighting,
+                         const CacheValues cache = CacheValues::Yes,
+                         const ForceRecompute force = ForceRecompute::No) const;
+
+    ConstArray_CellBasisIPDim
+    getVectorBasisValues(const WeightBasis weighting,
+                         const CacheValues cache,
+                         const ForceRecompute force,
+                         const CacheDependencies cache_dependencies) const;
+
+    /**
+     * \brief Compatibility overload using boolean weighting and cache controls
+     *
+     * \param[in] weighted If true, add cubature weighting for integration purposes
      * \param[in] cache If true, the returned object will be cached for later use
-     * \param[in] force Force re-evaluation of cached array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <cell, basis, point, dim>
      */
@@ -516,9 +883,29 @@ namespace panzer {
      *
      * \throws If not a scalar basis
      *
-     * \param[in] weighted Add cubature weighting for integration purposes
+     * \param[in] weighting Whether to add cubature weighting for integration purposes
+     * \param[in] cache Whether to cache the returned object for later use
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <cell, basis, point, dim>
+     */
+    ConstArray_CellBasisIPDim
+    getGradBasisValues(const WeightBasis weighting,
+                       const CacheValues cache = CacheValues::Yes,
+                       const ForceRecompute force = ForceRecompute::No) const;
+
+    ConstArray_CellBasisIPDim
+    getGradBasisValues(const WeightBasis weighting,
+                       const CacheValues cache,
+                       const ForceRecompute force,
+                       const CacheDependencies cache_dependencies) const;
+
+    /**
+     * \brief Compatibility overload using boolean weighting and cache controls
+     *
+     * \param[in] weighted If true, add cubature weighting for integration purposes
      * \param[in] cache If true, the returned object will be cached for later use
-     * \param[in] force Force re-evaluation of cached array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <cell, basis, point, dim>
      */
@@ -533,9 +920,29 @@ namespace panzer {
      * \throws If not a HCurl basis
      * \throws If not a 2D space
      *
-     * \param[in] weighted Add cubature weighting for integration purposes
+     * \param[in] weighting Whether to add cubature weighting for integration purposes
+     * \param[in] cache Whether to cache the returned object for later use
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <cell, basis, point>
+     */
+    ConstArray_CellBasisIP
+    getCurl2DVectorBasis(const WeightBasis weighting,
+                         const CacheValues cache = CacheValues::Yes,
+                         const ForceRecompute force = ForceRecompute::No) const;
+
+    ConstArray_CellBasisIP
+    getCurl2DVectorBasis(const WeightBasis weighting,
+                         const CacheValues cache,
+                         const ForceRecompute force,
+                         const CacheDependencies cache_dependencies) const;
+
+    /**
+     * \brief Compatibility overload using boolean weighting and cache controls
+     *
+     * \param[in] weighted If true, add cubature weighting for integration purposes
      * \param[in] cache If true, the returned object will be cached for later use
-     * \param[in] force Force re-evaluation of cached array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <cell, basis, point>
      */
@@ -550,9 +957,29 @@ namespace panzer {
      * \throws If not a HCurl basis
      * \throws If not a 3D space
      *
-     * \param[in] weighted Add cubature weighting for integration purposes
+     * \param[in] weighting Whether to add cubature weighting for integration purposes
+     * \param[in] cache Whether to cache the returned object for later use
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <cell, basis, point, dim>
+     */
+    ConstArray_CellBasisIPDim
+    getCurlVectorBasis(const WeightBasis weighting,
+                       const CacheValues cache = CacheValues::Yes,
+                       const ForceRecompute force = ForceRecompute::No) const;
+
+    ConstArray_CellBasisIPDim
+    getCurlVectorBasis(const WeightBasis weighting,
+                       const CacheValues cache,
+                       const ForceRecompute force,
+                       const CacheDependencies cache_dependencies) const;
+
+    /**
+     * \brief Compatibility overload using boolean weighting and cache controls
+     *
+     * \param[in] weighted If true, add cubature weighting for integration purposes
      * \param[in] cache If true, the returned object will be cached for later use
-     * \param[in] force Force re-evaluation of cached array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <cell, basis, point, dim>
      */
@@ -567,9 +994,29 @@ namespace panzer {
      * \throws If not a HDiv basis
      * \throws If not a 3D space
      *
-     * \param[in] weighted Add cubature weighting for integration purposes
+     * \param[in] weighting Whether to add cubature weighting for integration purposes
+     * \param[in] cache Whether to cache the returned object for later use
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <cell, basis, point>
+     */
+    ConstArray_CellBasisIP
+    getDivVectorBasis(const WeightBasis weighting,
+                      const CacheValues cache = CacheValues::Yes,
+                      const ForceRecompute force = ForceRecompute::No) const;
+
+    ConstArray_CellBasisIP
+    getDivVectorBasis(const WeightBasis weighting,
+                      const CacheValues cache,
+                      const ForceRecompute force,
+                      const CacheDependencies cache_dependencies) const;
+
+    /**
+     * \brief Compatibility overload using boolean weighting and cache controls
+     *
+     * \param[in] weighted If true, add cubature weighting for integration purposes
      * \param[in] cache If true, the returned object will be cached for later use
-     * \param[in] force Force re-evaluation of cached array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <cell, basis, point>
      */

@@ -98,11 +98,11 @@ TEUCHOS_UNIT_TEST_TEMPLATE_1_DECL(gather_coordinates,basis,EvalType)
 
   RCP<BasisValues2<double> > basisValues = rcp(new BasisValues2<double>("",true));
   basisValues->setupArrays(basisLayout);
-  basisValues->evaluateValues(quadValues->cub_points,
-                              quadValues->jac,
-                              quadValues->jac_det,
-                              quadValues->jac_inv,
-                              quadValues->weighted_measure,
+  basisValues->evaluateValues(quadValues->getUniformCubaturePointsRef(),
+                              quadValues->getJacobian(),
+                              quadValues->getJacobianDeterminant(),
+                              quadValues->getJacobianInverse(),
+                              quadValues->getWeightedMeasure(),
                               coords);
                               // quadValues->node_coordinates);
 
@@ -112,14 +112,11 @@ TEUCHOS_UNIT_TEST_TEMPLATE_1_DECL(gather_coordinates,basis,EvalType)
   workset->block_id = "eblock-0_0";
 
   // setup integration rule
-  workset->ir_degrees = Teuchos::rcp(new std::vector<int>);
-  workset->ir_degrees->push_back(quadRule->cubature_degree);
-  workset->int_rules.push_back(quadValues);
+  workset->addIntegrationValues(quadValues);
 
   // setup basis functions
-  workset->basis_names = Teuchos::rcp(new std::vector<std::string>);
-  workset->basis_names->push_back(basis->name());
-  workset->bases.push_back(basisValues);
+  workset->addBasisValues(panzer::IntegrationDescriptor(*quadRule),
+                          basisValues);
 
   Teuchos::RCP<PHX::FieldManager<panzer::Traits> > fm
      = Teuchos::rcp(new PHX::FieldManager<panzer::Traits>);
@@ -236,11 +233,11 @@ TEUCHOS_UNIT_TEST_TEMPLATE_1_DECL(gather_coordinates,integration,EvalType)
 
   RCP<BasisValues2<double> > basisValues = rcp(new BasisValues2<double>("",true));
   basisValues->setupArrays(basisLayout);
-  basisValues->evaluateValues(quadValues->cub_points,
-                              quadValues->jac,
-                              quadValues->jac_det,
-                              quadValues->jac_inv,
-                              quadValues->weighted_measure,
+  basisValues->evaluateValues(quadValues->getUniformCubaturePointsRef(),
+                              quadValues->getJacobian(),
+                              quadValues->getJacobianDeterminant(),
+                              quadValues->getJacobianInverse(),
+                              quadValues->getWeightedMeasure(),
                               coords);
                               // quadValues->node_coordinates);
 
@@ -250,14 +247,11 @@ TEUCHOS_UNIT_TEST_TEMPLATE_1_DECL(gather_coordinates,integration,EvalType)
   workset->block_id = "eblock-0_0";
 
   // setup integration rule
-  workset->ir_degrees = Teuchos::rcp(new std::vector<int>);
-  workset->ir_degrees->push_back(quadRule->cubature_degree);
-  workset->int_rules.push_back(quadValues);
+  workset->addIntegrationValues(quadValues);
 
   // setup basis functions
-  workset->basis_names = Teuchos::rcp(new std::vector<std::string>);
-  workset->basis_names->push_back(basis->name());
-  workset->bases.push_back(basisValues);
+  workset->addBasisValues(panzer::IntegrationDescriptor(*quadRule),
+                          basisValues);
 
   Teuchos::RCP<PHX::FieldManager<panzer::Traits> > fm
      = Teuchos::rcp(new PHX::FieldManager<panzer::Traits>);
@@ -316,7 +310,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_1_DECL(gather_coordinates,integration,EvalType)
   fmCoords.print(out,true);
 
   int error = false;
-  auto q_coords = quadValues->ip_coordinates;
+  auto q_coords = quadValues->getCubaturePoints();
   Kokkos::parallel_reduce(fmCoords.extent_int(0), KOKKOS_LAMBDA (int cell, int &err) {
     for(int pt=0;pt<fmCoords.extent_int(1);++pt)
       for(int d=0;d<fmCoords.extent_int(2);++d)
