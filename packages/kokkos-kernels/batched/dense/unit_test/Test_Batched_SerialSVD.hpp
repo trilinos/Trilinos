@@ -571,7 +571,6 @@ struct testSymEigen2x2 {
 
   Matrix A;
   Vector evs;
-  Scalar e1, e2;
 
   testSymEigen2x2(Matrix A_, Vector evs_) : A(A_), evs(evs_) {}
 
