@@ -19,11 +19,18 @@ using namespace Sacado::mpl::placeholders;
 
 namespace PHX {
 
+  namespace detail {
+    template<typename Traits>
+    struct EvaluationContainerOf {
+      template<typename EvalT> using type = PHX::EvaluationContainer<EvalT,Traits>;
+    };
+  }
+
   template<typename Traits>
   class EvaluationContainer_TemplateManager : 
     public PHX::TemplateManager<typename Traits::EvalTypes,
-				PHX::EvaluationContainerBase<Traits>,
-				PHX::EvaluationContainer<_,Traits> > {
+                                PHX::detail::EvaluationContainerOf<Traits>::template type,
+                                PHX::EvaluationContainerBase<Traits> > {
 
   public:
 
