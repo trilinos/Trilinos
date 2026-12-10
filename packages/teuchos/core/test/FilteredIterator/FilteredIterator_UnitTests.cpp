@@ -362,6 +362,8 @@ TEUCHOS_UNIT_TEST( FilteredIterator, post_iterate_backward_filter_odd )
 
 #ifdef HAVE_TEUCHOS_ARRAY_BOUNDSCHECK
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Warray-bounds"
 
 TEUCHOS_UNIT_TEST( FilteredIterator, iterate_forward_past_end_throw )
 {
@@ -388,6 +390,7 @@ TEUCHOS_UNIT_TEST( FilteredIterator, iterate_backward_past_begin_throw )
   TEST_ITER_EQUALITY(itr, itr_begin);
 }
 
+#pragma GCC diagnostic pop
 
 #endif // HAVE_TEUCHOS_ARRAY_BOUNDSCHECK
 
