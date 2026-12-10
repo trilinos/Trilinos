@@ -76,6 +76,7 @@ jobs:
       max-cores-allowed: 29
       num-concurrent-tests: 16
       extra-pr-driver-args: --extra-configure-args=-D;CTEST_TEST_TIMEOUT=1200
+      timeout: 720
 
   cxx23:
     if: ${{ github.repository == 'trilinos/Trilinos' }}
