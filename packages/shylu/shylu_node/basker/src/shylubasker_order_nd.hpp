@@ -159,9 +159,11 @@ namespace BaskerNS
       #if defined (HAVE_SHYLU_NODEBASKER_METIS) || defined(HAVE_SHYLU_NODEBASKER_SCOTCH)
       if (Options.use_metis == BASKER_TRUE) {
         // using METIS
+        if(Options.verbose == BASKER_TRUE) std::cout << " > Computing ND with METIS\n";
         rval = nested_dissect_metis(M, BT, num_levels, sg);
       } else {
         // using SCOTCH
+        if(Options.verbose == BASKER_TRUE) std::cout << " > Computing ND with Scotch\n";
         rval = nested_dissect_scotch(M, BT, num_levels, sg);
       }
       #else
@@ -1223,7 +1225,7 @@ namespace BaskerNS
       {
         if(M.row_idx(k) != i)
         {
-          BASKER_ASSERT(sptr < M.nnz);
+          BASKER_ASSERT(sptr < M.nnz, "ShyLU-Basker: nested_dissect_scotch out-of-nnz bound");
           sg.Ai[sptr++] = M.row_idx(k);
           sj++;
         }
