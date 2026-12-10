@@ -124,7 +124,7 @@ int main(int argc, char *argv[])
         assert(false);
     }
 
-    int usedRanks;
+    int usedRanks = -1;
     if (Dimension == 2) {
         usedRanks = N*N;
     } else if (Dimension == 3) {
