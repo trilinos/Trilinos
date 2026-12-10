@@ -57,6 +57,8 @@ set(Trilinos_ENABLE_Teuchos ON CACHE BOOL "Set by ${CMAKE_CURRENT_LIST_FILE}" FO
 set(Trilinos_ENABLE_Teko ON CACHE BOOL "Set by ${CMAKE_CURRENT_LIST_FILE}" FORCE)
 set(Trilinos_ENABLE_ThreadPool ON CACHE BOOL "Set by ${CMAKE_CURRENT_LIST_FILE}" FORCE)
 set(Trilinos_ENABLE_Thyra ON CACHE BOOL "Set by ${CMAKE_CURRENT_LIST_FILE}" FORCE)
+# 
+set(Trilinos_ENABLE_ShyLUBasker OFF CACHE BOOL "Set by ${CMAKE_CURRENT_LIST_FILE}" FORCE)
 # ~epetra_stack
 set(Trilinos_ENABLE_ThyraEpetraExtAdapters OFF CACHE BOOL "Set by ${CMAKE_CURRENT_LIST_FILE}" FORCE)
 # cmake_args - packages
