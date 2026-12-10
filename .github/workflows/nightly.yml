@@ -117,3 +117,16 @@ jobs:
       max-cores-allowed: 29
       num-concurrent-tests: 16
       extra-pr-driver-args: --extra-configure-args=-DTpetra_ENABLE_Experimental=ON;-DAmesos2_ENABLE_Experimental=ON;-DBelos_ENABLE_Experimental=ON;-DIfpack2_ENABLE_Experimental=ON;-DXpetra_ENABLE_Experimental=ON;-DMueLu_ENABLE_Experimental=ON;-DStokhos_ENABLE_Experimental=ON;-DZoltan2Core_ENABLE_Experimental=ON
+
+  teuchos_debug:
+    if: ${{ github.repository == 'trilinos/Trilinos' }}
+    uses: ./.github/workflows/ci.yml
+    with:
+      target-runner-labels: "['self-hosted', 'gcc-12.3.0-openmpi-4.1.6', '20260903']"
+      image: registry-ex.sandia.gov/trilinos-project/trilinos-containers/production/ubi8-gcc-12.3.0-openmpi-4.1.6:20260903
+      genconfig-string: "rhel8_gcc-openmpi_debug_shared_no-kokkos-arch_no-asan_complex_no-fpic_mpi_no-pt_no-rdc_no-uvm_deprecated-on_all"
+      cdash-track: "Nightly"
+      dashboard-build-name: ${AT2_IMAGE}_teuchos_debug
+      max-cores-allowed: 29
+      num-concurrent-tests: 16
+      extra-pr-driver-args: --extra-configure-args=-DTeuchos_ENABLE_DEBUG=ON
