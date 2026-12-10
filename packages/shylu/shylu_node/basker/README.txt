@@ -48,16 +48,13 @@ Basker/src/                Source files
    basker_order.hpp        Definitions of ordering interfaces
    basker_order_amd.hpp    Definitions of AMD based ordering interfaces
    basker_order_btf.hpp    Definitions of BTF based ordering interfaces
-   basker_order_hund.hpp   CNU
    basker_order_match.hpp  Definition of interface to mathcing ordering
-   basker_order_scotch.hpp Definition of interface to ND from Scotch
+   basker_order_nd.hpp     Definition of interface to nested dissection ordering
    basker_sfactor.hpp      Definition of interface to symbolic factor
    basker_nfactor_dom.hpp  Definitions of private numerical factorization (ND Blks)
    basker_nfactor_sep.hpp  Definitions of private numerical factorization (Sep Blks)
    basker_nfactor_sep2.hpp Definitions of private numerical factorization (Sep Blks)
    basker_solve_rhs.hpp    Definitions of private solve phase
-   basker_spbls.hpp        CNU
-   basker_blas.hpp         CNU
    basker_stats.hpp        Statical measurement class (Not fully finished)
    basker_structs.hpp      Declaration of structures used by basker
    basker_thread.hpp       Definition of functions used to handle P2P syncs

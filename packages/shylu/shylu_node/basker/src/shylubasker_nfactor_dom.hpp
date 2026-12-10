@@ -23,6 +23,7 @@
 
 #include "Teuchos_ScalarTraits.hpp"
 
+//#define MY_DEBUG_BASKER
 //#define BASKER_DEBUG_NFACTOR_DOM
 //#define BASKER_TIMER
 //#define BASKER_DETAILED_TIMER
@@ -48,20 +49,8 @@ namespace BaskerNS
     BASKER_INLINE
     void operator()(const TeamMember &thread) const
     {
-#if 0
-      //Int kid = (Int)(thread.league_rank()*thread.team_size()+
-      //              thread.team_rank());
-      Int kid = basker->t_get_kid(thread);
-      #ifdef BASKER_DEBUG_NFACTOR_DOM
-      printf("\n-----------BLK---Kid: %d -------------\n", (int)kid);
-      #endif
-
-      // Factor kid-th leaf block
-      basker->t_nfactor_dom(kid);
-#else
       // Factor kid-th leaf block
       basker->t_nfactor_dom(thread);
-#endif
     }//end operator
   };//end kokkos_nfactor_domain struct
 
@@ -132,7 +121,6 @@ namespace BaskerNS
     INT_1DARRAY   ws   = LL(b)(0).iws;
     ENTRY_1DARRAY X    = LL(b)(0).ews;
     Int        ws_size = LL(b)(0).iws_size;
-    //Int          bcol  = L.scol;  //begining col //NOT UD
     Int          scol_top = btf_tabs[btf_top_tabs_offset]; // the first column index of A
     Int          brow_g   = L.srow + scol_top;   // global offset
 
@@ -144,74 +132,7 @@ namespace BaskerNS
     Int          uval  = 0;
     #ifdef BASKER_DEBUG_NFACTOR_COL
     if (Options.verbose == BASKER_TRUE) {
-      {
-        int  pid;       //process id
-        char tcomm[256];//filename of the executable
-        char state[2];  //state (R is running, S is sleeping, D is sleeping in an
-                        //uninterruptible wait, Z is zombie, T is traced or stopped)
-        int ppid;//          process id of the parent process
-        int pgrp;//          pgrp of the process
-        int sid;//           session id
-        int tty_nr;//        tty the process uses
-        int tty_pgrp;//      pgrp of the tty
-        int flags;//         task flags
-        int min_flt;//       number of minor faults
-        int cmin_flt;//      number of minor faults with child's
-        int maj_flt;//       number of major faults
-        int cmaj_flt;//      number of major faults with child's
-        int utime;//         user mode jiffies
-        int stime;//         kernel mode jiffies
-        int cutime;//        user mode jiffies with child's
-        int cstime;//        kernel mode jiffies with child's
-        int priority;//      priority level
-        int nice;//          nice level
-        int num_threads;//   number of threads
-        int it_real_value;//  (obsolete, always 0)
-        int start_time;//    time the process started after system boot
-        int vsize;//         virtual memory size
-        int rss;//           resident set memory size
-        int rsslim;//        current limit in bytes on the rss
-        int start_code;//    address above which program text can run
-        int end_code;//      address below which program text can run
-        int start_stack;//   address of the start of the stack
-        int esp;//           current value of ESP
-        int eip;//           current value of EIP
-        int pending;//       bitmap of pending signals
-        int blocked;//       bitmap of blocked signals
-        int sigign;//        bitmap of ignored signals
-        int sigcatch;//      bitmap of catched signals
-        int wchan;//         address where process went to sleep
-        int i0;//             (place holder)
-        int i1;//             (place holder)
-        int exit_signal;//   signal to send to parent thread on exit
-        int task_cpu;//      which CPU the task is scheduled on
-        int rt_priority;//   realtime priority
-        int policy;//        scheduling policy (man sched_setscheduler)
-        int blkio_ticks;//   time spent waiting for block IO
-        int gtime;//         guest time of the task in jiffies
-        int cgtime;//        guest time of the task children in jiffies
-
-        FILE* f = fopen("/proc/self/stat", "r");
-        if (f) {
-          fscanf(f,  "%d%s%s%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d",
-                 &pid, tcomm, state, &ppid, &pgrp, &sid, &tty_nr, &tty_pgrp, &flags,
-                 &min_flt, &cmin_flt, &maj_flt, &cmaj_flt, &utime, &stime,  &cutime, &cstime,
-                 &priority, &nice, &num_threads, &it_real_value, &start_time,  &vsize, &rss,
-                 &rsslim, &start_code, &end_code, &start_stack, &esp, &eip,  &pending, &blocked,
-                 &sigign, &sigcatch, &wchan, &i0, &i1, &exit_signal,  &task_cpu, &rt_priority, &policy,
-                 &blkio_ticks, &gtime, &cgtime);
-          printf(" pid=%d, tcomm=%s, state=%s, ppid=%d, pgrp=%d, sid=%d, tty_nr=%d, tty_pgrp=%d, flags=%d, min_flt=%d, cmin_flt=%d, maj_flt=%d, cmaj_flt%d, utime=%d, stime=%d, cutime=%d, cstime=%d, priority=%d, nice=%d, num_threads=%d, it_real_value=%d, start_time=%d, vsize=%d, rss=%d, rsslim=%d, start_code=%d, end_code=%d, start_stack=%d, esp=%d, eip=%d, pending=%d, blocked=%d, sigign=%d, sigcatch=%d, wchan=%d, i0=%d, i1=%d, exit_signal=%d, task_cpu=%d, rt_priority=%d, policy=%d, blkio_ticks=%d, gtime=%d, cgtime=%d\n",
-                 pid, tcomm, state, ppid, pgrp, sid, tty_nr, tty_pgrp, flags,
-                 min_flt, cmin_flt, maj_flt, cmaj_flt, utime, stime, cutime, cstime,
-                 priority, nice, num_threads, it_real_value, start_time, vsize, rss,
-                 rsslim, start_code, end_code, start_stack, esp, eip, pending, blocked,
-                 sigign, sigcatch, wchan, i0, i1, exit_signal,  task_cpu, rt_priority, policy,
-                 blkio_ticks, gtime, cgtime);
-          printf("CPU : pic = %d, task_cpu = %d\n", pid, task_cpu);
-        } else {
-          printf( " Failed to open /proc/self/stat file\n" );
-        }
-      }
+      print_proc_info(kid);
       printf(" thread-%d(%d): t_nfactor_dom: M(%d, 0) using LL(%d, 0) & LU(%d, %d)\n",
              kid,team_rank, b, b, b, LU_size(b)-1); fflush(stdout);
     }
@@ -273,7 +194,6 @@ namespace BaskerNS
       printf(" thread-%ld: >  factoring_dom : b = %d, size = %ld, brow = %ld\n",
           (long)kid, (int)b, (long)M.ncol, (long)brow_g); fflush(stdout);
     }
-    //#define MY_DEBUG_BASKER
     #ifdef MY_DEBUG_BASKER
     #define debug_kid 0
     {
@@ -1397,13 +1317,11 @@ namespace BaskerNS
     //printf("L-Moving, kid: %d col_ptr(%d): %d \n",
     //           kid, k-bcol+1, lnnz);
     
-    //L.col_ptr[k-bcol+1] = lnnz;
     L.col_ptr(k+1) = lnnz;
     #ifdef BASKER_DEBUG_NFACTOR_DOM
     if (blkcol == 2 && blkrow == 1) printf( " L.colptr(%d) = %d\n",k+1,lnnz );
     #endif
 
-    //LL(X_col)(X_row).p_size = 0;
     LL(X_col)(X_row).p_size = 0;
 
     return 0;
@@ -1631,9 +1549,6 @@ namespace BaskerNS
      for(Int i = 0; i < L.nrow; ++i)
      {
        Int jj = i;
-       //Int jj = pattern[i];
-       //printf("X[%d] = %f , kid: %d  \n",
-       //     jj, X[jj-brow], kid);
        printf("X[%d](%d) = %f , kid: %d  \n",
            jj,jj+B.srow, X[jj], kid);
 
@@ -1812,8 +1727,6 @@ namespace BaskerNS
       for(Int i = 0; i < nnz; ++i)
       {
         Int jj = pattern[i];
-        //printf("X[%d] = %f , kid: %d  \n",
-        //     jj, X[jj-brow], kid);
         printf("X[%d](%d) = %f , kid: %d  \n",
             jj,jj+B.srow, X[jj], kid);
 

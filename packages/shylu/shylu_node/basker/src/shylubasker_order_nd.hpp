@@ -7,13 +7,13 @@
 // *****************************************************************************
 // @HEADER
 
-#ifndef SHYLUBASKER_ORDER_SCOTCH_HPP
-#define SHYLUBASKER_ORDER_SCOTCH_HPP
+#ifndef SHYLUBASKER_ORDER_ND_HPP
+#define SHYLUBASKER_ORDER_ND_HPP
 
 #include "shylubasker_types.hpp"
 #include "shylubasker_sswrapper.hpp"
 
-//#define BASKER_DEBUG_ORDER_SCOTCH
+//#define BASKER_DEBUG_ORDER_ND
 //#define BASKER_TIMER
 
 //NOTE need to change all the max_idx here still
@@ -107,7 +107,7 @@ namespace BaskerNS
    BASKER_TREE &BT
   )
   {
-    Int lvls = round(log(num_threads)/log(2));
+    Int lvls = round(log(num_leaves)/log(2));
     return nested_dissect(M, BT, lvls);
   }//end nested_dissect
 
@@ -118,13 +118,15 @@ namespace BaskerNS
   (
    BASKER_MATRIX &M,
    BASKER_TREE &BT,
-   Int num_domains
+   Int num_levels
   )
   {
-    Kokkos::Timer timer_scotch;
+    if (Options.verbose == BASKER_TRUE) {
+      std::cout << std::endl << " + ShyLUBasker::nested_dissect(num_levels = " << num_levels <<  ") +" << std::endl;
+    }
 
-    Int num_levels = num_domains; 
-    Int num_doms   = pow(2.0, (double)(num_levels+1)) - 1;
+    Kokkos::Timer timer_dissect;
+    Int num_doms = pow(2.0, (double)(num_levels+1)) - 1;
     partition_graph<graph_integral_type> sg;
 
     sg.m = M.nrow;
@@ -157,18 +159,20 @@ namespace BaskerNS
       #if defined (HAVE_SHYLU_NODEBASKER_METIS) || defined(HAVE_SHYLU_NODEBASKER_SCOTCH)
       if (Options.use_metis == BASKER_TRUE) {
         // using METIS
-        rval = nested_dissect_metis(M, BT, num_domains, sg);
+        if(Options.verbose == BASKER_TRUE) std::cout << " > Computing ND with METIS\n";
+        rval = nested_dissect_metis(M, BT, num_levels, sg);
       } else {
         // using SCOTCH
-        rval = nested_dissect_scotch(M, BT, num_domains, sg);
+        if(Options.verbose == BASKER_TRUE) std::cout << " > Computing ND with Scotch\n";
+        rval = nested_dissect_scotch(M, BT, num_levels, sg);
       }
       #else
       BASKER_ASSERT(false, ">> BASKER ASSERT: needs Metis or Scotch to run with multiple threasds <<");
       #endif
     }
     if(Options.verbose == BASKER_TRUE) {
-      double time_scotch = timer_scotch.seconds();
-      std::cout << " > Time to compute ND : " << time_scotch << std::endl << std::endl;
+      double time_dissect = timer_dissect.seconds();
+      std::cout << " > Time to compute ND : " << time_dissect << std::endl << std::endl;
       for(Int i = 0; i < sg.cblk; i++) {
         printf( " dom-%d : size = %d (%d:%d), tab = %d\n",(int)i,(int)(sg.rangtab[i+1]-sg.rangtab[i]),(int)sg.rangtab[i],(int)(sg.rangtab[i+1]-1),(int)(sg.treetab[i]) );
       }
@@ -183,9 +187,8 @@ namespace BaskerNS
         num_trees++;
       }
     }
-    #ifdef BASKER_DEBUG_ORDER_SCOTCH
-     printf("FIX SCOTCH PRINT OUT\n");
-     printf("SCOTCH: NUM_LEVELS ASKED = %d,  NUM DOMS GOT = %d, NUM TREES = %d \n",
+    #ifdef BASKER_DEBUG_ORDER_ND
+     printf("Nested Disect: NUM_LEVELS ASKED = %d,  NUM DOMS GOT = %d, NUM TREES = %d \n",
          num_levels, sg.cblk, num_trees);
      printf("\n");
      printf("%d %d should blks: %f \n",
@@ -194,10 +197,9 @@ namespace BaskerNS
     #endif
      
      if(((sg.cblk) != pow(2.0,((double)num_levels+1))-1) || (num_trees != 1)) {
-       //printf("ERROR:  SCOTCH DID NOT PROVIDE A SET BASED ON BISECTION \n");
        Int iblks = pow(2, num_levels+1)-1;
 
-       #ifdef BASKER_DEBUG_ORDER_SCOTCH
+       #ifdef BASKER_DEBUG_ORDER_ND
        printf("lvl: %d iblks: %d \n", num_levels, iblks);
        #endif
 
@@ -226,7 +228,7 @@ namespace BaskerNS
                          ttabs, ttree );
 
 
-       #ifdef BASKER_DEBUG_ORDER_SCOTCH
+       #ifdef BASKER_DEBUG_ORDER_ND
        printf("\n\n DEBUG COMPLETE OUT \n\n");
        printf("Tree: ");
        for(Int i = 0; i < iblks+1; i++)
@@ -247,8 +249,8 @@ namespace BaskerNS
        }
        sg.rangtab[iblks] = ttabs(iblks);
      }
-     #ifdef BASKER_DEBUG_ORDER_SCOTCH
-     printf("SCOTCH: NUM LEVELS ASKED = %d,  NUM DOMS GOT = %d \n",
+     #ifdef BASKER_DEBUG_ORDER_ND
+     printf("Nested Disect: NUM LEVELS ASKED = %d,  NUM DOMS GOT = %d \n",
              num_levels, sg.cblk);
      #endif
 
@@ -267,20 +269,20 @@ namespace BaskerNS
       }
     }
 
-    #ifdef BASKER_DEBUG_SCOTCH
+    #ifdef BASKER_DEBUG_ND
     printf("\n\n");
-    printf("-----------------------SCOTCH--------------------\n");
+    printf("-----------------------Nested Disect--------------------\n");
     printf("\n\n");
-    printf("Scotch Nodes: %d \n", sg.cblk);
-    printf("Scotch tree: \n");
+    printf("# Nodes: %d \n", sg.cblk);
+    printf("ND tree: \n");
     for(Int i = 0; i < sg.cblk; i++)
       printf("%d, ", sg.treetab[i]);
     printf("\n");
-    printf("Scotch rangtab: \n");
+    printf("ND rangtab: \n");
     for(Int i=0; i < sg.cblk+1; i++)
       printf("%d, ", sg.rangtab[i]);
     printf("\n");
-    printf("Scotch Parts \n");
+    printf("ND Parts \n");
     Int p;
     Int part = 0;
     for(Int i = 0 ; i < sg.cblk; i++) {
@@ -304,12 +306,12 @@ namespace BaskerNS
 
     //Copy into a temp basker tree
     BT.nblks = sg.cblk;
-    BASKER_ASSERT((BT.nblks+1) > 0, "scotch bt.nblks+1");
+    BASKER_ASSERT((BT.nblks+1) > 0, "ND: invalid bt.nblks+1");
     MALLOC_INT_1DARRAY(BT.row_tabs, BT.nblks+1);
     init_value(BT.row_tabs, BT.nblks+1, M.max_idx);
     MALLOC_INT_1DARRAY(BT.col_tabs, BT.nblks+1);
     init_value(BT.col_tabs, BT.nblks+1, M.max_idx);
-    BASKER_ASSERT(M.nrow > 0, "scotch M.nrow");
+    BASKER_ASSERT(M.nrow > 0, "ND: invalid M.nrow");
     MALLOC_INT_1DARRAY(BT.permtab, M.nrow);
     init_value(BT.permtab, M.nrow, M.max_idx);
     MALLOC_INT_1DARRAY(BT.ipermtab, M.nrow);
@@ -357,14 +359,13 @@ namespace BaskerNS
   (
    BASKER_MATRIX &M,
    BASKER_TREE &BT,
-   Int num_domains,
+   Int num_levels, 
    partition_graph<graph_integral_type>& sg
   )
   {
     if (Options.verbose == BASKER_TRUE) {
-      std::cout << std::endl << " + Calling Nested-dissection with METIS (# doms = " << num_domains << ") + " << std::endl;
+      std::cout << std::endl << " + Calling Nested-dissection with METIS (# levels = " << num_levels << ") + " << std::endl;
     }
-    Int num_levels = num_domains; 
     Int num_doms   = pow(2.0, (double)(num_levels+1)) - 1;
     bool run_nd_on_leaves  = Options.run_nd_on_leaves;
     bool run_amd_on_leaves = Options.run_amd_on_leaves;
@@ -414,8 +415,8 @@ namespace BaskerNS
     // id of the first leaf node (BF order, post_order maps from BF to ND)
     Int leaves_id = pow(2.0, (double)(num_levels)) - 1;
     if (Options.verbose == BASKER_TRUE) {
-      printf( " num_domains = %d: num_levels = %d, num_doms = %d, leves_id = %d\n",
-              int(num_domains),int(num_levels),int(num_doms),int(leaves_id) );
+      printf( " num_levels = %d, num_doms = %d, leves_id = %d\n",
+              int(num_levels),int(num_doms),int(leaves_id) );
     }
 
     // > insert root
@@ -1202,7 +1203,7 @@ namespace BaskerNS
   (
    BASKER_MATRIX &M,
    BASKER_TREE &BT,
-   Int num_domains,
+   Int num_levels,
    partition_graph<graph_integral_type>& sg
   )
   {
@@ -1224,7 +1225,7 @@ namespace BaskerNS
       {
         if(M.row_idx(k) != i)
         {
-          BASKER_ASSERT(sptr < M.nnz);
+          BASKER_ASSERT(sptr < M.nnz, "ShyLU-Basker: nested_dissect_scotch out-of-nnz bound");
           sg.Ai[sptr++] = M.row_idx(k);
           sj++;
         }
@@ -1253,6 +1254,7 @@ namespace BaskerNS
       sg.permtab[i] = 0;
       sg.peritab[i] = 0;
     }
+    Int num_doms = pow(2.0, (double)(num_levels+1)) - 1;
     for(Int i =0; i < num_doms; i++)
     {
       sg.rangtab[i] = 0;
@@ -1306,7 +1308,7 @@ namespace BaskerNS
 
     if(Options.verbose == BASKER_TRUE) {
       std::cout << " calling SCOTCH_graphOrder(" << M.nrow << " x " << M.ncol 
-                << ", num_levels = " << num_domains << ")" << std::endl;
+                << ", num_levels = " << num_levels << ")" << std::endl;
     }
     free(sg.Ap);
     free(sg.Ai);
@@ -1431,7 +1433,7 @@ namespace BaskerNS
     
     otabs(0) = 0;
 
-    #ifdef BASKER_DEBUG_ORDER_SCOTCH
+    #ifdef BASKER_DEBUG_ORDER_ND
     printf("\n Start Debug Print, %d\n", m_tree_p);
     printf("WS: ");
     for(Int i=0; i< iblks; i++)
@@ -1462,7 +1464,7 @@ namespace BaskerNS
     for(m_tree_p = 0; m_tree_p < iblks; m_tree_p++)
     {
 
-    #ifdef BASKER_DEBUG_ORDER_SCOTCH
+    #ifdef BASKER_DEBUG_ORDER_ND
       printf("top of loop: %d \n",
           _tree(s_tree_p));
     #endif
@@ -1472,14 +1474,14 @@ namespace BaskerNS
         //Not assigned yet
         if(_tree(s_tree_p) == otree(m_tree_p))
         {
-        #ifdef BASKER_DEBUG_ORDER_SCOTCH
+        #ifdef BASKER_DEBUG_ORDER_ND
           printf("same case\n");
         #endif
           otabs(m_tab_p) = tabs(s_tab_p);
         }
         else if(_tree(s_tree_p) == -1)
         {
-        #ifdef BASKER_DEBUG_ORDER_SCOTCH
+        #ifdef BASKER_DEBUG_ORDER_ND
           printf("-1 case \n");
         #endif
           _tree(s_tree_p) = otree(m_tree_p);
@@ -1487,7 +1489,7 @@ namespace BaskerNS
         }
         else if(_tree(s_tree_p) == 0)
         {
-        #ifdef BASKER_DEBUG_ORDER_SCOTCH
+        #ifdef BASKER_DEBUG_ORDER_ND
           printf("end case\n");
         #endif
           _tree(s_tree_p) = otree(m_tree_p);
@@ -1496,7 +1498,7 @@ namespace BaskerNS
         }
         else
         {
-        #ifdef BASKER_DEBUG_ORDER_SCOTCH
+        #ifdef BASKER_DEBUG_ORDER_ND
           printf("no sep \n");
           printf("tree: %d %d otree: %d %d \n",
               s_tree_p, _tree(s_tree_p),
@@ -1510,7 +1512,7 @@ namespace BaskerNS
               if((_tree(jj-1) == 0) || (_tree(jj-1) ==-1))
               {
                 _tree(jj) = _tree(jj-1);
-                #ifdef BASKER_DEBUG_ORDER_SCOTCH
+                #ifdef BASKER_DEBUG_ORDER_ND
                 printf("sliding1: %d %d %d \n",
                     jj, jj-1, _tree(jj-1));
                 #endif
@@ -1518,7 +1520,7 @@ namespace BaskerNS
               else
               {
                 _tree(jj) = _tree(jj-1)+1;
-                #ifdef BASKER_DEBUG_ORDER_SCOTCH
+                #ifdef BASKER_DEBUG_ORDER_ND
                 printf("sliding2: %d %d %d \n",
                     jj, jj-1, _tree(jj-1));
                 #endif
@@ -1542,7 +1544,7 @@ namespace BaskerNS
       }//ws == 0
       else if(ws(m_tree_p) == 1)
       {
-        #ifdef BASKER_DEBUG_ORDER_SCOTCH
+        #ifdef BASKER_DEBUG_ORDER_ND
         printf("Fix sep\n");
         #endif
         //Note assigned sep
@@ -1557,7 +1559,7 @@ namespace BaskerNS
         BASKER_ASSERT(0==1, "ERROR");
       }
 
-      #ifdef BASKER_DEBUG_ORDER_SCOTCH
+      #ifdef BASKER_DEBUG_ORDER_ND
       printf("\n Debug Print, %d\n", m_tree_p);
       printf("WS: ");
       for(Int i=0; i< iblks; i++)
@@ -1581,7 +1583,7 @@ namespace BaskerNS
 
     }//for over all
 
-    #ifdef BASKER_DEBUG_ORDER_SCOTCH
+    #ifdef BASKER_DEBUG_ORDER_ND
     printf("\n Debug Print\n");
     printf("WS: ");
     for(Int i=0; i< iblks; i++)
@@ -1630,7 +1632,7 @@ namespace BaskerNS
       //Int leftc  = rightc - pow(2,lvl-1)-1;
       Int leftc = (rpos+lpos-1)/2;
 
-      #ifdef BASKER_DEBUG_ORDER_SCOTCH
+      #ifdef BASKER_DEBUG_ORDER_ND
       printf("Left Child: %d Right Child: %d \n",
           leftc, rightc);
       printf("lpos: %d rpos: %d  lvl: %d \n",
@@ -1640,7 +1642,7 @@ namespace BaskerNS
       _tree(leftc)  = mynum;
       _tree(rightc) = mynum;
 
-      #ifdef BASKER_DEBUG_ORDER_SCOTCH
+      #ifdef BASKER_DEBUG_ORDER_ND
       printf("assign: %d %d \n", leftc, mynum);
       printf("assign: %d %d \n", rightc,mynum);
       #endif
@@ -1664,4 +1666,5 @@ namespace BaskerNS
 }//end namespace Basker
 
 #undef BASKER_TIMER
-#endif //ifndef basker_order_scotch_hpp
+#undef BASKER_DEBUG_ORDER_ND
+#endif //ifndef basker_order_nd_hpp

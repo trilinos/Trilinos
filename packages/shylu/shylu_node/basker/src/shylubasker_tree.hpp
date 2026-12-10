@@ -31,8 +31,8 @@ namespace BaskerNS
   template <class Int, class Entry, class Exe_Space>
   BASKER_INLINE
   int Basker<Int, Entry, Exe_Space>::init_tree(
-  Int *perm, Int nblks, Int parts, 
-  Int *row_tabs, Int *col_tabs, Int *treetab, Int options)       
+    Int *perm, Int nblks, Int parts, 
+    Int *row_tabs, Int *col_tabs, Int *treetab, Int options)       
   {
     if((tree_flag == true) || (matrix_flag == false))
     {return -1;}
@@ -41,24 +41,15 @@ namespace BaskerNS
     part_tree.basic_convert(A.nrow, perm, nblks, parts,
                             row_tabs, col_tabs, treetab);
 
-    int result = 0;
+    int result = -1;
     if(options == 0) //default case (based on threads)
     {
-      /*
-         result = init_tree_thread(perm, nblks, parts, row_tabs, 
-         col_tabs, treetab);
-      */
-      init_tree_thread();
-
+      result = init_tree_thread();
     }
     else if(options > 0)
     {
-      /*
-         result = init_tree_lvl(perm, nblks, parts, row_tabs, col_tabs, 
-         treetab, options);
-      */
+      /* not implemented */
     }
-    
     return result;
   }//init_tree
 
@@ -118,8 +109,8 @@ namespace BaskerNS
     //Should we use first touch?
     for(Int i =0; i < tree.nblks+1; i++)
     {
-      BASKER_ASSERT(num_threads > 0, "tree num_threads");
-      MALLOC_INT_1DARRAY(S(i), num_threads);
+      BASKER_ASSERT(num_leaves > 0, "tree num_leaves");
+      MALLOC_INT_1DARRAY(S(i), num_leaves);
     }
 
     //this will want to be across all threads 
@@ -156,21 +147,18 @@ namespace BaskerNS
            parts, nblks);
     #endif
 
-
     //Calculate maximum number of levels
     // parts^x = threads
     #ifdef BASKER_DEBUG_TREE
     printf("nblks: %d parts: %d \n", nblks, parts);
     printf("log: %f %f %f \n", 
-           log(nblks+1), log(parts), log(num_threads));
+           log(nblks+1), log(parts), log(num_leaves));
     #endif
 
-    Int maxlvls = round(
-                        log((double)num_threads)/
+    Int maxlvls = round(log((double)num_leaves)/
                         log((double)parts));
 
-    Int treelvls = round(
-                         log((double)(nblks+1))/
+    Int treelvls = round(log((double)(nblks+1))/
                          log((double)parts)) - 1;
 
 
@@ -190,17 +178,15 @@ namespace BaskerNS
     if(newnblks < nblks)
     {
       std::cout << "Reducing nblks to: " << newnblks << 
-        " in order to fit threads" << std::endl;
+                   " in order to fit threads" << std::endl;
     }
     else if(newnblks > nblks)
     {
-      std::cout << "Error: need more blocks to fit threads" << std::endl;
+      std::cout << "Error: need more blocks to fit threads ("
+                << newnblks << " > " << nblks << ")" << std::endl;
       return -1;
     }
-
     malloc_tree(parts, newnblks, maxlvls);
-    //thread array
-    //MALLOC_THREAD_1DARRAY(thread_array, num_threads);
 
     //Step 1
     //Build new row and col tabs (DFS)
@@ -251,7 +237,7 @@ namespace BaskerNS
       {cout << i << "  " << tree.col_tabs[i+1]-tree.col_tabs[i] << endl;}
     #endif
 
-    BASKER_ASSERT(num_threads > 0, "tree num_threas");
+    BASKER_ASSERT(num_leaves > 0, "tree num_threas");
     MALLOC_THREAD_1DARRAY(thread_array, num_threads);
 
     //Step 2
@@ -329,7 +315,7 @@ namespace BaskerNS
     for(Int l=0; l < tree.nlvls+1; l++)
     {
       Int lvl_counter = 0;
-      for(Int t=0; t < num_threads; t++)
+      for(Int t=0; t < num_leaves; t++)
       {
         #ifdef BASKER_DEBUG_TREE
         printf("l %d t %d lvl_counter %d lvl_idx %d size: %d \n",
@@ -355,7 +341,7 @@ namespace BaskerNS
     cout << "Schedule: " << endl; 
     for(Int l=0; l < tree.nlvls+1; l++)
     {
-      for(Int t=0; t < num_threads; t++)
+      for(Int t=0; t < num_leaves; t++)
       {
         cout << S(l)(t) << " , " ; 
       }//end over nhreads
@@ -413,246 +399,6 @@ namespace BaskerNS
     return 0;
 
   }//end init_tree_thread()
-
-
-  //function init tree using omp threads to determine tree size
-  //OLD DEFUNCT
-  template <class Int, class Entry, class Exe_Space>
-  BASKER_INLINE
-  int Basker<Int,Entry, Exe_Space>::init_tree_thread
-  (
-   Int *perm, Int nblks, 
-   Int parts,Int *row_tabs, Int *col_tabs, Int *treetab
-  )
-  {
-
-    #ifdef BASKER_DEBUG_TREE
-    printf("----init_tree_thread----\n");
-    #endif
-
-    //test
-    //printf("---------------test -----------------\n");
-    //basker_thread<Int,Entry,Exe_Space> tt();
-    //printf("-----------after test--------------\n");
-
-
-    INT_1DARRAY ttemp;
-
-    //Calculate maximum number of levels
-    // parts^x = threads
-    Int maxlvls = log(num_threads)/log(parts);
-    Int treelvls = log(nblks+1)/log(parts) - 1;
-    //Number of blocks now is parts^lvl+1 - 1
-    Int newnblks = pow(parts, maxlvls+1) - 1;
-
-    if(newnblks < nblks)
-    {
-      std::cout << "Reducing nblks to: " << newnblks << 
-        " in order to fit threads" << std::endl;
-    }
-    else if(newnblks > nblks)
-    {
-      std::cout << "Error: need more blocks to fit threads" << std::endl;
-      return -1;
-    }
-
-    malloc_tree(parts, newnblks, maxlvls);
-
-    //thread array
-    //MALLOC_THREAD_1DARRAY(thread_array, num_threads);
-    //cout << "Done alloc thread_array" << endl;
-    //Step 1
-    //Build new row and col tabs (DFS)
-    Int old_pos = nblks;
-    Int new_pos = tree.nblks;
-
-    BASKER_ASSERT((tree.nblks+1)>0, "tree nblks2");
-    INT_1DARRAY temp_tree;
-    MALLOC_INT_1DARRAY(temp_tree, tree.nblks+1);
-    init_value(temp_tree, tree.nblks+1, (Int)0);
-    INT_1DARRAY temp_col_tabs;
-    MALLOC_INT_1DARRAY(temp_col_tabs, tree.nblks+1);
-    init_value(temp_col_tabs, tree.nblks+1, (Int)0);
-    INT_1DARRAY temp_row_tabs;
-    MALLOC_INT_1DARRAY(temp_row_tabs, tree.nblks+1);
-    init_value(temp_row_tabs, tree.nblks+1, (Int)0);
-    
-    rec_tabs(0, tree.nlvls, treelvls, tree.nblks, old_pos, &new_pos,
-             col_tabs, row_tabs, treetab,
-             temp_col_tabs, temp_row_tabs, temp_tree);
-
-    for(Int i=0; i < tree.nblks+1; i++)
-    {
-      tree.row_tabs[i] = temp_row_tabs[i];
-      tree.col_tabs[i] = temp_col_tabs[i];
-      tree.treetab[i] = temp_tree[i];
-    }
-
-    FREE(temp_tree);
-    FREE(temp_col_tabs);
-    FREE(temp_row_tabs);
-
-    #ifdef BASKER_DEBUG_TREE
-    cout << "row_tabs: " << endl;
-    for(Int i = 0; i < tree.nblks+1; i++)
-      {cout << tree.row_tabs[i] << " " ;}
-    cout << endl;
-    cout << "col_tabs: " << endl;
-    for(Int i = 0; i < tree.nblks+1; i++)
-      {cout << tree.col_tabs[i] << " ";}
-    cout << endl;
-    cout << "tree_tabs: " << endl;
-    for(Int i = 0; i < tree.nblks+1; i++)
-      {cout << tree.treetab[i] << " ";}
-    cout << endl;
-    cout << "SIZES: " << endl;
-    for(Int i = 0; i < tree.nblks; i++)
-      {cout << i << "  " << tree.col_tabs[i+1]-tree.col_tabs[i] << endl;}
-    #endif
-
-    BASKER_ASSERT(num_threads > 0, "tree num_threads2");
-    MALLOC_THREAD_1DARRAY(thread_array, num_threads);
-
-    //Step 2
-    //Build treeptr list
-    for(Int i=0; i < tree.nblks; i++)
-    {
-      for(Int j = tree.col_tabs[i]; j < tree.col_tabs[i+1]; j++)
-      {tree.treeptr[j] = i;}
-    }
-    
-    //Step 3
-    //Get level sets  (BFS) 
-    //Note: needs refactored for nparts
-    INT_1DARRAY temptree;
-    BASKER_ASSERT(tree.nblks > 0, "tree nblks 3");
-    MALLOC_INT_1DARRAY(temptree, tree.nblks);
-    init_value(temptree, tree.nblks, (Int)0);
-
-    new_pos = tree.nblks-1;
-    temptree[new_pos] = tree.treetab[new_pos];
-    tree.lvlset[new_pos] = new_pos;
-    
-    new_pos--;
-    for(Int l = 1; l < tree.nlvls+1; l++)
-    {
-      Int nparents = pow(tree.nparts, l-1);
-      Int pp = new_pos;
-      //ttemp = lvl_task[l];
-      Int task_pos = 0;
-      Int task_offset = pow(tree.nparts, tree.nlvls-l);
-      for(Int p = 0 ; p < nparents; p++)
-      {
-        Int parentptr = pp+nparents-p;
-        Int leftc     = tree.lvlset[parentptr]-1;
-        Int rightc    = tree.lvlset[parentptr] - 
-          pow(tree.nparts, tree.nlvls-l+1);
-        tree.lvlset[new_pos] = leftc;
-        temptree[new_pos] = tree.treetab[leftc];
-        new_pos--;
-        tree.lvlset[new_pos] = rightc;
-        temptree[new_pos] = tree.treetab[rightc];
-        tree.child[tree.lvlset[parentptr]] = rightc;
-        tree.sibling[rightc] = leftc;
-        new_pos--; 
-      }//over all parents
-    }// over all levels
-
-    #ifdef BASKER_DEBUG_TREE
-    cout << "Treetabs: " << endl;
-    for(Int b = 0 ; b < tree.nblks; b++)
-      { cout << temptree[b] << " " ;}
-    cout << endl;
-    
-    cout << "Level Set: " << endl;
-    for(Int b = 0; b < tree.nblks; b++)
-      { cout << tree.lvlset[b] << " " ;}
-    cout << endl;
-
-    cout << "Children: " << endl;
-    for(Int b = 0; b < tree.nblks; b++)
-      { cout << tree.child[b] << " " ;}
-    cout << endl;
-   
-    cout << "Siblings: " << endl;
-    for(Int b = 0; b < tree.nblks; b++)
-      { cout << tree.sibling[b] << " " ;} 
-    cout << endl;
-    #endif
-
-    //Step 4 
-    //Setup schedule (S)
-    Int lvl_idx = 0;
-    for(Int l=0; l < tree.nlvls+1; l++)
-    {
-      Int lvl_counter = 0;
-      for(Int t=0; t < num_threads; t++)
-      {
-        #ifdef BASKER_DEBUG_TREE
-        printf("l %d t %d lvl_counter %d lvl_idx %d size: %d \n",
-            l, t, lvl_counter ,lvl_idx, tree.nblks);
-        #endif
-
-        S(l)(t) = tree.lvlset[lvl_idx];
-        if(lvl_counter >= (pow(tree.nparts,l)-1))
-        {
-          lvl_idx++;
-          lvl_counter = 0;
-        }
-        else
-        {
-          lvl_counter++;
-        }
-      }//end over threads
-    }//end over nlvls
-
-    #ifdef BASKER_DEBUG_TREE
-    cout << "Schedule: " << endl; 
-    for(Int l=0; l < tree.nlvls+1; l++)
-    {
-      for(Int t=0; t < num_threads; t++)
-      {
-        cout << S(l)(t) << " , " ; 
-      }//end over nhreads
-      cout << endl;
-    }//end over nlvls
-    #endif
-    
-    
-    //Step 5
-    //Get workspace size
-    for(Int l=0; l < tree.nlvls+1; l++)
-    {
-      for(Int t=0; t < num_threads; t++)
-      {
-        Int s_element = S(l)(t);
-        Int row_size = (tree.row_tabs[s_element+1] - tree.row_tabs[s_element]);
-        thread_array(t).iws_size += row_size;
-        thread_array(t).ews_size += row_size;
-      }//end over threads
-    }//end over lvls
-    
-    //Step 6
-    //Generate the do not pivot list
-    Int leafStart = pow(tree.nparts, tree.nlvls);
-    for(Int i = (tree.nblks-1); i > leafStart-1; i--)
-    {
-      for(Int j = tree.row_tabs[tree.lvlset[i]]; 
-          j < tree.row_tabs[tree.lvlset[i]+1]; j++)
-      {
-        #ifdef BASKER_DEBUG_TREE
-        cout << "DENSE ROW AT: " << j << endl;
-        #endif
-        tree.pivot[j] = false;
-      }
-    }
-    
-    FREE(temptree);
-
-    tree_flag = true;
-    return 0;
-  }//init_tree_omp()
-
 
   //recursive function to find col and row pos
   //come back and write as an iterative function
@@ -995,7 +741,6 @@ namespace BaskerNS
     FREE(view_count);
   }//end matrix_to_views()
 
-
   template <class Int, class Entry, class Exe_Space>
   BASKER_INLINE
   void Basker<Int,Entry,Exe_Space>::find_2D_convert
@@ -1175,10 +920,10 @@ namespace BaskerNS
   }//end clean_2d
 
 
-  // NDE: sfactor_copy2 is now only responsible for mapping blocks to 2D blocks
+  // NDE: sfactor_copy is now only responsible for mapping blocks to 2D blocks
   template <class Int, class Entry, class Exe_Space>
   BASKER_INLINE
-  int Basker<Int,Entry,Exe_Space>::sfactor_copy2(bool doSymbolic, bool alloc_BTFA, bool copy_BTFA)
+  int Basker<Int,Entry,Exe_Space>::sfactor_copy(bool doSymbolic, bool alloc_BTFA, bool copy_BTFA)
   {
     //Timers
     #ifdef BASKER_TIMER_FINE
@@ -1250,11 +995,14 @@ namespace BaskerNS
       BASKER_BOOL keep_zeros = BASKER_FALSE;
       BASKER_BOOL alloc      = alloc_BTFA; //BASKER_FALSE;
       #if 1//def BASKER_PARALLEL_INIT_2D
-       kokkos_order_init_2D<Int,Entry,Exe_Space> iO(this, alloc, keep_zeros); // t_init_2DA; fill row_idx, vals into ALM, AVM calling convert2D
-       Kokkos::parallel_for(TeamPolicy(num_threads,1), iO);
+       // t_init_2DA; fill row_idx, vals into ALM, AVM calling convert2D
+       //  we can initialize it by parallel-for 
+       //  because all the data-structures should have been already allocated by compute_partition
+       kokkos_order_init_2D<Int,Entry,Exe_Space> init_2d_functor(this, alloc, keep_zeros);
+       Kokkos::parallel_for(TeamPolicy(num_leaves,1), init_2d_functor);
        Kokkos::fence();
       #else
-       for (Int p = 0; p < num_threads; p++) {
+       for (Int p = 0; p < num_leaves; p++) {
          this->t_init_2DA(p, alloc, keep_zeros);
        }
       #endif
@@ -1308,7 +1056,8 @@ namespace BaskerNS
     // reset all the time (factor may have failed, and some variables may not be cleared)
     //if(factor_flag == BASKER_TRUE)
     {
-      kokkos_reset_factor<Int,Entry,Exe_Space> reset_factors(this); //t_reset_ND_factor, BTF; reset LL and LU for factorization factor_notoken step
+      //t_reset_ND_factor, BTF; reset LL and LU for factorization factor_notoken step
+      kokkos_reset_factor<Int,Entry,Exe_Space> reset_factors(this);
       Kokkos::parallel_for(TeamPolicy(num_threads,1), reset_factors);
       Kokkos::fence();
     }
@@ -1321,7 +1070,7 @@ namespace BaskerNS
     #endif
 
     return 0;
-  }//sfactor_copy2()
+  }//sfactor_copy()
 
 }//end namespace basker
 
