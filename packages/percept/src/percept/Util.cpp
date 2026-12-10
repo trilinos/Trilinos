@@ -373,8 +373,13 @@ get_heap_info(
 
 // # elif defined(__linux__)
 # elif defined(__linux__) || defined(REDS) && ! defined(NO_GEOM_SUPPORT)
+#if defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 33))
+  static struct mallinfo2 minfo;
+  minfo = ::mallinfo2();
+#else
   static struct mallinfo minfo;
-  minfo = mallinfo();
+  minfo = ::mallinfo();
+#endif
   heap_size = (unsigned int) minfo.uordblks + (unsigned int) minfo.hblkhd;
   largest_free = (unsigned int) minfo.fordblks;
 
