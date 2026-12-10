@@ -19,6 +19,7 @@
 #include "Intrepid2_ConfigDefs.hpp"
 #include "Intrepid2_Types.hpp"
 #include "Intrepid2_Utils.hpp"
+#include "Intrepid2_Concepts.hpp"
 
 #include "Intrepid2_BasisValues.hpp"
 #include "Intrepid2_CellTopologyTags.hpp"
@@ -88,6 +89,7 @@ using HostBasisPtr = BasisPtr<typename Kokkos::HostSpace::device_type, OutputTyp
            typename outputValueType,
            typename pointValueType>
   class Basis {
+    INTREPID2_CHECK_SAME_REFERENCE_VALUE_TYPE(outputValueType, pointValueType);
   public:
     /**  \brief (Kokkos) Device type on which Basis is templated.  Does not necessarily return true for Kokkos::is_device (may be Kokkos::Serial, for example).
      */

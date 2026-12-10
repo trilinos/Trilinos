@@ -249,6 +249,7 @@ namespace Intrepid2 {
                            const OrientationViewType orts,
                            const BasisType* basis,
                            const bool transpose) {
+    INTREPID2_CHECK_SAME_VALUE_TYPE(outputValueType, inputValueType);
 #ifdef HAVE_INTREPID2_DEBUG
     {
       if (input.rank() == output.rank())
@@ -333,6 +334,7 @@ namespace Intrepid2 {
                                     const Kokkos::DynRankView<inputValueType, inputProperties...>  input,
                                     const OrientationViewType orts,
                                     const BasisType* basis ) {
+    INTREPID2_CHECK_SAME_VALUE_TYPE(outputValueType, inputValueType);
     bool transpose = true; 
     modifyBasisByOrientation(output, input, orts, basis, transpose);
   }
@@ -349,6 +351,7 @@ namespace Intrepid2 {
                                     const OrientationViewType orts,
                                     const BasisType* basis,
                                     const bool transpose ) {
+    INTREPID2_CHECK_SAME_VALUE_TYPE(outputValueType, inputValueType);
   #ifdef HAVE_INTREPID2_DEBUG
     {
       if (input.rank() == output.rank())
@@ -436,6 +439,7 @@ namespace Intrepid2 {
                             const BasisTypeLeft* basisLeft,
                             const BasisTypeRight* basisRight)
   {
+    INTREPID2_CHECK_SAME_VALUE_TYPE(outputValueType, inputValueType);
     const ordinal_type EDGE_DIM = 1;
     const ordinal_type FACE_DIM = 2;
     
