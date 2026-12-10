@@ -42,8 +42,7 @@ What this script does NOT do, by design:
 
 Anything it cannot classify is reported with file and line so you can look at
 it.  Treat a clean run as "the easy ones are done", not as "the migration is
-finished": build with Phalanx_ENABLE_DEPRECATED_DEVICE_AS_EXECUTION_SPACE=OFF
-and fix whatever the compiler still rejects.
+finished": build and fix whatever the compiler still rejects.
 """
 
 import argparse
