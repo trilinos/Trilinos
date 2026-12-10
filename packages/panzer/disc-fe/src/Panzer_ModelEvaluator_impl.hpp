@@ -1870,9 +1870,17 @@ evalModelImpl_basic_dgdp_distro(const Thyra::ModelEvaluatorBase::InArgs<Scalar> 
     if(!parameters_[p]->is_distributed)
       continue;
 
+    // no global indexer was supplied, so no dg/dp response library was built
+    if(parameters_[p]->dgdp_rl==Teuchos::null)
+      continue;
+
     ResponseLibrary<Traits> & rLibrary = *parameters_[p]->dgdp_rl;
 
     for(std::size_t r=0;r<responses_.size();r++) {
+      // skip responses that cannot be differentiated (e.g. extreme value)
+      if(outArgs.supports(MEB::OUT_ARG_DgDp,r,p).none())
+        continue;
+
       // have derivatives been requested?
       MEB::Derivative<Scalar> deriv = outArgs.get_DgDp(r,p);
       if(deriv.isEmpty())
