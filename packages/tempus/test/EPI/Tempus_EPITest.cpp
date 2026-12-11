@@ -29,8 +29,6 @@
 
 #include "../TestUtils/Tempus_ConvergenceTestUtils.hpp"
 
-#include "Stratimikos_DefaultLinearSolverBuilder.hpp"
-
 #include <fstream>
 #include <vector>
 

@@ -50,6 +50,7 @@
       <Parameter name="Use FSAL" type="bool" value="false"/>
       <Parameter name="Initial Condition Consistency" type="string" value="Consistent"/>
       <Parameter name="Initial Condition Consistency Check" type="bool" value="false"/>
+      <Parameter name="Epsilon for RHS finite difference" type="double" value="-1.0"/>
 
       <!--
       <ParameterList name="PhiEvaluator">

@@ -50,6 +50,7 @@
       <Parameter name="Use FSAL"       type="bool" value="false"/>
       <Parameter name="Solver Name"    type="string" value="Demo Solver"/>
       <Parameter name="Predictor Stepper Type" type="string" value="None"/>
+      <Parameter name="Epsilon for RHS finite difference" type="double" value="-1.0"/>
 
       <!--
       <ParameterList name="PhiEvaluator">
