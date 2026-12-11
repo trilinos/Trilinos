@@ -135,7 +135,7 @@ bool all_passed = true;
         }
 
         // then we get a uniformly random radius
-        for (int j=0; j<dimension; ++j) {
+        for (int j=0; j<dimension && j<3; ++j) {
             target_coords(i,j) = rand_dir[j];
         }
         // target_coords(i, 2) = 1.0;
