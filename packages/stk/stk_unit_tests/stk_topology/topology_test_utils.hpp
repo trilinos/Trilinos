@@ -165,7 +165,7 @@ inline void check_edge_nodes(stk::topology topology, const std::vector<std::vect
     allElemNodes[nodeOrdinal] = nodeOrdinal + 100;
   }
 
-  std::vector<uint8_t> edgeNodes;
+  std::vector<unsigned> edgeNodes;
   for (unsigned edge = 0; edge < topology.num_edges(); ++edge) {
     stk::topology edgeTopo = topology.edge_topology(edge);
     unsigned numEdgeNodes = edgeTopo.num_nodes();
@@ -188,7 +188,7 @@ void check_edge_nodes_ngp(stk::topology topology, const OrdinalType & goldEdgeNo
     allElemNodes[nodeOrdinal] = nodeOrdinal + 100;
   }
 
-  uint8_t edgeNodes[NUM_NODES];
+  unsigned edgeNodes[NUM_NODES];
   for (unsigned edge = 0; edge < topology.num_edges(); ++edge) {
     stk::topology edgeTopo = topology.edge_topology(edge);
     unsigned numEdgeNodes = edgeTopo.num_nodes();
@@ -210,7 +210,7 @@ inline void check_face_nodes(stk::topology topology, const std::vector<std::vect
   for (unsigned face = 0; face < topology.num_faces(); ++face) {
     stk::topology faceTopo = topology.face_topology(face);
     unsigned numFaceNodes = faceTopo.num_nodes();
-    std::vector<uint8_t> faceNodes(numFaceNodes);
+    std::vector<unsigned> faceNodes(numFaceNodes);
 
     topology.face_nodes(allElemNodes.data(), face, faceNodes.data());
     for (unsigned faceNodeOrdinal = 0; faceNodeOrdinal < numFaceNodes; ++faceNodeOrdinal) {
@@ -233,7 +233,7 @@ void check_face_nodes_ngp(stk::topology topology, const OrdinalType & goldFaceNo
   for (unsigned face = 0; face < topology.num_faces(); ++face) {
     stk::topology faceTopo = topology.face_topology(face);
     unsigned numFaceNodes = faceTopo.num_nodes();
-    uint8_t faceNodes[NUM_NODES];
+    unsigned faceNodes[NUM_NODES];
 
     topology.face_nodes(allElemNodes, face, faceNodes);
     for (unsigned faceNodeOrdinal = 0; faceNodeOrdinal < numFaceNodes; ++faceNodeOrdinal) {
@@ -253,7 +253,7 @@ inline void check_side_nodes(stk::topology topology, const std::vector<std::vect
   for (unsigned side = 0; side < topology.num_sides(); ++side) {
     stk::topology sideTopo = topology.side_topology(side);
     unsigned numSideNodes = (sideTopo.num_nodes() > 0) ? sideTopo.num_nodes() : 1;
-    std::vector<uint8_t> sideNodes(numSideNodes);
+    std::vector<unsigned> sideNodes(numSideNodes);
 
     topology.side_nodes(allElemNodes.data(), side, sideNodes.data());
     for (unsigned sideNodeOrdinal = 0; sideNodeOrdinal < numSideNodes; ++sideNodeOrdinal) {
@@ -276,7 +276,7 @@ void check_side_nodes_ngp(stk::topology topology, const OrdinalType & goldSideNo
   for (unsigned side = 0; side < topology.num_sides(); ++side) {
     stk::topology sideTopo = topology.side_topology(side);
     unsigned numSideNodes = (sideTopo.num_nodes() > 0) ? sideTopo.num_nodes() : 1;
-    uint8_t sideNodes[NUM_NODES];
+    unsigned sideNodes[NUM_NODES];
 
     topology.side_nodes(allElemNodes, side, sideNodes);
     for (unsigned sideNodeOrdinal = 0; sideNodeOrdinal < numSideNodes; ++sideNodeOrdinal) {
@@ -320,7 +320,7 @@ inline void check_permutation_nodes(stk::topology topology, const std::vector<st
 
   const unsigned numPermutations = topology.num_permutations();
   for (unsigned permutationOrdinal = 0; permutationOrdinal < numPermutations; ++permutationOrdinal) {
-    std::vector<uint8_t> permutationNodes(topology.num_nodes());
+    std::vector<unsigned> permutationNodes(topology.num_nodes());
     topology.permutation_nodes(allNodes.data(), permutationOrdinal, permutationNodes.data());
     for (unsigned nodeOrdinal = 0; nodeOrdinal < topology.num_nodes(); ++nodeOrdinal) {
       EXPECT_EQ(gold_permutation_node_ordinals[permutationOrdinal][nodeOrdinal] + 100u, permutationNodes[nodeOrdinal]);
@@ -339,7 +339,7 @@ void check_permutation_nodes_ngp(stk::topology topology, const OrdinalType & gol
 
   const unsigned numPermutations = topology.num_permutations();
   for (unsigned permutationOrdinal = 0; permutationOrdinal < numPermutations; ++permutationOrdinal) {
-    uint8_t permutationNodes[NUM_NODES];
+    unsigned permutationNodes[NUM_NODES];
     topology.permutation_nodes(allNodes, permutationOrdinal, permutationNodes);
     for (unsigned nodeOrdinal = 0; nodeOrdinal < NUM_NODES; ++nodeOrdinal) {
       NGP_EXPECT_EQ(permutationNodes[nodeOrdinal], goldPermutationNodeOrdinals(permutationOrdinal, nodeOrdinal) + 100u);
