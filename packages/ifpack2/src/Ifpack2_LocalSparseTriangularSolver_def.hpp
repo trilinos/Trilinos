@@ -325,8 +325,8 @@ void LocalSparseTriangularSolver<MatrixType>::initializeState() {
   isKokkosKernelsSptrsv_ = false;
   isKokkosKernelsStream_ = false;
   num_streams_           = 0;
-  uplo_                  = "N";
-  diag_                  = "N";
+  uplo_                  = 'N';
+  diag_                  = 'N';
 }
 
 template <class MatrixType>
