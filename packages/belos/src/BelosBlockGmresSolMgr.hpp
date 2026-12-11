@@ -34,6 +34,10 @@
 #include "BelosStatusTestOutput.hpp"
 #include "BelosStatusTestOutputFactory.hpp"
 #include "BelosOutputManager.hpp"
+#include "BelosDenseMatrixSolvers.hpp"
+#include "Teuchos_Assert.hpp"
+#include "Teuchos_ScalarTraits.hpp"
+#include <stdexcept>
 #ifdef BELOS_TEUCHOS_TIME_MONITOR
 #include "Teuchos_TimeMonitor.hpp"
 #endif
@@ -96,6 +100,7 @@ private:
   typedef Teuchos::ScalarTraits<ScalarType> SCT;
   typedef typename Teuchos::ScalarTraits<ScalarType>::magnitudeType MagnitudeType;
   typedef Teuchos::ScalarTraits<MagnitudeType> MT;
+  using ComplexType = std::complex<MagnitudeType>;
 
 public:
 
@@ -190,6 +195,9 @@ public:
       \note This flag will be reset the next time solve() is called.
    */
   bool isLOADetected() const override { return loaDetected_; }
+
+  MagnitudeType getConditionEstimate() const {return condEstimate_;}
+  Teuchos::ArrayRCP<ComplexType> getEigenEstimates() const {return eigenEstimates_;}
 
   //@}
 
@@ -292,6 +300,7 @@ private:
   static constexpr bool showMaxResNormOnly_default_ = false;
   static constexpr bool flexibleGmres_default_ = false;
   static constexpr bool keepHessenberg_default_ = false;
+  static constexpr bool genCondEst_default_ = false;
   static constexpr bool expResTest_default_ = false;
   static constexpr int blockSize_default_ = 1;
   static constexpr int numBlocks_default_ = 300;
@@ -308,6 +317,7 @@ private:
   int maxRestarts_, maxIters_, numIters_;
   int blockSize_, numBlocks_, verbosity_, outputStyle_, outputFreq_;
   bool adaptiveBlockSize_, showMaxResNormOnly_, isFlexible_, keepHessenberg_, expResTest_;
+  bool genCondEst_;
   std::string orthoType_;
   std::string impResScale_, expResScale_;
 
@@ -322,6 +332,8 @@ private:
   bool isSet_, isSTSet_;
   bool needsIterRebuild_;
   bool loaDetected_;
+  MagnitudeType condEstimate_;
+  Teuchos::ArrayRCP<ComplexType> eigenEstimates_;
 };
 
 
@@ -345,6 +357,7 @@ BlockGmresSolMgr<ScalarType,MV,OP,DM>::BlockGmresSolMgr() :
   isFlexible_(flexibleGmres_default_),
   keepHessenberg_(keepHessenberg_default_),
   expResTest_(expResTest_default_),
+  genCondEst_(genCondEst_default_),
   orthoType_(orthoType_default_),
   impResScale_(impResScale_default_),
   expResScale_(expResScale_default_),
@@ -379,6 +392,7 @@ BlockGmresSolMgr (const Teuchos::RCP<LinearProblem<ScalarType,MV,OP,DM> > &probl
   isFlexible_(flexibleGmres_default_),
   keepHessenberg_(keepHessenberg_default_),
   expResTest_(expResTest_default_),
+  genCondEst_(genCondEst_default_),
   orthoType_(orthoType_default_),
   impResScale_(impResScale_default_),
   expResScale_(expResScale_default_),
@@ -449,6 +463,8 @@ BlockGmresSolMgr<ScalarType,MV,OP,DM>::getValidParameters() const
       "Whether the raw upper Hessenberg matrix should be stored separately\n"
       "from the QR-factored least squares system. Useful for harmonic Ritz\n"
       "pair computation from the GMRES iteration state.");
+    pl->set("Estimate Condition Number", static_cast<bool>(genCondEst_default_),
+      "Whether or not to estimate the condition number of the preconditioned system.");
     pl->set("Explicit Residual Test", static_cast<bool>(expResTest_default_),
       "Whether the explicitly computed residual should be used in the convergence test.");
     pl->set("Implicit Residual Scaling", static_cast<const char *>(impResScale_default_),
@@ -609,6 +625,20 @@ void BlockGmresSolMgr<ScalarType,MV,OP,DM>::setParameters( const Teuchos::RCP<Te
     params_->set("Output Frequency", outputFreq_);
     if (outputTest_ != Teuchos::null)
       outputTest_->setOutputFrequency( outputFreq_ );
+  }
+
+  // Condition estimate
+  if (params->isParameter ("Estimate Condition Number")) {
+    genCondEst_ = params->get ("Estimate Condition Number", genCondEst_default_);
+
+    if (!params->isParameter("Keep Hessenberg"))
+      keepHessenberg_ = true;
+
+    if (genCondEst_)
+      TEUCHOS_TEST_FOR_EXCEPTION(!keepHessenberg_, std::runtime_error, "Belos::BlockGmresSolMgr: \"Estimate Condition Number\" = true requires \"Keep Hessenberg\" = true")
+
+    // Update parameter in our list.
+    params_->set("Estimate Condition Number", genCondEst_);
   }
 
   // Create output manager if we need to.
@@ -1021,10 +1051,34 @@ ReturnType BlockGmresSolMgr<ScalarType,MV,OP,DM>::solve() {
       block_gmres_iter->initializeGmres(newstate);
       int numRestarts = 0;
 
+      bool doCondEst = genCondEst_;
+      eigenEstimates_.resize(0);
+      condEstimate_ = -Teuchos::ScalarTraits<MagnitudeType>::one();
+
       while(1) {
         // tell block_gmres_iter to iterate
         try {
           block_gmres_iter->iterate();
+
+          if (doCondEst) {
+            // Compute condition estimate
+            auto state = block_gmres_iter->getState();
+            auto H = *state.H;
+            ApproximateSpectrumHessenberg<ScalarType>(H, eigenEstimates_);
+
+            MagnitudeType lambda_min = std::abs(eigenEstimates_[0]);
+            MagnitudeType lambda_max = std::abs(eigenEstimates_[0]);
+            for (int k = 1; k < eigenEstimates_.size(); k++) {
+              auto ev = eigenEstimates_[k];
+              auto abs_ev = std::abs(ev);
+              lambda_min = std::min(lambda_min, abs_ev);
+              lambda_max = std::max(lambda_max, abs_ev);
+            }
+            // It's OK for the condition number to be Inf.
+            condEstimate_ = lambda_max / lambda_min;
+
+            doCondEst = false;
+          }
 
           ////////////////////////////////////////////////////////////////////////////////////
           //
@@ -1354,7 +1408,6 @@ describe (Teuchos::FancyOStream &out,
         << "Convergence Tolerance: " << convtol_ << endl;
   }
 }
-
 
 } // end Belos namespace
 
