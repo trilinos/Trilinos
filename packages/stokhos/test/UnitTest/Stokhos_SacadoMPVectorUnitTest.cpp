@@ -241,6 +241,7 @@ struct UnitTestSetup {
   }                                                                     \
   TEUCHOS_UNIT_TEST( VEC##_##SCALAR_T, OPNAME##_both_const) {           \
     UTS setup;                                                          \
+    setup.cx = setup.a; /*Unnecessary, fixes an uninitialized warning*/ \
     UTS::vec_type u = OP(setup.cx,setup.cx);                            \
     UTS::vec_type v(1, 0.0);                                            \
     for (int i=0; i<v.size(); i++)                                      \

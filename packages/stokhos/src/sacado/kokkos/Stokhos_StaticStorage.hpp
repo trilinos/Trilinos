@@ -51,14 +51,14 @@ namespace Stokhos {
     //! Constructor
     KOKKOS_INLINE_FUNCTION
     StaticStorage(const ordinal_type& sz = 1,
-                  const value_type& x = value_type(0.0)) : sz_(sz) {
+                  const value_type& x = value_type(0.0)) : sz_(sz > Num ? Num : sz<0 ? 0 : sz) {
       ss::fill(coeff_, sz_, x);
     }
 
     //! Constructor from array
     KOKKOS_INLINE_FUNCTION
-    StaticStorage(const ordinal_type& sz, const value_type* x) : sz_(sz) {
-      ss::copy(x, coeff_, sz);
+    StaticStorage(const ordinal_type& sz, const value_type* x) : sz_(sz > Num ? Num : sz<0 ? 0 : sz) {
+      ss::copy(x, coeff_, sz_);
     }
 
     //! Constructor for creating a view (not allowed)
@@ -67,13 +67,13 @@ namespace Stokhos {
 
     //! Copy constructor
     KOKKOS_INLINE_FUNCTION
-    StaticStorage(const StaticStorage& s) : sz_(s.sz_) {
+    StaticStorage(const StaticStorage& s) : sz_(s.sz_ > Num ? Num : s.sz_<0 ? 0 : s.sz_) {
       ss::copy(s.coeff_, coeff_, sz_);
     }
 
     //! Copy constructor
     KOKKOS_INLINE_FUNCTION
-    StaticStorage(const volatile StaticStorage& s) : sz_(s.sz_) {
+    StaticStorage(const volatile StaticStorage& s) : sz_(s.sz_ > Num ? Num : s.sz_<0 ? 0 : s.sz_) {
       ss::copy(s.coeff_, coeff_, sz_);
     }
 
@@ -84,7 +84,7 @@ namespace Stokhos {
     //! Assignment operator
     KOKKOS_INLINE_FUNCTION
     StaticStorage& operator=(const StaticStorage& s) {
-      sz_ = s.sz_;
+      sz_ = s.sz_ > Num ? Num : s.sz_<0 ? 0 : s.sz_;
       ss::copy(s.coeff_, coeff_, sz_);
       return *this;
     }
@@ -92,7 +92,7 @@ namespace Stokhos {
     //! Assignment operator
     KOKKOS_INLINE_FUNCTION
     StaticStorage& operator=(const volatile StaticStorage& s) {
-      sz_ = s.sz_;
+      sz_ = s.sz_ > Num ? Num : s.sz_<0 ? 0 : s.sz_;
       ss::copy(s.coeff_, coeff_, sz_);
       return *this;
     }
@@ -100,7 +100,7 @@ namespace Stokhos {
     //! Assignment operator
     KOKKOS_INLINE_FUNCTION
     volatile StaticStorage& operator=(const StaticStorage& s) volatile {
-      sz_ = s.sz_;
+      sz_ = s.sz_ > Num ? Num : s.sz_<0 ? 0 : s.sz_;
       ss::copy(s.coeff_, coeff_, sz_);
       return *this;
     }
@@ -108,7 +108,7 @@ namespace Stokhos {
     //! Assignment operator
     KOKKOS_INLINE_FUNCTION
     volatile StaticStorage& operator=(const volatile StaticStorage& s) volatile {
-      sz_ = s.sz_;
+      sz_ = s.sz_ > Num ? Num : s.sz_<0 ? 0 : s.sz_;
       ss::copy(s.coeff_, coeff_, sz_);
       return *this;
     }
@@ -116,7 +116,7 @@ namespace Stokhos {
     //! Initialize values to a constant value
     KOKKOS_INLINE_FUNCTION
     void init(const_reference v) {
-      ss::fill(coeff_, sz_, v);
+      ss::fill(coeff_, sz_<Num ? sz_ : Num, v);
     }
 
     //! Initialize values to a constant value
@@ -131,7 +131,7 @@ namespace Stokhos {
       if (sz == 0)
         ss::copy(v, coeff_, sz_);
       else
-        ss::copy(v, coeff_, sz);
+        ss::copy(v, coeff_, sz<sz_ ? sz : sz_);
     }
 
     //! Initialize values to an array of values
@@ -140,7 +140,7 @@ namespace Stokhos {
       if (sz == 0)
         ss::copy(v, coeff_, sz_);
       else
-        ss::copy(v, coeff_, sz);
+        ss::copy(v, coeff_, sz<sz_ ? sz : sz_);
     }
 
     //! Load values to an array of values
@@ -159,16 +159,16 @@ namespace Stokhos {
     KOKKOS_INLINE_FUNCTION
     void resize(const ordinal_type& sz) {
       if (sz > sz_)
-        ss::fill(coeff_+sz_, sz-sz_, value_type(0.0));
-      sz_ = sz;
+        ss::fill(coeff_+sz_, sz<Num ? sz-sz_ : Num-sz_, value_type(0.0));
+      sz_ = sz<Num ? sz : Num;
     }
 
     //! Resize to new size (values are preserved)
     KOKKOS_INLINE_FUNCTION
     void resize(const ordinal_type& sz) volatile {
       if (sz > sz_)
-        ss::fill(coeff_+sz_, sz-sz_, value_type(0.0));
-      sz_ = sz;
+        ss::fill(coeff_+sz_, sz<Num ? sz-sz_ : Num-sz_, value_type(0.0));
+      sz_ = sz<Num ? sz : Num;
     }
 
     //! Reset storage to given array, size, and stride
