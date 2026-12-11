@@ -9,17 +9,25 @@ API: BLAS
    blas/blas1_axpy
    blas/blas1_axpby
    blas/blas1_dot
+   blas/blas1_fill
    blas/blas1_iamax
+   blas/blas1_mult
    blas/blas1_nrminf
    blas/blas1_nrm1
    blas/blas1_nrm2
+   blas/blas1_nrm2w
+   blas/blas1_nrm2_squared
+   blas/blas1_nrm2w_squared
+   blas/blas1_reciprocal
    blas/blas1_rotg
    blas/blas1_rot
    blas/blas1_rotmg
    blas/blas1_rotm
    blas/blas1_scal
    blas/blas1_set
+   blas/blas1_sum
    blas/blas1_swap
+   blas/blas1_update
 
    blas/blas2_gemv
    blas/blas2_ger
@@ -461,3 +469,62 @@ BLAS 3
      - --
      - --
 
+
+BLAS Additions
+--------------
+
+
+.. list-table::
+   :widths: 12 26 10 10 10
+   :header-rows: 1
+
+   * - BLAS Call
+     - API Call
+     - cuBLAS
+     - rocBLAS
+     - oneMKL
+   * - fill
+     - :doc:`fill(space, X, val) <blas/blas1_fill>`
+     - X
+     - X
+     - X
+   * - mult
+     - :doc:`mult(space, X, Y) <blas/blas1_mult>`
+     -
+     -
+     -
+   * - nrminf
+     - :doc:`nrminf(space, X) <blas/blas1_nrminf>`
+     -
+     -
+     -
+   * - nrm2w
+     - :doc:`nrm2w(space, X, W) <blas/blas1_nrm2w>`
+     -
+     -
+     -
+   * - nrm2_squared
+     - :doc:`nrm2_squared(space, X) <blas/blas1_nrm2_squared>`
+     -
+     -
+     -
+   * - nrm2w_squared
+     - :doc:`nrm2w_squared(space, X, W) <blas/blas1_nrm2w_squared>`
+     -
+     -
+     -
+   * - reciprocal
+     - :doc:`reciprocal(space, R, X) <blas/blas1_reciprocal>`
+     -
+     -
+     -
+   * - sum
+     - :doc:`sum(space, R, X) <blas/blas1_sum>`
+     -
+     -
+     -
+   * - update
+     - :doc:`update(space, R, X) <blas/blas1_update>`
+     -
+     -
+     -
