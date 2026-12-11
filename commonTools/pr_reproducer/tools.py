@@ -86,7 +86,10 @@ def parse_workflow(workflow_file, pr_number):
         if (('uses' in job) and (job['uses'] == "./.github/workflows/ci.yml")
               and ('with' in job) and ('image' in job['with']) and ('genconfig-string' in job['with'])):
             withBlock = job['with']
-            image, tag = withBlock['image'].split(':')
+            image = withBlock['image']
+            if image == "unknown":
+                continue
+            image, tag = image.split(':')
             genconfig_build_id = withBlock['genconfig-string']
             dashboard_build_name = withBlock['dashboard-build-name']
             dashboard_build_name = dashboard_build_name.replace("${AT2_IMAGE}", image.split("/")[-1]).replace("${{ github.event.pull_request.number }}", str(pr_number))
