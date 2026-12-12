@@ -43,7 +43,8 @@ KOKKOS_INLINE_FUNCTION int SerialTrtriInternalLower<Algo::Trtri::Unblocked>::inv
 #pragma unroll
 #endif
   for (int i = am - 1; i >= 0; --i) {
-    A[i * as0 + i * as1] = one / A[i * as0 + i * as1];
+    // With a unit diagonal, A's diagonal entries are implicitly 1 and are neither read nor written
+    if (!use_unit_diag) A[i * as0 + i * as1] = one / A[i * as0 + i * as1];
 
     if (i < am - 1) {
       if (use_unit_diag)
@@ -90,7 +91,8 @@ KOKKOS_INLINE_FUNCTION int SerialTrtriInternalUpper<Algo::Trtri::Unblocked>::inv
 #pragma unroll
 #endif
   for (int i = 0; i < am; ++i) {
-    A[i * as0 + i * as1] = one / A[i * as0 + i * as1];
+    // With a unit diagonal, A's diagonal entries are implicitly 1 and are neither read nor written
+    if (!use_unit_diag) A[i * as0 + i * as1] = one / A[i * as0 + i * as1];
 
     if (i > 0) {
       if (use_unit_diag)
