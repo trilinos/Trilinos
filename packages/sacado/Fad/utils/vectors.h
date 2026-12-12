@@ -49,13 +49,13 @@ template <class T> class MEM_CPY {
   static void copy(T* RESTRICT dest, const T* src, const int N)
     {
       // Unwind the inner loop, four elements at a time
-      int Nmod4 = N & 0x03;
+      size_t Nmod4 = N & 0x03;
 
-      int i=0;
+      size_t i=0;
       for (; i< Nmod4; ++i)
   dest[i] = src[i];
 
-      for (; i<N; i+=4)
+      for (; i<static_cast<size_t>(N); i+=4)
         {
     // Common subexpression elimination: avoid doing i+1, i+2, i+3
     // multiple times (compilers *won't* do this cse automatically)

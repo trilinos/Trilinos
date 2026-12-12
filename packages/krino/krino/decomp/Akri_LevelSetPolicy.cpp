@@ -145,7 +145,7 @@ std::vector<LS_Field> LSPerBoundingSurfacePolicy::setup_levelsets_on_all_blocks(
   {
     PhaseTag tag;
     tag.add(Surface_Identifier(surface), -1);
-    namedPhases.push_back(NamedPhase("P" + std::to_string(surface), tag));
+    namedPhases.push_back(NamedPhase('P' + std::to_string(surface), tag));
   }
   namedPhases.push_back(NamedPhase("elsewhere", elsewhere_phase_tag(numSurfaces)));
 
