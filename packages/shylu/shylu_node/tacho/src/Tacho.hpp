@@ -187,6 +187,12 @@ template <typename SpT> void printExecSpaceConfiguration(std::string name, const
     std::cout << std::setw(16) << name << ":: HIP \n";
   }
 #endif
+#if defined(KOKKOS_ENABLE_SYCL)
+  if (std::is_same<SpT, Kokkos::SYCL>::value) {
+    is_printed = true;
+    std::cout << std::setw(16) << name << ":: SYCL \n";
+  }
+#endif
   if (!is_printed) {
     std::cout << std::setw(16) << name << ":: not supported Kokkos execution space\n";
     SpT().print_configuration(std::cout, detail);

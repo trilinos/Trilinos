@@ -141,34 +141,41 @@ public:
         Kokkos::atomic_add(_rval, 1);
         return;
       }
-
+      // factor diagonal
       LDL<Uplo::Lower, LDL_AlgoType>::modify(member, ATL, P, D);
       member.team_barrier();
 
+      // invert diagonal: T = inv(ATL)
       SetIdentity<Algo::Internal>::invoke(member, T, one);
       member.team_barrier();
-
       Trsm<Side::Left, Uplo::Lower, Trans::NoTranspose, Algo::Internal>::invoke(member, Diag::Unit(), one, ATL, T);
+      //member.team_barrier(); // no need to synch until need to copy to ATL
 
       if (n_m > 0) {
         UnmanagedViewType<value_type_matrix> ATR(s.u_buf + ATL.span(), m, n_m);
         UnmanagedViewType<value_type_matrix> STR(W.data(), m, n_m);
 
-        ConstUnmanagedViewType<ordinal_type_array> perm(P.data() + 2 * m, m);
-        ApplyPermutation<Side::Left, Trans::NoTranspose, Algo::Internal>::invoke(member, ATR, perm, STR);
+        // compute off-diagonal: ATR := L^{-1}P ATR
+        // NOTE: avoid using ApplyPermutation which relies on perm computed by swap_i, though more parallel
+        //       (it is still used in TeamFunctor_SolveLowerLDL)
+        ConstUnmanagedViewType<ordinal_type_array> fpiv(P.data() + m, m);
+        ApplyPivots<PivotMode::Flame, Side::Left, Direct::Forward, Algo::Internal>::invoke(member, fpiv, ATR);
         member.team_barrier();
+        Trsm<Side::Left, Uplo::Lower, Trans::NoTranspose, TrsmAlgoType>::invoke(member, Diag::Unit(), one, ATL, ATR);
+        member.team_barrier(); // synch before ATL is over-written
 
-        Trsm<Side::Left, Uplo::Lower, Trans::NoTranspose, TrsmAlgoType>::invoke(member, Diag::Unit(), one, ATL, STR);
-        member.team_barrier();
-
+        // copy diagonal (inverted) back: ATL := T
         Copy<Algo::Internal>::invoke(member, ATL, T);
-        Copy<Algo::Internal>::invoke(member, ATR, STR);
-        member.team_barrier();
+        // save off-diagonal back: STR := ATR
+        Copy<Algo::Internal>::invoke(member, STR, ATR);
+        member.team_barrier(); // make sure copy is done before diagonal-scale
 
+        // apply diagonal scale to off-diagonal: ATR := D^{-1}ATR
         Scale2x2_BlockInverseDiagonals<Side::Left, Algo::Internal> /// row scaling
             ::invoke(member, P, D, ATR);
         member.team_barrier();
 
+        // trailing update ABR += ATR^T * STR
         GemmTriangular<Trans::Transpose, Trans::NoTranspose, Uplo::Upper, GemmAlgoType>::invoke(member, minus_one, ATR,
                                                                                                 STR, zero, ABR);
       } else {
@@ -206,35 +213,42 @@ public:
       }
 
       LDL<Uplo::Lower, LDL_AlgoType>::modify(member, ATL, P, D);
+      //member.team_barrier(); // no need to synch until TRSM
 
       if (n_m > 0) {
-        member.team_barrier();
-
         UnmanagedViewType<value_type_matrix> ATR(s.u_buf + ATL.span(), m, n_m);
         UnmanagedViewType<value_type_matrix> STR(W.data(), m, n_m);
 
-        ConstUnmanagedViewType<ordinal_type_array> perm(P.data() + 2 * m, m);
-        ApplyPermutation<Side::Left, Trans::NoTranspose, Algo::Internal>::invoke(member, ATR, perm, STR);
+        // compute off-diagonal: ATR := L^{-1}P ATR
+        // NOTE: avoid using ApplyPermutation which relies on perm computed by swap_i, though more parallel
+        //       (it is still used in TeamFunctor_SolveLowerLDL)
+        ConstUnmanagedViewType<ordinal_type_array> fpiv(P.data() + m, m);
+        ApplyPivots<PivotMode::Flame, Side::Left, Direct::Forward, Algo::Internal>::invoke(member, fpiv, ATR);
+        member.team_barrier();
+        Trsm<Side::Left, Uplo::Lower, Trans::NoTranspose, TrsmAlgoType>::invoke(member, Diag::Unit(), one, ATL, ATR);
         member.team_barrier();
 
-        Trsm<Side::Left, Uplo::Lower, Trans::NoTranspose, TrsmAlgoType>::invoke(member, Diag::Unit(), one, ATL, STR);
-        member.team_barrier();
-
+        // save diagonal: T := ATL
         Copy<Algo::Internal>::invoke(member, T, ATL);
-        Copy<Algo::Internal>::invoke(member, ATR, STR);
+        // save off-diagonal back: STR := ATR
+        Copy<Algo::Internal>::invoke(member, STR, ATR);
         member.team_barrier();
 
-        Symmetrize<Uplo::Lower, Algo::Internal>::invoke(member, T, conjugate);
-        SetIdentity<Algo::Internal>::invoke(member, ATL, minus_one);
+        // apply diagonal scale to off-diagonal: ATR := D^{-1}ATR
         Scale2x2_BlockInverseDiagonals<Side::Left, Algo::Internal> /// row scaling
             ::invoke(member, P, D, ATR);
         member.team_barrier();
 
+        // trailing update ABR += ATR^T * STR
         GemmTriangular<Trans::Transpose, Trans::NoTranspose, Uplo::Upper, GemmAlgoType>::invoke(member, minus_one, ATR,
                                                                                                 STR, zero, ABR);
         member.team_barrier();
 
-        UnmanagedViewType<value_type_matrix> AT(ATL.data(), m, n);
+        // invert diagonal, and apply it to off-diagonal
+        Symmetrize<Uplo::Lower, Algo::Internal>::invoke(member, T, conjugate);
+        SetIdentity<Algo::Internal>::invoke(member, ATL, minus_one); // just diagonal
+        member.team_barrier();
+        UnmanagedViewType<value_type_matrix> AT(ATL.data(), m, n); // AT = [I, ATR], so we comput AT := ATL^{-1} * [I, ATR]
         Trsm<Side::Left, Uplo::Upper, Trans::NoTranspose, TrsmAlgoType>::invoke(member, Diag::Unit(), minus_one, T, AT);
       } else {
         member.team_barrier();
