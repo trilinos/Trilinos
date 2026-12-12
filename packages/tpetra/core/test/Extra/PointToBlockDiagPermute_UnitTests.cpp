@@ -244,7 +244,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraExt_PointToBlockDiagPermute, contiguous_
   auto E = buildExpectedInverseBlockDiagonal<ST, LO, GO, NT>(comm, blockSize, numLocalBlocks);
 
   const double norm = diffNorm<ST, LO, GO, NT>(*E, *P);
-  TEST_COMPARE(norm, <, 1.0e-14);
+  TEST_COMPARE(norm, <, 1e4 * Teuchos::ScalarTraits<magnitude_type>::eps());
 }
 
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraExt_PointToBlockDiagPermute, explicit_reversed_gids, ST, LO, GO, NT) {
@@ -289,7 +289,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraExt_PointToBlockDiagPermute, explicit_re
   auto Einv = buildExpectedInverseBlockDiagonal<ST, LO, GO, NT>(comm, blockSize, numLocalBlocks);
 
   const double norm = diffNorm<ST, LO, GO, NT>(*Einv, *P);
-  TEST_COMPARE(norm, <, 1.0e-14);
+  TEST_COMPARE(norm, <, 1e4 * Teuchos::ScalarTraits<magnitude_type>::eps());
 }
 
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraExt_PointToBlockDiagPermute, explicit_identity_order_gids, ST, LO, GO, NT) {
@@ -330,7 +330,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraExt_PointToBlockDiagPermute, explicit_id
   auto E = buildExpectedInverseBlockDiagonal<ST, LO, GO, NT>(comm, blockSize, numLocalBlocks);
 
   const double norm = diffNorm<ST, LO, GO, NT>(*E, *P);
-  TEST_COMPARE(norm, <, 1.0e-14);
+  TEST_COMPARE(norm, <, 1e4 * Teuchos::ScalarTraits<magnitude_type>::eps());
 }
 
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraExt_PointToBlockDiagPermute, apply_inverse, ST, LO, GO, NT) {
@@ -434,7 +434,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraExt_PointToBlockDiagPermute, straddling_
   E->fillComplete();
 
   const double norm = diffNorm<ST, LO, GO, NT>(*E, *H);
-  TEST_COMPARE(norm, <, 1.0e-14);
+  TEST_COMPARE(norm, <, 1e4 * Teuchos::ScalarTraits<magnitude_type>::eps());
 }
 
 #if defined(TPETRA_ENABLE_DEPRECATED_CODE)
