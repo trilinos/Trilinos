@@ -231,7 +231,9 @@ KLU2<Matrix,Vector>::solve_impl(
   bool bDidAssignX;
   bool bDidAssignB;
   bool use_gather = use_gather_; // user param
-  use_gather = (use_gather && this->matrixA_->getComm()->getSize() > 1); // only with multiple MPIs
+  // only with multiple MPIs, or with non-contiguous GIDs: their renumbering is
+  // in GID order, so one rank then takes the same path as several
+  use_gather = (use_gather && (this->matrixA_->getComm()->getSize() > 1 || !is_contiguous_));
   use_gather = (use_gather && (std::is_same<vector_scalar_type, float>::value ||
                                std::is_same<vector_scalar_type, double>::value)); // only for double or float vectors
   {
@@ -541,7 +543,8 @@ KLU2<Matrix,Vector>::loadA_impl(EPhase current_phase)
     }
     local_ordinal_type nnz_ret = -1;
     bool use_gather = use_gather_; // user param
-    use_gather = (use_gather && this->matrixA_->getComm()->getSize() > 1); // only with multiple MPIs
+    // only with multiple MPIs, or with non-contiguous GIDs (see solve_impl)
+    use_gather = (use_gather && (this->matrixA_->getComm()->getSize() > 1 || !is_contiguous_));
     use_gather = (use_gather && (std::is_same<scalar_type, float>::value || std::is_same<scalar_type, double>::value)); // only for double or float
     {
 #ifdef HAVE_AMESOS2_TIMERS

@@ -7,6 +7,7 @@
 // *****************************************************************************
 // @HEADER
 
+#include <cmath>
 #include <string>
 
 #include <Teuchos_UnitTestHarness.hpp>
@@ -18,6 +19,7 @@
 #include <Teuchos_RCP.hpp>
 #include <Teuchos_OrdinalTraits.hpp>
 #include <Teuchos_ScalarTraits.hpp>
+#include <Teuchos_CommHelpers.hpp>
 
 #include <Tpetra_Core.hpp>
 #include <Tpetra_CrsMatrix.hpp>
@@ -960,6 +962,104 @@ namespace {
       X->norm2(xnorms());
       TEST_COMPARE_FLOATING_ARRAYS( xhatnorms, xnorms, 0.005 );
     } // end if numProcs = 2
+  }
+
+  /*
+   * With IsContiguous = false, the solution must not depend on how the rows
+   * are distributed over the ranks: a matrix with gaps in its GIDs, with its
+   * rows scattered over all ranks in a scrambled order, must give a solution
+   * that is bit-for-bit the one from the same matrix on a single rank.
+   */
+  template <class MAT, class MV>
+  Teuchos::Array<double>
+  solveGappedSystem (const RCP<const Comm<int> >& comm, const bool scatterRows)
+  {
+    using GO = typename MAT::global_ordinal_type;
+    using LO = typename MAT::local_ordinal_type;
+    using map_type = Tpetra::Map<LO,GO,typename MAT::node_type>;
+    const GO n = 200;
+    const GO gap = 3;
+    const int nRanks = comm->getSize();
+    const int myRank = comm->getRank();
+
+    // Row i has GID gap*i+1. Rows go to ranks by a hash of i, and each rank
+    // lists its rows in decreasing GID order.
+    Teuchos::Array<GO> gids;
+    for (GO i = n - 1; i >= 0; --i) {
+      unsigned long long h = 0x9E3779B97F4A7C15ull * static_cast<unsigned long long>(i + 1);
+      h ^= h >> 29;
+      const int owner = scatterRows ? static_cast<int>(h % static_cast<unsigned long long>(nRanks)) : 0;
+      if (owner == myRank) gids.push_back(gap * i + 1);
+    }
+    RCP<const map_type> map = rcp(new map_type(n, gids(), 0, comm));
+
+    RCP<MAT> A = rcp(new MAT(map, 4));
+    for (const GO g : gids) {
+      const GO i = (g - 1) / gap;
+      Teuchos::Array<GO> cols;
+      Teuchos::Array<double> vals;
+      cols.push_back(g);
+      vals.push_back(2.5 + 0.1 * std::sin(3.0 * i));
+      if (i > 0) {
+        cols.push_back(g - gap);
+        vals.push_back(-1.0 - 0.37 * std::sin(1.0 + i));
+      }
+      if (i > 7) {
+        cols.push_back(g - 7 * gap);
+        vals.push_back(0.11 * std::cos(2.0 * i));
+      }
+      if (i < n - 1) {
+        cols.push_back(g + gap);
+        vals.push_back(-1.0);
+      }
+      A->insertGlobalValues(g, cols(), vals());
+    }
+    A->fillComplete();
+
+    RCP<MV> X = rcp(new MV(map, 1));
+    RCP<MV> B = rcp(new MV(map, 1));
+    {
+      auto b = B->getDataNonConst(0);
+      for (LO l = 0; l < static_cast<LO>(gids.size()); ++l) {
+        b[l] = std::cos(0.5 * static_cast<double>(gids[l]));
+      }
+    }
+
+    RCP<Amesos2::Solver<MAT,MV> > solver = Amesos2::create<MAT,MV>("KLU2", A, X, B);
+    Teuchos::ParameterList amesos2_params("Amesos2");
+    amesos2_params.sublist("KLU2").set("IsContiguous", false, "Are GIDs Contiguous");
+    solver->setParameters(Teuchos::rcpFromRef(amesos2_params));
+    solver->symbolicFactorization().numericFactorization().solve();
+
+    // Return the solution on every rank, in GID order.
+    Teuchos::Array<double> mine(n, 0.0), all(n, 0.0);
+    auto x = X->getData(0);
+    for (LO l = 0; l < static_cast<LO>(gids.size()); ++l) {
+      mine[(gids[l] - 1) / gap] = x[l];
+    }
+    Teuchos::reduceAll<int, double>(*comm, Teuchos::REDUCE_SUM, n, mine.getRawPtr(), all.getRawPtr());
+    return all;
+  }
+
+  TEUCHOS_UNIT_TEST( KLU2, NonContigGIDSameOnAnyNumberOfRanks )
+  {
+    using MAT = CrsMatrix<double>;
+    using MV = MultiVector<double>;
+    RCP<const Comm<int> > comm = Tpetra::getDefaultComm();
+
+    // The matrix scattered over all ranks.
+    const Teuchos::Array<double> xAll = solveGappedSystem<MAT,MV>(comm, true);
+
+    // The same matrix on one rank.
+    RCP<const Comm<int> > self = comm->split(comm->getRank(), 0);
+    const Teuchos::Array<double> xOne = solveGappedSystem<MAT,MV>(self, true);
+
+    // Bit-for-bit equality, not a tolerance.
+    int mismatches = 0;
+    for (Teuchos::Ordinal i = 0; i < xAll.size(); ++i) {
+      if (xAll[i] != xOne[i]) ++mismatches;
+    }
+    TEST_EQUALITY_CONST( mismatches, 0 );
   }
 
   /*
