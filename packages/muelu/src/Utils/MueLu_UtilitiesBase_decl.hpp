@@ -212,8 +212,8 @@ class UtilitiesBase {
 
     (Shamelessly grabbed from tpetra/examples.)
   */
-  static Scalar PowerMethod(const Matrix& A, bool scaleByDiag = true,
-                            LocalOrdinal niters = 10, Magnitude tolerance = 1e-2, Magnitude diagonalReplacementTol = Teuchos::ScalarTraits<Scalar>::eps() * 100, bool verbose = false, unsigned int seed = 123);
+  static Scalar PowerMethod(const Matrix& A, Teuchos::FancyOStream& out, bool scaleByDiag = true,
+                            LocalOrdinal niters = 10, Magnitude diagonalReplacementTol = Teuchos::ScalarTraits<Scalar>::eps() * 100, unsigned int seed = 123);
 
   /*! @brief Power method.
 
@@ -226,8 +226,8 @@ class UtilitiesBase {
 
     (Shamelessly grabbed from tpetra/examples.)
   */
-  static Scalar PowerMethod(const Matrix& A, const RCP<Vector>& diagInvVec,
-                            LocalOrdinal niters = 10, Magnitude tolerance = 1e-2, bool verbose = false, unsigned int seed = 123);
+  static Scalar PowerMethod(const Matrix& A, const RCP<Vector>& diagInvVec, Teuchos::FancyOStream& out,
+                            LocalOrdinal niters = 10, unsigned int seed = 123);
 
   static RCP<Teuchos::FancyOStream> MakeFancy(std::ostream& os);
 

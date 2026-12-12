@@ -11,6 +11,7 @@
 #define MUELU_UTILITIESBASE_DEF_HPP
 
 #include "KokkosKernels_ArithTraits.hpp"
+#include "Kokkos_DualView.hpp"
 #include "MueLu_ConfigDefs.hpp"
 
 #include "MueLu_UtilitiesBase_decl.hpp"
@@ -41,6 +42,7 @@
 #include "MueLu_Exceptions.hpp"
 #include "MueLu_Behavior.hpp"
 #include "Xpetra_CrsMatrixFactory.hpp"
+#include "Tpetra_idot.hpp"
 
 #include <KokkosKernels_Handle.hpp>
 #include <KokkosGraph_RCM.hpp>
@@ -953,8 +955,8 @@ void UtilitiesBase<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 Scalar
 UtilitiesBase<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
-    PowerMethod(const Matrix& A, bool scaleByDiag,
-                LocalOrdinal niters, typename Teuchos::ScalarTraits<Scalar>::magnitudeType tolerance, typename Teuchos::ScalarTraits<Scalar>::magnitudeType diagonalReplacementTolerance, bool verbose, unsigned int seed) {
+    PowerMethod(const Matrix& A, Teuchos::FancyOStream& out, bool scaleByDiag,
+                LocalOrdinal niters, typename Teuchos::ScalarTraits<Scalar>::magnitudeType diagonalReplacementTolerance, unsigned int seed) {
   TEUCHOS_TEST_FOR_EXCEPTION(!(A.getRangeMap()->isSameAs(*(A.getDomainMap()))), Exceptions::Incompatible,
                              "Utils::PowerMethod: operator must have domain and range maps that are equivalent.");
 
@@ -964,58 +966,63 @@ UtilitiesBase<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     diagInvVec = GetMatrixDiagonalInverse(A, diagonalReplacementTolerance);
   }
 
-  Scalar lambda = PowerMethod(A, diagInvVec, niters, tolerance, verbose, seed);
+  Scalar lambda = PowerMethod(A, diagInvVec, out, niters, seed);
   return lambda;
 }
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 Scalar
 UtilitiesBase<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
-    PowerMethod(const Matrix& A, const RCP<Vector>& diagInvVec,
-                LocalOrdinal niters, typename Teuchos::ScalarTraits<Scalar>::magnitudeType tolerance, bool verbose, unsigned int seed) {
+    PowerMethod(const Matrix& A, const RCP<Vector>& diagInvVec, Teuchos::FancyOStream& out,
+                LocalOrdinal niters, unsigned int seed) {
   TEUCHOS_TEST_FOR_EXCEPTION(!(A.getRangeMap()->isSameAs(*(A.getDomainMap()))), Exceptions::Incompatible,
                              "Utils::PowerMethod: operator must have domain and range maps that are equivalent.");
 
-  // Create three vectors, fill z with random numbers
-  RCP<Vector> q = Xpetra::VectorFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::Build(A.getDomainMap(), true);
-  RCP<Vector> r = Xpetra::VectorFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::Build(A.getRangeMap(), true);
-  RCP<Vector> z = Xpetra::VectorFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::Build(A.getRangeMap(), false);
+  // Create two vectors q and z, fill z with random numbers
+  auto q_z      = Xpetra::MultiVectorFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::Build(A.getDomainMap(), 2, true);
+  RCP<Vector> q = q_z->getVectorNonConst(0);
+  RCP<Vector> z = q_z->getVectorNonConst(1);
 
   z->setSeed(seed);    // seed random number generator
   z->randomize(true);  // use Xpetra implementation: -> same results for Epetra and Tpetra
-
-  Teuchos::Array<Magnitude> norms(1);
 
   typedef Teuchos::ScalarTraits<Scalar> STS;
 
   const Scalar zero = STS::zero(), one = STS::one();
 
-  Scalar lambda      = zero;
-  Magnitude residual = STS::magnitude(zero);
+  Scalar lambda = zero;
+
+  using vec_type = Tpetra::MultiVector<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
+  Kokkos::View<typename vec_type::dot_type*, typename vec_type::device_type> dots_d(Kokkos::ViewAllocateWithoutInitializing("result"), 2);
+  auto dots_h = Kokkos::create_mirror_view(dots_d);
+
+  auto q_z_tpetra = toTpetra(q_z);
+  auto z_tpetra   = q_z_tpetra->getVectorNonConst(1);
+
+  auto req = Tpetra::idot(dots_d, *q_z_tpetra, *z_tpetra);
 
   // power iteration
   for (int iter = 0; iter < niters; ++iter) {
-    z->norm2(norms);                      // Compute 2-norm of z
-    q->update(one / norms[0], *z, zero);  // Set q = z / normz
-    A.apply(*q, *z);                      // Compute z = A*q
+    A.apply(*z, *q);  // Compute q = A*z
     if (diagInvVec != Teuchos::null)
-      z->elementWiseMultiply(one, *diagInvVec, *z, zero);
-    lambda = q->dot(*z);  // Approximate maximum eigenvalue: lamba = dot(q,z)
+      q->elementWiseMultiply(one, *diagInvVec, *q, zero);  // q := D^{-1}*q
 
-    if (iter % 100 == 0 || iter + 1 == niters) {
-      r->update(1.0, *z, -lambda, *q, zero);  // Compute A*q - lambda*q
-      r->norm2(norms);
-      residual = STS::magnitude(norms[0] / lambda);
-      if (verbose) {
-        std::cout << "Iter = " << iter
-                  << "  Lambda = " << lambda
-                  << "  Residual of A*q - lambda*q = " << residual
-                  << std::endl;
-      }
-    }
-    if (residual < tolerance)
-      break;
+    req->wait();
+    Kokkos::deep_copy(dots_h, dots_d);
+    Magnitude normz = Teuchos::ScalarTraits<Magnitude>::squareroot(STS::magnitude(dots_h(1)));
+
+    // Now q = D^{-1}*A*z.
+    req = Tpetra::idot(dots_d, *q_z_tpetra, *z_tpetra);
+
+    if (iter + 1 < niters)
+      z->update(one / normz, *q, zero);  // Set z = q / normz
   }
+
+  // Approximate maximum eigenvalue: lamba = dot(q,z) / dot(z,z)
+  req->wait();
+  Kokkos::deep_copy(dots_h, dots_d);
+  lambda = dots_h(0) / dots_h(1);
+
   return lambda;
 }
 
