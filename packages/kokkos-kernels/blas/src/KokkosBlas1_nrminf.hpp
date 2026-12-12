@@ -12,53 +12,53 @@ namespace KokkosBlas {
 
 /// \brief Return the nrminf of the vector x.
 ///
-/// \tparam execution_space The execution space in which the kernel will run.
-/// \tparam XVector Type of the first vector x; a 1-D Kokkos::View.
+/// \tparam ExecSpace The execution space in which the kernel will run.
+/// \tparam XView Type of the first vector x; a 1-D Kokkos::View.
 ///
 /// \param space [in] an execution space instance that can specify computing
 ///                   resources to be used, for instance a stream or queue.
 /// \param x [in] Input 1-D View.
 ///
 /// \return The nrminf product result; a single value.
-template <class execution_space, class XVector,
-          typename std::enable_if<Kokkos::is_execution_space<execution_space>::value, int>::type = 0>
-typename KokkosKernels::Details::InnerProductSpaceTraits<typename XVector::non_const_value_type>::mag_type nrminf(
-    const execution_space& space, const XVector& x) {
-  static_assert(Kokkos::is_view_v<XVector>, "KokkosBlas::nrminf: XVector must be a Kokkos::View.");
-  static_assert(XVector::rank == 1,
+template <class ExecSpace, class XView>
+  requires Kokkos::is_execution_space_v<ExecSpace>
+typename KokkosKernels::Details::InnerProductSpaceTraits<typename XView::non_const_value_type>::mag_type nrminf(
+    const ExecSpace& space, const XView& x) {
+  static_assert(Kokkos::is_view_v<XView>, "KokkosBlas::nrminf: XView must be a Kokkos::View.");
+  static_assert(XView::rank == 1,
                 "KokkosBlas::nrminf: "
                 "Both Vector inputs must have rank 1.");
   using mag_type =
-      typename KokkosKernels::Details::InnerProductSpaceTraits<typename XVector::non_const_value_type>::mag_type;
+      typename KokkosKernels::Details::InnerProductSpaceTraits<typename XView::non_const_value_type>::mag_type;
 
-  using XVector_Internal = Kokkos::View<typename XVector::const_value_type*,
-                                        typename KokkosKernels::Impl::GetUnifiedLayout<XVector>::array_layout,
-                                        execution_space, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
+  using XView_Internal = Kokkos::View<typename XView::const_value_type*,
+                                      typename KokkosKernels::Impl::GetUnifiedLayout<XView>::array_layout, ExecSpace,
+                                      Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
 
-  using layout_t = typename XVector_Internal::array_layout;
+  using layout_t = typename XView_Internal::array_layout;
 
-  using RVector_Internal = Kokkos::View<mag_type, layout_t, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
+  using RView_Internal = Kokkos::View<mag_type, layout_t, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
 
   mag_type result;
-  RVector_Internal R = RVector_Internal(&result, layout_t());
-  XVector_Internal X = x;
+  RView_Internal R = RView_Internal(&result, layout_t());
+  XView_Internal X = x;
 
-  Impl::NrmInf<execution_space, RVector_Internal, XVector_Internal>::nrminf(space, R, X);
+  Impl::NrmInf<ExecSpace, RView_Internal, XView_Internal>::nrminf(space, R, X);
   space.fence();
   return result;
 }
 
 /// \brief Return the nrminf of the vector x.
 ///
-/// \tparam XVector Type of the first vector x; a 1-D Kokkos::View.
+/// \tparam XView Type of the first vector x; a 1-D Kokkos::View.
 ///
 /// \param x [in] Input 1-D View.
 ///
 /// \return The nrminf product result; a single value.
-template <class XVector>
-typename KokkosKernels::Details::InnerProductSpaceTraits<typename XVector::non_const_value_type>::mag_type nrminf(
-    const XVector& x) {
-  return nrminf(typename XVector::execution_space{}, x);
+template <class XView>
+typename KokkosKernels::Details::InnerProductSpaceTraits<typename XView::non_const_value_type>::mag_type nrminf(
+    const XView& x) {
+  return nrminf(typename XView::execution_space{}, x);
 }
 
 /// \brief R(j) = nrminf(X(i,j))
@@ -66,42 +66,41 @@ typename KokkosKernels::Details::InnerProductSpaceTraits<typename XVector::non_c
 /// Replace each entry in R with the nrminfolute value (magnitude) of the
 /// corresponding entry in X.
 ///
-/// \tparam execution_space, the execution space in which the kernel will run.
-/// \tparam RV rank-0 or rank-1 Kokkos::View specialization.
-/// \tparam XMV rank-1 or rank-2 Kokkos::View specialization.  It must have
-///   the same rank as RV's rank + 1, and its entries must be assignable to
-///   those of RV.
-template <class execution_space, class RV, class XMV>
-void nrminf(const execution_space& space, const RV& R, const XMV& X,
-            typename std::enable_if<Kokkos::is_view_v<RV>, int>::type = 0) {
-  static_assert(Kokkos::is_execution_space_v<execution_space>,
+/// \tparam ExecSpace, the execution space in which the kernel will run.
+/// \tparam RView rank-0 or rank-1 Kokkos::View specialization.
+/// \tparam XView rank-1 or rank-2 Kokkos::View specialization.  It must have
+///   the same rank as RView's rank + 1, and its entries must be assignable to
+///   those of RView.
+template <class ExecSpace, class RView, class XView>
+void nrminf(const ExecSpace& space, const RView& R, const XView& X) {
+  static_assert(Kokkos::is_execution_space_v<ExecSpace>,
                 "KokkosBlas::nrminf: space is not an execution space instance");
-  static_assert(Kokkos::is_view_v<RV>,
+  static_assert(Kokkos::is_view_v<RView>,
                 "KokkosBlas::nrminf: "
                 "R is not a Kokkos::View.");
-  static_assert(Kokkos::is_view_v<XMV>,
+  static_assert(Kokkos::is_view_v<XView>,
                 "KokkosBlas::nrminf: "
                 "X is not a Kokkos::View.");
-  static_assert(Kokkos::SpaceAccessibility<execution_space, typename XMV::memory_space>::accessible,
-                "KokkosBlas::nrminf: X is not accessible from execution_space");
-  static_assert(std::is_same<typename RV::value_type, typename RV::non_const_value_type>::value,
+  static_assert(Kokkos::SpaceAccessibility<ExecSpace, typename XView::memory_space>::accessible,
+                "KokkosBlas::nrminf: X is not accessible from ExecSpace");
+  static_assert(!std::is_const_v<typename RView::value_type>,
                 "KokkosBlas::nrminf: R is const.  "
                 "It must be nonconst, because it is an output argument "
                 "(we have to be able to write to its entries).");
-  static_assert(((RV::rank == 0) && (XMV::rank == 1)) || ((RV::rank == 1) && (XMV::rank == 2)),
+  static_assert(((RView::rank == 0) && (XView::rank == 1)) || ((RView::rank == 1) && (XView::rank == 2)),
                 "KokkosBlas::nrminf: "
-                "RV and XMV must either have rank 0 and 1 or rank 1 and 2.");
+                "RView and XView must either have rank 0 and 1 or rank 1 and 2.");
 
   using mag_type =
-      typename KokkosKernels::Details::InnerProductSpaceTraits<typename XMV::non_const_value_type>::mag_type;
-  static_assert(std::is_same<typename RV::value_type, mag_type>::value,
+      typename KokkosKernels::Details::InnerProductSpaceTraits<typename XView::non_const_value_type>::mag_type;
+  static_assert(std::is_same_v<typename RView::value_type, mag_type>,
                 "KokkosBlas::nrminf: R must have the magnitude type of"
                 "the xvectors value_type it is an output argument "
                 "(we have to be able to write to its entries).");
 
   // Check compatibility of dimensions at run time.
   // Only run the check when ranks assumptions are fulfiled
-  if constexpr ((RV::rank == 1) && (XMV::rank == 2)) {
+  if constexpr ((RView::rank == 1) && (XView::rank == 2)) {
     if (X.extent(1) != R.extent(0)) {
       std::ostringstream os;
       os << "KokkosBlas::nrminf (MV): Dimensions of R and X do not match: "
@@ -110,23 +109,24 @@ void nrminf(const execution_space& space, const RV& R, const XMV& X,
     }
   }
 
-  using UnifiedXLayout  = typename KokkosKernels::Impl::GetUnifiedLayout<XMV>::array_layout;
-  using UnifiedRVLayout = typename KokkosKernels::Impl::GetUnifiedLayoutPreferring<RV, UnifiedXLayout>::array_layout;
-  using UnifiedRVDevice =
-      std::conditional_t<Kokkos::SpaceAccessibility<Kokkos::HostSpace, typename RV::memory_space>::assignable,
-                         Kokkos::HostSpace, execution_space>;
+  using UnifiedXLayout = typename KokkosKernels::Impl::GetUnifiedLayout<XView>::array_layout;
+  using UnifiedRViewLayout =
+      typename KokkosKernels::Impl::GetUnifiedLayoutPreferring<RView, UnifiedXLayout>::array_layout;
+  using UnifiedRViewDevice =
+      std::conditional_t<Kokkos::SpaceAccessibility<Kokkos::HostSpace, typename RView::memory_space>::assignable,
+                         Kokkos::HostSpace, ExecSpace>;
 
-  // Create unmanaged versions of the input Views.  RV and XMV may be
+  // Create unmanaged versions of the input Views.  RView and XView may be
   // rank 1 or rank 2.
-  using RV_Internal  = Kokkos::View<typename RV::non_const_data_type, UnifiedRVLayout, UnifiedRVDevice,
-                                   Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
-  using XMV_Internal = Kokkos::View<typename XMV::const_data_type, UnifiedXLayout, execution_space,
-                                    Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
+  using RView_Internal = Kokkos::View<typename RView::non_const_data_type, UnifiedRViewLayout, UnifiedRViewDevice,
+                                      Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
+  using XView_Internal =
+      Kokkos::View<typename XView::const_data_type, UnifiedXLayout, ExecSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
 
-  RV_Internal R_internal  = KokkosKernels::Impl::unificationCast<RV_Internal>(R);
-  XMV_Internal X_internal = KokkosKernels::Impl::unificationCast<XMV_Internal>(X);
+  RView_Internal R_internal = KokkosKernels::Impl::unificationCast<RView_Internal>(R);
+  XView_Internal X_internal = KokkosKernels::Impl::unificationCast<XView_Internal>(X);
 
-  Impl::NrmInf<execution_space, RV_Internal, XMV_Internal>::nrminf(space, R_internal, X_internal);
+  Impl::NrmInf<ExecSpace, RView_Internal, XView_Internal>::nrminf(space, R_internal, X_internal);
 }
 
 /// \brief R(j) = nrminf(X(i,j))
@@ -134,13 +134,14 @@ void nrminf(const execution_space& space, const RV& R, const XMV& X,
 /// Replace each entry in R with the nrminfolute value (magnitude) of the
 /// corresponding entry in X.
 ///
-/// \tparam RV rank-1 or rank-2 Kokkos::View specialization.
-/// \tparam XMV rank-1 or rank-2 Kokkos::View specialization.  It must have
-///   the same rank as RV's rank + 1, and its entries must be assignable to
-///   those of RV.
-template <class RV, class XMV>
-void nrminf(const RV& R, const XMV& X, typename std::enable_if<Kokkos::is_view_v<RV>, int>::type = 0) {
-  nrminf(typename XMV::execution_space{}, R, X);
+/// \tparam RView rank-1 or rank-2 Kokkos::View specialization.
+/// \tparam XView rank-1 or rank-2 Kokkos::View specialization.  It must have
+///   the same rank as RView's rank + 1, and its entries must be assignable to
+///   those of RView.
+template <class RView, class XView>
+  requires Kokkos::is_view_v<RView>
+void nrminf(const RView& R, const XView& X) {
+  nrminf(typename XView::execution_space{}, R, X);
 }
 
 }  // namespace KokkosBlas
