@@ -142,7 +142,7 @@ buildSparseMatrixFromLocalCrsViews(const Teuchos::RCP<const Tpetra::Map<LocalOrd
       "Tpetra::BinaryIO::checkRowPtrRange",
       Kokkos::RangePolicy<host_execution_space>(0, localNumRows + 1),
       KOKKOS_LAMBDA(const size_t i, unsigned long long& overflowCount) {
-        if (rowPtrHost(i) > static_cast<unsigned long long>(std::numeric_limits<rowptr_value_type>::max())) {
+        if (rowPtrHost(i) > static_cast<unsigned long long>(Kokkos::finite_max_v<rowptr_value_type>)) {
           ++overflowCount;
         }
       },
@@ -621,7 +621,7 @@ void BinaryIO<Scalar, LocalOrdinal, GlobalOrdinal, Node>::writeDenseFile(const s
   using host_execution_space = Kokkos::DefaultHostExecutionSpace;
   auto localXDevice          = X.getLocalViewDevice(Tpetra::Access::ReadOnly);
   auto localXHost            = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), localXDevice);
-  Kokkos::View<Scalar*, Kokkos::HostSpace> localValues("Tpetra::BinaryIO::denseLocalValues", Details::binaryIOCheckedSize(localCount, "dense local row count"));
+  Kokkos::View<Scalar*, Kokkos::HostSpace> localValues(Kokkos::ViewAllocateWithoutInitializing("Tpetra::BinaryIO::denseLocalValues"), Details::binaryIOCheckedSize(localCount, "dense local row count"));
   for (size_t j = 0; j < X.getNumVectors(); ++j) {
     const unsigned long long columnOffset = static_cast<unsigned long long>(j) * globalLength + globalOffset;
     Kokkos::parallel_for(
@@ -671,7 +671,7 @@ BinaryIO<Scalar, LocalOrdinal, GlobalOrdinal, Node>::readDenseFile(const std::st
   using host_execution_space                = Kokkos::DefaultHostExecutionSpace;
   auto localFileXDevice                     = fileX->getLocalViewDevice(Tpetra::Access::OverwriteAll);
   auto localFileXHost                       = Kokkos::create_mirror_view(localFileXDevice);
-  Kokkos::View<Scalar*, Kokkos::HostSpace> localValues("Tpetra::BinaryIO::denseLocalValues", Details::binaryIOCheckedSize(fileLocalCount, "dense local row count"));
+  Kokkos::View<Scalar*, Kokkos::HostSpace> localValues(Kokkos::ViewAllocateWithoutInitializing("Tpetra::BinaryIO::denseLocalValues"), Details::binaryIOCheckedSize(fileLocalCount, "dense local row count"));
 
   for (size_t j = 0; j < fileX->getNumVectors(); ++j) {
     const unsigned long long columnOffset = static_cast<unsigned long long>(j) * globalLength + fileGlobalOffset;
@@ -788,7 +788,7 @@ void BinaryIO<Scalar, LocalOrdinal, GlobalOrdinal, Node>::writeSparseFile(const 
   auto localColumns = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), globalColumnsDevice);
 
   auto localValuesImpl = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), localMatrix.values);
-  Kokkos::View<Scalar*, Kokkos::HostSpace> localValues("Tpetra::BinaryIO::localValues", localNnzSize);
+  Kokkos::View<Scalar*, Kokkos::HostSpace> localValues(Kokkos::ViewAllocateWithoutInitializing("Tpetra::BinaryIO::localValues"), localNnzSize);
   Kokkos::parallel_for(
       "Tpetra::BinaryIO::copyLocalValues",
       Kokkos::RangePolicy<host_execution_space>(0, localNnzSize),
@@ -881,7 +881,7 @@ BinaryIO<Scalar, LocalOrdinal, GlobalOrdinal, Node>::readSparseFile(const std::s
   const unsigned long long localNnz64 = localRowPtr(localNumRows);
   const size_t localNnz               = Details::binaryIOCheckedSize(localNnz64, "local sparse entry count");
   Kokkos::View<GlobalOrdinal*, Kokkos::HostSpace> globalColumns("Tpetra::BinaryIO::globalColumns", localNnz);
-  Kokkos::View<Scalar*, Kokkos::HostSpace> values("Tpetra::BinaryIO::values", localNnz);
+  Kokkos::View<Scalar*, Kokkos::HostSpace> values(Kokkos::ViewAllocateWithoutInitializing("Tpetra::BinaryIO::values"), localNnz);
   Details::binaryIOReadArrayCollective(filename, header.columnIndicesOffset, globalColumns.data(), localNnz64, nnzStart, comm);
   Details::binaryIOReadArrayCollective(filename, header.valuesOffset, values.data(), localNnz64, nnzStart, comm);
 

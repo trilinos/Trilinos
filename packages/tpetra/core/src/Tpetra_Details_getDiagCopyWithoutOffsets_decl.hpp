@@ -110,13 +110,13 @@ struct CrsMatrixGetDiagCopyFunctor {
 
  private:
   //! 1-D Kokkos::View into which to store the matrix's diagonal.
-  DiagType D_;
+  const DiagType& D_;
   //! Local part of the Tpetra row Map.
-  LocalMapType rowMap_;
+  const LocalMapType& rowMap_;
   //! Local part of the Tpetra column Map.
-  LocalMapType colMap_;
+  const LocalMapType& colMap_;
   //! The sparse matrix from which to get the diagonal.
-  CrsMatrixType A_;
+  const CrsMatrixType& A_;
 };
 
 /// \brief Given a locally indexed, local sparse matrix, and
