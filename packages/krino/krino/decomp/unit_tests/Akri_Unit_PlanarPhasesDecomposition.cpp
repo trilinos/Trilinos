@@ -60,7 +60,8 @@ public:
       const Edge_Degeneracy_Handling edgeDegeneracyHandling,
       const std::optional<bool> cutSharpFeaturesBeforeSurfaces,
       const BoundingBoxMeshStructureType meshStructure,
-      const std::optional<double> edgeTol = std::nullopt)
+      const std::optional<double> edgeTol = std::nullopt,
+      const std::optional<double> captureLengthScale = std::nullopt)
       : myBBoxMesh(elemTopology, MPI_COMM_WORLD)
   {
     stk::mesh::MetaData & meta = myBBoxMesh.meta_data();
@@ -69,7 +70,8 @@ public:
     CDFEM_Support & cdfemSupport = CDFEM_Support::get(meta);
     cdfemSupport.set_coords_field(meta.coordinate_field());
     cdfemSupport.set_cdfem_edge_degeneracy_handling(edgeDegeneracyHandling);
-    if (edgeTol) cdfemSupport.set_cdfem_edge_tol(*edgeTol);
+    if (edgeTol) cdfemSupport.set_capture_tolerance(CaptureTolerance::relative(*edgeTol));
+    if (captureLengthScale) cdfemSupport.set_capture_length_scale(*captureLengthScale);
     if (cutSharpFeaturesBeforeSurfaces)
       cdfemSupport.set_cut_sharp_features_before_surfaces(*cutSharpFeaturesBeforeSurfaces);
     cdfemSupport.register_cdfem_snap_displacements_field();
@@ -287,14 +289,14 @@ void expect_octagon_phase_volumes(const stk::topology elemTopology,
 // leaves are cut only by the interfaces that cross them; without, every plane crossing a leaf
 // cuts it, also where it is no interface.
 
-TEST(OctagonTet4Decomposition, onlyCuttingWithoutSharpFeaturesFirst_exactPhaseVolumes)
+TEST(HeavyOctagonTet4Decomposition, onlyCuttingWithoutSharpFeaturesFirst_exactPhaseVolumes)
 {
   expect_octagon_phase_volumes(stk::topology::TETRAHEDRON_4, onlyCutting, false);
 }
 
 // Without the sharp features cut first, every plane crossing a leaf cuts it, fake crossings too:
 // the count of them sees them.
-TEST(OctagonTet4Decomposition, onlyCuttingWithoutSharpFeaturesFirst_cutsFakeCrossings)
+TEST(HeavyOctagonTet4Decomposition, onlyCuttingWithoutSharpFeaturesFirst_cutsFakeCrossings)
 {
   PlanarPhasesDecomposition decomposition(
       BoundingBoxMesh::BoundingBoxType(
@@ -309,17 +311,17 @@ TEST(OctagonTet4Decomposition, onlyCuttingWithoutSharpFeaturesFirst_cutsFakeCros
   EXPECT_LT(0u, decomposition.num_fake_crossings_cut());
 }
 
-TEST(OctagonTet4Decomposition, onlyCuttingWithSharpFeaturesFirst_exactPhaseVolumes)
+TEST(HeavyOctagonTet4Decomposition, onlyCuttingWithSharpFeaturesFirst_exactPhaseVolumes)
 {
   expect_octagon_phase_volumes(stk::topology::TETRAHEDRON_4, onlyCutting, true);
 }
 
-TEST(OctagonTet4Decomposition, snapping_exactPhaseVolumes)
+TEST(HeavyOctagonTet4Decomposition, snapping_exactPhaseVolumes)
 {
   expect_octagon_phase_volumes(stk::topology::TETRAHEDRON_4, snapping, std::nullopt);
 }
 
-TEST(OctagonTet4Decomposition, snappingWithoutSharpFeaturesFirst_exactPhaseVolumes)
+TEST(HeavyOctagonTet4Decomposition, snappingWithoutSharpFeaturesFirst_exactPhaseVolumes)
 {
   expect_octagon_phase_volumes(stk::topology::TETRAHEDRON_4, snapping, false);
 }
@@ -351,7 +353,7 @@ TEST(OctagonTri3Decomposition, snappingWithoutSharpFeaturesFirst_exactPhaseVolum
 // the interfaces cross leaves beyond their uncaptured sharp features (by 6e-3 in a phase volume).
 constexpr double cubicMeshTol = 1.e-6;
 
-TEST(OctagonTet4CubicMeshDecomposition, snappingWithoutSharpFeaturesFirst_exactPhaseVolumes)
+TEST(HeavyOctagonTet4CubicMeshDecomposition, snappingWithoutSharpFeaturesFirst_exactPhaseVolumes)
 {
   expect_octagon_phase_volumes(stk::topology::TETRAHEDRON_4,
       snapping,
@@ -361,7 +363,7 @@ TEST(OctagonTet4CubicMeshDecomposition, snappingWithoutSharpFeaturesFirst_exactP
       cubicMeshTol);
 }
 
-TEST(OctagonTet4CubicMeshDecomposition, snapping_phaseVolumesNearlyExact)
+TEST(HeavyOctagonTet4CubicMeshDecomposition, snapping_phaseVolumesNearlyExact)
 {
   expect_octagon_phase_volumes(stk::topology::TETRAHEDRON_4,
       snapping,
@@ -371,7 +373,7 @@ TEST(OctagonTet4CubicMeshDecomposition, snapping_phaseVolumesNearlyExact)
       cubicMeshTol);
 }
 
-TEST(OctagonTet4CubicMeshDecomposition, onlyCuttingWithoutSharpFeaturesFirst_exactPhaseVolumes)
+TEST(HeavyOctagonTet4CubicMeshDecomposition, onlyCuttingWithoutSharpFeaturesFirst_exactPhaseVolumes)
 {
   expect_octagon_phase_volumes(stk::topology::TETRAHEDRON_4,
       onlyCutting,
@@ -385,7 +387,7 @@ TEST(OctagonTet4CubicMeshDecomposition, onlyCuttingWithoutSharpFeaturesFirst_exa
 // again beside a node that captures it, as the sharp edge through the node crosses a leaf face
 // beside it, is that node: cut, it was moved off the sharp edge by the tolerance (by 3e-5 in a
 // phase volume here).
-TEST(OctagonTet4CubicMeshDecomposition, snappingWithSnapEdgeTolerance_phaseVolumesNearlyExact)
+TEST(HeavyOctagonTet4CubicMeshDecomposition, snappingWithSnapEdgeTolerance_phaseVolumesNearlyExact)
 {
   expect_octagon_phase_volumes(stk::topology::TETRAHEDRON_4,
       snapping,
@@ -399,7 +401,7 @@ TEST(OctagonTet4CubicMeshDecomposition, snappingWithSnapEdgeTolerance_phaseVolum
 // On a coarser mesh, a cut of a sharp-edge crossing splits leaves into new faces, one of which
 // another sharp edge crosses inside it: that crossing is cut in a later round (left uncut, a leaf
 // with three phases took the volume of one, by 2e-3).
-TEST(OctagonTet4CubicMeshDecomposition,
+TEST(HeavyOctagonTet4CubicMeshDecomposition,
     snappingWithSnapEdgeToleranceOnCoarserMesh_phaseVolumesNearlyExact)
 {
   expect_octagon_phase_volumes(stk::topology::TETRAHEDRON_4,
@@ -411,10 +413,43 @@ TEST(OctagonTet4CubicMeshDecomposition,
       0.05);
 }
 
-TEST(OctagonTet4CubicMeshDecomposition, onlyCuttingWithSharpFeaturesFirst_phaseVolumesNearlyExact)
+TEST(HeavyOctagonTet4CubicMeshDecomposition, onlyCuttingWithSharpFeaturesFirst_phaseVolumesNearlyExact)
 {
   expect_octagon_phase_volumes(
       stk::topology::TETRAHEDRON_4, onlyCutting, true, CUBIC_BOUNDING_BOX_MESH, 0.25, cubicMeshTol);
+}
+
+// Two phases split by the plane x = 0.004, beside the nodes on x = 0 of a cubic tet mesh of the unit cube
+// [-0.5,0.5]^3 (not BCC, whose edges between cell centers cross the plane away from the nodes).  Every edge crossing
+// the plane has a node on x = 0, and crosses it at most sqrt(3) times 0.004 = 0.0069 from that node.
+// - With a capture length scale of 1, the tolerance (0.01) is that length on every edge, so on meshes of either size
+//   the nodes capture the crossings, and the phases meet at x = 0.
+// - Relative to the edges, the crossings are more than 0.01 of each edge from the node (0.016 of an edge 0.25 long
+//   along x), so the plane is cut where it is.
+double phase0_volume_beside_plane_of_nodes(const double meshSize, const std::optional<double> captureLengthScale)
+{
+  const BoundingBoxMesh::BoundingBoxType domain(stk::math::Vector3d(-0.5, -0.5, -0.5), stk::math::Vector3d(0.5, 0.5, 0.5));
+  PlanarPhasesDecomposition decomposition(domain,
+      meshSize,
+      stk::topology::TETRAHEDRON_4,
+      2,
+      onlyCutting,
+      std::nullopt,
+      CUBIC_BOUNDING_BOX_MESH,
+      0.01,
+      captureLengthScale);
+  const std::vector<LevelSetFunction> levelSets{
+      [](const stk::math::Vector3d &) { return 0.; }, [](const stk::math::Vector3d & x) { return 0.004 - x[0]; }};
+  return decomposition.decompose_and_measure_phase_volumes(levelSets)[0];
+}
+
+TEST(PlanarPhasesCaptureLengthScale, planeBesideNodesWithinTheLength_capturedOnMeshesOfEitherSize)
+{
+  for (const double meshSize : {0.25, 0.125})
+  {
+    EXPECT_NEAR(0.5, phase0_volume_beside_plane_of_nodes(meshSize, 1.), 1.e-12) << "mesh size " << meshSize;
+    EXPECT_NEAR(0.504, phase0_volume_beside_plane_of_nodes(meshSize, std::nullopt), 1.e-12) << "mesh size " << meshSize;
+  }
 }
 
 } // namespace krino

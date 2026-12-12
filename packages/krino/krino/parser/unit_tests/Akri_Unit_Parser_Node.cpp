@@ -624,6 +624,25 @@ TEST(YamlParseErrorMessage, QuotedStarPatterns_Parse)
   EXPECT_EQ("*", YAML::Load("subdomains:\n- \"*\"\n")["subdomains"][0].as<std::string>());
 }
 
+// A boolean is on or off as well as true or false, yes or no, 1 or 0, in any case.
+TEST_F(ParserNodeTest, BooleanOnOrOff_trueOrFalse)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  for (const std::string value : {"on", "ON", "On", "true", "yes", "1"})
+  {
+    bool result = false;
+    EXPECT_TRUE(load_node("flag: " + value).get_if_present("flag", result)) << value;
+    EXPECT_TRUE(result) << value;
+  }
+  for (const std::string value : {"off", "OFF", "false", "no", "0"})
+  {
+    bool result = true;
+    EXPECT_TRUE(load_node("flag: " + value).get_if_present("flag", result)) << value;
+    EXPECT_FALSE(result) << value;
+  }
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+}
+
 #else
 
 TEST(ParserNodeTest, YamlSupportNotEnabled)
@@ -634,4 +653,5 @@ TEST(ParserNodeTest, YamlSupportNotEnabled)
 #endif
 
 } // namespace
+
 } // namespace krino

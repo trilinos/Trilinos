@@ -264,14 +264,8 @@ namespace panzer {
   panzer::createIntrepid2Basis<DEV,double,double>(                            \
       const std::string, int, const Teuchos::RCP<const shards::CellTopology> &);
 
-#if defined(PHX_DEPRECATED_DEVICE_AS_EXECUTION_SPACE)
-#define PANZER_INSTANTIATE_INTREPID2_BASIS(SPACE)                             \
-  PANZER_INSTANTIATE_INTREPID2_BASIS_FOR(SPACE::device_type)                  \
-  PANZER_INSTANTIATE_INTREPID2_BASIS_FOR(SPACE)
-#else
 #define PANZER_INSTANTIATE_INTREPID2_BASIS(SPACE)                             \
   PANZER_INSTANTIATE_INTREPID2_BASIS_FOR(SPACE::device_type)
-#endif
 
 #if defined(KOKKOS_ENABLE_SERIAL)
 PANZER_INSTANTIATE_INTREPID2_BASIS(Kokkos::Serial)
@@ -299,12 +293,9 @@ PANZER_INSTANTIATE_INTREPID2_BASIS(Kokkos::SYCL)
 //
 // Phalanx computes PHX_MEMORY_SPACE_IS_NOT_EXECUTION_SPACE_MEMORY_SPACE for
 // exactly this question, and because the memory space is always either the
-// execution space's own or Kokkos::SharedSpace, it is exact.  Not needed in
-// the deprecated mode, where PHX::Device is an execution space and so already
-// instantiated above.  The static_assert is a backstop: nothing should be able
-// to reach it.
-#if defined(PHX_MEMORY_SPACE_IS_NOT_EXECUTION_SPACE_MEMORY_SPACE) &&          \
-    !defined(PHX_DEPRECATED_DEVICE_AS_EXECUTION_SPACE)
+// execution space's own or Kokkos::SharedSpace, it is exact.  The
+// static_assert is a backstop: nothing should be able to reach it.
+#if defined(PHX_MEMORY_SPACE_IS_NOT_EXECUTION_SPACE_MEMORY_SPACE)
 static_assert(!std::is_same<PHX::MemorySpace,
                             PHX::ExecutionSpace::memory_space>::value,
               "panzer: PHX::Device would repeat one of the instantiations "

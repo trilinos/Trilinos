@@ -10,6 +10,8 @@
 #include <map>
 
 #include <Akri_AnalyticSurfaceInterfaceGeometry.hpp>
+#include <Akri_SurfaceDomains.hpp>
+#include <Akri_MeshFacetedSurface.hpp>
 #include <Akri_MultipleEdgeCrossings.hpp>
 #include <Akri_CubitJournal.hpp>
 #include <Akri_SharpFeatureIntersectionPoints.hpp>
@@ -21,7 +23,11 @@
 #include <Akri_ElementCutterUtils.hpp>
 #include <Akri_Element_Intersections.hpp>
 #include <Akri_MathUtil.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_ElementMeasures.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_MeshFieldAccess.hpp>
+#include <Akri_StkMeshEntities.hpp>
+#include <Akri_TopologyData.hpp>
 #include <Akri_NodalBoundingBox.hpp>
 #include <Akri_ParametricElementLibrary.hpp>
 #include <Akri_PhaseTag.hpp>
@@ -31,6 +37,8 @@
 #include <Akri_SimplexGradient.hpp>
 #include <Akri_SnapInfo.hpp>
 #include <Akri_Surface.hpp>
+#include <Akri_UncrossedElementSign.hpp>
+#include <Akri_FieldRef.hpp>
 
 namespace krino {
 
@@ -38,22 +46,6 @@ static int surface_sign_at_position(const Surface & surface, const stk::math::Ve
 {
   const double phi = surface.point_signed_distance(pt);
   return sign(phi);
-}
-
-static int compute_uncrossed_element_sign(const Surface & surface, const std::vector<stk::math::Vector3d> & elemNodesCoords)
-{
-  // Can't just test centroid due to curved penetrating surfaces
-  double signedDistWithMaxMag = 0.;
-  for (auto & nodeCoords : elemNodesCoords)
-  {
-    const double nodeSignedDist = surface.point_signed_distance(nodeCoords);
-    if (std::abs(nodeSignedDist) > std::abs(signedDistWithMaxMag))
-      signedDistWithMaxMag = nodeSignedDist;
-  }
-  const double centroidSignedDist = surface.point_signed_distance(compute_element_centroid(elemNodesCoords));
-  if (std::abs(centroidSignedDist) > std::abs(signedDistWithMaxMag))
-    signedDistWithMaxMag = centroidSignedDist;
-  return signedDistWithMaxMag < 0. ? -1 : 1;
 }
 
 // The vertices of the element: all its nodes if it is linear.  A quadratic element is cut as the
@@ -72,14 +64,16 @@ static bool does_any_surface_have_sharp_features(const std::vector<const Surface
   return false;
 }
 
-SurfaceElementCutter::SurfaceElementCutter(const stk::mesh::BulkData & mesh,
+SurfaceElementCutter::SurfaceElementCutter(std::shared_ptr<const DomainInfo> domainInfo,
+  const stk::mesh::BulkData & mesh,
   const FieldRef coordsField,
   stk::mesh::Entity element,
   const std::vector<const Surface *> & surfaces,
   const std::vector<int8_t> & elementSigns,
   const bool mightHaveInteriorOrFaceCrossings,
   const double edgeTol)
-: myParametricElem(AuxMetaData::get(mesh.mesh_meta_data()).parametric_element_library().get_parametric_element(mesh.bucket(element).topology())),
+: ElementCutter(std::move(domainInfo)),
+  myParametricElem(AuxMetaData::get(mesh.mesh_meta_data()).parametric_element_library().get_parametric_element(mesh.bucket(element).topology())),
   mySurfaces(surfaces),
   myElementSigns(elementSigns),
   myMightHaveInteriorOrFaceCrossings(mightHaveInteriorOrFaceCrossings),
@@ -98,7 +92,7 @@ std::vector<InterfaceID> SurfaceElementCutter::get_sorted_cutting_interfaces() c
 }
 
 std::vector<int> SurfaceElementCutter::get_interface_signs_based_on_crossings(const std::vector<stk::math::Vector3d> & /*elemNodesCoords*/,
-    const std::vector<const std::vector<int> *> & /*elemNodesSnappedDomains*/) const
+    const std::vector<const DomainsOfPoint *> & /*elemNodesSnappedDomains*/) const
 {
   unsigned numInterfaces = 0;
   for (size_t i=0; i<myElementSigns.size(); ++i)
@@ -118,10 +112,12 @@ const Surface & SurfaceElementCutter::get_surface(const InterfaceID interface) c
   return *mySurfaces[lsIndex];
 }
 
-int SurfaceElementCutter::interface_sign_for_uncrossed_element(const InterfaceID interface, const std::vector<stk::math::Vector3d> & elemNodesParamCoords) const
+int SurfaceElementCutter::interface_sign_for_uncrossed_element(const InterfaceID interface,
+    const std::vector<stk::math::Vector3d> & elemNodesParamCoords,
+    const std::vector<bool> & isNodeOnInterface) const
 {
   const std::vector<stk::math::Vector3d> elemNodesCoords = parametric_to_global_coordinates(elemNodesParamCoords);
-  return compute_uncrossed_element_sign(get_surface(interface), elemNodesCoords);
+  return uncrossed_element_sign(get_surface(interface), elemNodesCoords, isNodeOnInterface);
 }
 
 // The domains of the points of rank intPtRank (2 on a face, 3 inside a tet) of surface iSurf: the
@@ -131,42 +127,86 @@ static std::vector<int> intersection_domains(const int intPtRank, const int iSur
   return std::vector<int>(intPtRank, iSurf);
 }
 
-static void append_intersections(const std::vector<int> & sortedDomains,
+static void append_intersections(const DomainsOfPoint & domains,
     const std::vector<stk::math::Vector3d> & intParamCoords,
     std::vector<ElementIntersection> & intersections)
 {
   for (auto & intPt : intParamCoords)
-    intersections.emplace_back(intPt, sortedDomains);
+    intersections.emplace_back(intPt, domains);
 }
 
-// The domains of a point of one surface (that surface once per codimension), with each other surface
-// that the point at location is on, within distanceTol, added once: so its codimension
-// (sharp_feature_codimension) stays the same for two surfaces.  The distances are truncated at
-// distanceTol, so a faceted surface only searches its facets that near.
-static std::vector<int> domains_with_every_surface_point_is_on(const std::vector<int> & sortedDomains,
+// The intersections of surface iSurf with the simplex (a triangle, or a tetrahedron), each with its domains: a faceted
+// surface with domains labels each point with the sharp feature it is on, and filters it by those; any other surface
+// labels its points by the surface, once for each sharp feature that meets there (intersection_domains).
+template <size_t NVERTICES>
+static void append_surface_simplex_intersections(const DomainInfo & domainInfo,
+    const std::array<stk::math::Vector3d, NVERTICES> & simplexCoords,
+    const int iSurf,
+    const Surface & surface,
+    const ElementIntersectionPointFilter & intersectionPointFilter,
+    std::vector<ElementIntersection> & intersections)
+{
+  static_assert(NVERTICES == 3 || NVERTICES == 4);
+  std::vector<stk::math::Vector3d> intParamCoords;
+  if (const MeshFacetedSurface * faceted = faceted_surface_with_domains(surface, domainInfo.spatial_dimension()))
+  {
+    std::vector<int> featureDomains;
+    if constexpr (NVERTICES == 4)
+      faceted->fill_tetrahedon_intersection_parametric_coordinates_and_domains(simplexCoords, intParamCoords, featureDomains);
+    else
+      faceted->fill_triangle_intersection_parametric_coordinates_and_domains(simplexCoords, intParamCoords, featureDomains);
+    for (size_t k = 0; k < intParamCoords.size(); ++k)
+    {
+      const DomainsOfPoint domains = domains_of_point_on_feature(domainInfo, iSurf, featureDomains[k]);
+      if (intersectionPointFilter(domains)) intersections.emplace_back(intParamCoords[k], domains);
+    }
+    return;
+  }
+
+  const int intPtRank = NVERTICES - 1;
+  const DomainsOfPoint domains =
+      domains_of_point_from_sorted_surfaces_with_repeats(domainInfo, intersection_domains(intPtRank, iSurf));
+  if (!intersectionPointFilter(domains)) return;
+  if constexpr (NVERTICES == 4)
+    surface.fill_tetrahedon_intersection_parametric_coordinates(simplexCoords, intParamCoords);
+  else
+    surface.fill_triangle_intersection_parametric_coordinates(simplexCoords, intParamCoords);
+  append_intersections(domains, intParamCoords, intersections);
+}
+
+static bool is_on_one_surface(const DomainInfo & domainInfo, const DomainsOfPoint & domains)
+{
+  return sorted_surfaces_of_domains(domainInfo, domains).size() == 1;
+}
+
+// The domains of a point of one surface, with the patch of each other surface that the point at
+// location is on, within distanceTol, added: so its codimension stays the same for two surfaces
+// (merged_domains_of_point).  The distances are truncated at distanceTol, so a faceted surface only
+// searches its facets that near.
+static DomainsOfPoint domains_with_every_surface_point_is_on(const DomainInfo & domainInfo,
+    const DomainsOfPoint & domains,
     const stk::math::Vector3d & location,
     const double distanceTol,
     const std::vector<const Surface *> & surfaces)
 {
-  std::vector<int> domains = sortedDomains;
+  const int pointSurface = domainInfo.surface(domains.get_sorted_domains().front());
+  std::vector<DomainId> patchesOfOtherSurfaces;
   const double farFieldDistance = 2. * distanceTol;
   for (int iSurf = 0; iSurf < int(surfaces.size()); ++iSurf)
-    if (iSurf != sortedDomains.front() &&
+    if (iSurf != pointSurface &&
         std::abs(surfaces[iSurf]->possibly_truncated_point_signed_distance(location, distanceTol, farFieldDistance)) <= distanceTol)
-      domains.push_back(iSurf);
-  std::sort(domains.begin(), domains.end());
-  return domains;
+      patchesOfOtherSurfaces.push_back(
+          patch_of_point_on_surface(domainInfo, iSurf, *surfaces[iSurf], location).get_sorted_domains().front());
+  if (patchesOfOtherSurfaces.empty()) return domains;
+  constexpr int patchCodimension = 1;
+  return merged_domains_of_point(domainInfo, domains, DomainsOfPoint(patchesOfOtherSurfaces, patchCodimension));
 }
 
 // Whether the points with these domains are on the same surfaces, with the same codimension.
-static bool have_same_surfaces_and_codimension(const std::vector<int> & sortedDomains0, const std::vector<int> & sortedDomains1)
+static bool have_same_surfaces_and_codimension(const DomainInfo & domainInfo, const DomainsOfPoint & domains0, const DomainsOfPoint & domains1)
 {
-  if (sharp_feature_codimension(sortedDomains0) != sharp_feature_codimension(sortedDomains1)) return false;
-  std::vector<int> surfaces0 = sortedDomains0;
-  std::vector<int> surfaces1 = sortedDomains1;
-  surfaces0.erase(std::unique(surfaces0.begin(), surfaces0.end()), surfaces0.end());
-  surfaces1.erase(std::unique(surfaces1.begin(), surfaces1.end()), surfaces1.end());
-  return surfaces0 == surfaces1;
+  return domains0.get_codimension() == domains1.get_codimension() &&
+      sorted_surfaces_of_domains(domainInfo, domains0) == sorted_surfaces_of_domains(domainInfo, domains1);
 }
 
 // As put_intersection_points_on_every_surface_they_are_on does for the points of the mesh, for the
@@ -175,7 +215,8 @@ static bool have_same_surfaces_and_codimension(const std::vector<int> & sortedDo
 // onSurfaceTol times the size of the simplex, and of those that are then the same, only the first
 // is kept.
 template <size_t NVERTICES>
-static void put_simplex_intersections_on_every_surface_they_are_on(const std::array<stk::math::Vector3d, NVERTICES> & simplexCoords,
+static void put_simplex_intersections_on_every_surface_they_are_on(const DomainInfo & domainInfo,
+    const std::array<stk::math::Vector3d, NVERTICES> & simplexCoords,
     const std::vector<const Surface *> & surfaces,
     const double onSurfaceTol,
     const size_t firstIntersection,
@@ -189,13 +230,13 @@ static void put_simplex_intersections_on_every_surface_they_are_on(const std::ar
 
   for (size_t i = firstIntersection; i < intersections.size(); ++i)
   {
-    std::vector<int> & domains = intersections[i].sortedDomains;
-    if (domains.front() != domains.back()) continue;
+    if (!is_on_one_surface(domainInfo, intersections[i].domains)) continue;
     const stk::math::Vector3d & pCoords = intersections[i].parametricCoords;
     stk::math::Vector3d location = simplexCoords[0];
     for (size_t n = 1; n < NVERTICES; ++n)
       location += pCoords[n - 1] * (simplexCoords[n] - simplexCoords[0]);
-    domains = domains_with_every_surface_point_is_on(domains, location, onSurfaceTol * simplexSize, surfaces);
+    intersections[i].domains =
+        domains_with_every_surface_point_is_on(domainInfo, intersections[i].domains, location, onSurfaceTol * simplexSize, surfaces);
   }
 
   size_t numKept = firstIntersection;
@@ -204,7 +245,7 @@ static void put_simplex_intersections_on_every_surface_they_are_on(const std::ar
     bool isRepeat = false;
     for (size_t k = firstIntersection; !isRepeat && k < numKept; ++k)
     {
-      isRepeat = have_same_surfaces_and_codimension(intersections[i].sortedDomains, intersections[k].sortedDomains);
+      isRepeat = have_same_surfaces_and_codimension(domainInfo, intersections[i].domains, intersections[k].domains);
       for (size_t n = 0; isRepeat && n + 1 < NVERTICES; ++n)
         isRepeat = std::abs(intersections[i].parametricCoords[n] - intersections[k].parametricCoords[n]) <= onSurfaceTol;
     }
@@ -215,7 +256,8 @@ static void put_simplex_intersections_on_every_surface_they_are_on(const std::ar
 }
 
 static void
-fill_tetrahedron_intersections(const std::vector<stk::math::Vector3d> & elementNodeCoords,
+fill_tetrahedron_intersections(const DomainInfo & domainInfo,
+    const std::vector<stk::math::Vector3d> & elementNodeCoords,
     const std::vector<const Surface *> & surfaces,
     const ElementIntersectionPointFilter & intersectionPointFilter,
     const double onSurfaceTol,
@@ -223,19 +265,14 @@ fill_tetrahedron_intersections(const std::vector<stk::math::Vector3d> & elementN
 {
   STK_ThrowAssert(elementNodeCoords.size() >= 4);
   const std::array<stk::math::Vector3d,4> tetNodeCoordinates = {{elementNodeCoords[0], elementNodeCoords[1], elementNodeCoords[2], elementNodeCoords[3]}};
-  std::vector<stk::math::Vector3d> intParamCoords;
   const size_t firstIntersection = intersections.size();
   for (size_t i=0; i<surfaces.size(); ++i)
-  {
-    const std::vector<int> sortedDomains = intersection_domains(3, i);
-    if (!intersectionPointFilter(sortedDomains)) continue;
-    surfaces[i]->fill_tetrahedon_intersection_parametric_coordinates(tetNodeCoordinates, intParamCoords);
-    append_intersections(sortedDomains, intParamCoords, intersections);
-  }
-  put_simplex_intersections_on_every_surface_they_are_on(tetNodeCoordinates, surfaces, onSurfaceTol, firstIntersection, intersections);
+    append_surface_simplex_intersections(domainInfo, tetNodeCoordinates, i, *surfaces[i], intersectionPointFilter, intersections);
+  put_simplex_intersections_on_every_surface_they_are_on(domainInfo, tetNodeCoordinates, surfaces, onSurfaceTol, firstIntersection, intersections);
 }
 
-static void fill_triangle_intersections(const std::vector<stk::math::Vector3d> & elementNodeCoords,
+static void fill_triangle_intersections(const DomainInfo & domainInfo,
+    const std::vector<stk::math::Vector3d> & elementNodeCoords,
     const std::vector<const Surface *> & surfaces,
     const ElementIntersectionPointFilter & intersectionPointFilter,
     const double onSurfaceTol,
@@ -243,16 +280,10 @@ static void fill_triangle_intersections(const std::vector<stk::math::Vector3d> &
 {
   STK_ThrowAssert(elementNodeCoords.size() >= 3);
   const std::array<stk::math::Vector3d,3> triNodeCoordinates = {{elementNodeCoords[0], elementNodeCoords[1], elementNodeCoords[2]}};
-  std::vector<stk::math::Vector3d> intParamCoords;
   const size_t firstIntersection = intersections.size();
   for (size_t i=0; i<surfaces.size(); ++i)
-  {
-    const std::vector<int> sortedDomains = intersection_domains(2, i);
-    if (!intersectionPointFilter(sortedDomains)) continue;
-    surfaces[i]->fill_triangle_intersection_parametric_coordinates(triNodeCoordinates, intParamCoords);
-    append_intersections(sortedDomains, intParamCoords, intersections);
-  }
-  put_simplex_intersections_on_every_surface_they_are_on(triNodeCoordinates, surfaces, onSurfaceTol, firstIntersection, intersections);
+    append_surface_simplex_intersections(domainInfo, triNodeCoordinates, i, *surfaces[i], intersectionPointFilter, intersections);
+  put_simplex_intersections_on_every_surface_they_are_on(domainInfo, triNodeCoordinates, surfaces, onSurfaceTol, firstIntersection, intersections);
 }
 
 void SurfaceElementCutter::fill_interior_intersections(
@@ -264,10 +295,10 @@ void SurfaceElementCutter::fill_interior_intersections(
     const stk::topology baseTopology = myParametricElem.get_topology().base();
     if (baseTopology == stk::topology::TETRAHEDRON_4)
       fill_tetrahedron_intersections(
-          myElementNodeCoords, mySurfaces, intersectionPointFilter, myEdgeCrossingTol, intersections);
+          get_domain_info(), myElementNodeCoords, mySurfaces, intersectionPointFilter, myEdgeCrossingTol, intersections);
     else if (baseTopology == stk::topology::TRIANGLE_3_2D || baseTopology == stk::topology::TRIANGLE_3)
       fill_triangle_intersections(
-          myElementNodeCoords, mySurfaces, intersectionPointFilter, myEdgeCrossingTol, intersections);
+          get_domain_info(), myElementNodeCoords, mySurfaces, intersectionPointFilter, myEdgeCrossingTol, intersections);
     else
       STK_ThrowErrorMsg("Unexepected topology " << baseTopology.name());
   }
@@ -287,16 +318,10 @@ void SurfaceElementCutter::append_triangle_intersections(
     const ElementIntersectionPointFilter & intersectionPointFilter,
     std::vector<ElementIntersection> & intersections) const
 {
-  std::vector<stk::math::Vector3d> intParamCoords;
   const size_t firstIntersection = intersections.size();
   for (size_t i=0; i<mySurfaces.size(); ++i)
-  {
-    const std::vector<int> sortedDomains = intersection_domains(2, i);
-    if (!intersectionPointFilter(sortedDomains)) continue;
-    mySurfaces[i]->fill_triangle_intersection_parametric_coordinates(triCoords, intParamCoords);
-    append_intersections(sortedDomains, intParamCoords, intersections);
-  }
-  put_simplex_intersections_on_every_surface_they_are_on(triCoords, mySurfaces, myEdgeCrossingTol, firstIntersection, intersections);
+    append_surface_simplex_intersections(get_domain_info(), triCoords, i, *mySurfaces[i], intersectionPointFilter, intersections);
+  put_simplex_intersections_on_every_surface_they_are_on(get_domain_info(), triCoords, mySurfaces, myEdgeCrossingTol, firstIntersection, intersections);
 }
 
 void SurfaceElementCutter::fill_tetrahedron_face_interior_intersections(const std::array<stk::math::Vector3d,3> & faceNodeParamCoords,
@@ -327,9 +352,15 @@ std::pair<int, double> SurfaceElementCutter::interface_edge_crossing_sign_and_po
   return surface.compute_intersection_with_segment(parametric_to_global_coordinates(edgeNodeCoords[0]), parametric_to_global_coordinates(edgeNodeCoords[1]), myEdgeCrossingTol);
 }
 
-bool SurfaceElementCutter::interface_has_sharp_features(const InterfaceID interface) const
+DomainsOfPoint SurfaceElementCutter::domains_of_interface_crossing(const InterfaceID interface,
+    const stk::math::Vector3d & globalCoords) const
 {
-  return get_surface(interface).has_sharp_features();
+  return patch_of_point_on_surface(get_domain_info(), interface.first_ls(), get_surface(interface), globalCoords);
+}
+
+bool SurfaceElementCutter::interface_has_identified_sharp_features(const InterfaceID interface) const
+{
+  return get_surface(interface).has_identified_sharp_features();
 }
 
 void SurfaceElementCutter::fill_multiple_edge_crossing_positions(const InterfaceID interface,
@@ -355,7 +386,8 @@ stk::math::Vector3d SurfaceElementCutter::parametric_to_global_coordinates(const
   return pt;
 }
 
-static void append_surface_edge_intersection_points(const stk::mesh::BulkData & mesh,
+static void append_surface_edge_intersection_points(const DomainInfo & domainInfo,
+    const stk::mesh::BulkData & mesh,
     const FieldRef coordsField,
     const std::vector<Edge> & edgesToIntersect,
     const InterfaceID interface,
@@ -365,19 +397,29 @@ static void append_surface_edge_intersection_points(const stk::mesh::BulkData & 
     std::vector<IntersectionPoint> & intersectionPoints)
 {
   const bool intersectionPointIsOwned = true;
-  std::vector<int> intersectionPointSortedDomains;
-  interface.fill_sorted_domains(intersectionPointSortedDomains);
   const int dim = mesh.mesh_meta_data().spatial_dimension();
   std::vector<stk::mesh::Entity> intersectionPointNodes;
+  // A faceted surface with domains labels each crossing with the patch it is on, so its points are filtered by those
+  // once found; any other surface's crossings are all on its one patch, so they are filtered before they are found.
+  const bool isPatchOfEachCrossing = faceted_surface_with_domains(surface, domainInfo.spatial_dimension()) != nullptr;
+  std::vector<int> intersectionPointSortedDomains;
+  interface.fill_sorted_domains(intersectionPointSortedDomains);
+  const DomainsOfPoint surfaceDomains = isPatchOfEachCrossing ?
+      DomainsOfPoint() :
+      domains_of_point_from_sorted_surfaces_with_repeats(domainInfo, intersectionPointSortedDomains);
   for (auto & edge : edgesToIntersect)
   {
     fill_edge_nodes(edge, intersectionPointNodes);
-    if (intersectionPointFilter(intersectionPointNodes, intersectionPointSortedDomains))
-    {
-      const auto [crossingSign, interfaceLoc] = surface.compute_intersection_with_segment(get_vector_field(mesh, coordsField, intersectionPointNodes[0], dim), get_vector_field(mesh, coordsField, intersectionPointNodes[1], dim), edgeCrossingTol);
-      if (crossingSign != 0)
-        intersectionPoints.emplace_back(intersectionPointIsOwned, intersectionPointNodes, std::vector<double>{1.-interfaceLoc, interfaceLoc}, intersectionPointSortedDomains);
-    }
+    if (!isPatchOfEachCrossing && !intersectionPointFilter(intersectionPointNodes, surfaceDomains)) continue;
+    const stk::math::Vector3d x0 = get_vector_field(mesh, coordsField, intersectionPointNodes[0], dim);
+    const stk::math::Vector3d x1 = get_vector_field(mesh, coordsField, intersectionPointNodes[1], dim);
+    const auto [crossingSign, interfaceLoc] = surface.compute_intersection_with_segment(x0, x1, edgeCrossingTol);
+    if (crossingSign == 0) continue;
+    const DomainsOfPoint domains = isPatchOfEachCrossing ?
+        patch_of_point_on_surface(domainInfo, interface.first_ls(), surface, (1. - interfaceLoc) * x0 + interfaceLoc * x1) :
+        surfaceDomains;
+    if (isPatchOfEachCrossing && !intersectionPointFilter(intersectionPointNodes, domains)) continue;
+    intersectionPoints.emplace_back(intersectionPointIsOwned, intersectionPointNodes, std::vector<double>{1.-interfaceLoc, interfaceLoc}, domains);
   }
 }
 
@@ -388,7 +430,8 @@ static void append_surface_edge_intersection_points(const stk::mesh::BulkData & 
 // each of them.  Of the points that are then the same (the same stencil nodes, surfaces and
 // codimension, with weights within onSurfaceTol), only the first is kept.  This depends only on where
 // the surfaces are, not on whether their facets match.
-static void put_intersection_points_on_every_surface_they_are_on(const stk::mesh::BulkData & mesh,
+static void put_intersection_points_on_every_surface_they_are_on(const DomainInfo & domainInfo,
+    const stk::mesh::BulkData & mesh,
     const FieldRef coordsField,
     const std::vector<const Surface *> & surfaces,
     const size_t firstPoint,
@@ -401,8 +444,7 @@ static void put_intersection_points_on_every_surface_they_are_on(const stk::mesh
   for (size_t i = firstPoint; i < intersectionPoints.size(); ++i)
   {
     const IntersectionPoint & point = intersectionPoints[i];
-    const std::vector<int> & domains = point.get_sorted_domains();
-    if (domains.front() != domains.back()) continue;
+    if (!is_on_one_surface(domainInfo, point.get_domains())) continue;
 
     stk::math::Vector3d location = stk::math::Vector3d::ZERO;
     for (size_t n = 0; n < point.get_nodes().size(); ++n)
@@ -413,8 +455,9 @@ static void put_intersection_points_on_every_surface_they_are_on(const stk::mesh
         stencilSize = std::max(stencilSize,
             (get_vector_field(mesh, coordsField, node0, dim) - get_vector_field(mesh, coordsField, node1, dim)).length());
 
-    const std::vector<int> newDomains = domains_with_every_surface_point_is_on(domains, location, onSurfaceTol * stencilSize, surfaces);
-    if (newDomains.size() > domains.size())
+    const DomainsOfPoint newDomains =
+        domains_with_every_surface_point_is_on(domainInfo, point.get_domains(), location, onSurfaceTol * stencilSize, surfaces);
+    if (newDomains != point.get_domains())
       intersectionPoints[i] = IntersectionPoint(point.is_owned(), point.get_nodes(), point.get_weights(), newDomains);
   }
 
@@ -445,11 +488,11 @@ static void put_intersection_points_on_every_surface_they_are_on(const stk::mesh
     {
       if (isRepeat[points[a]]) continue;
       const auto stencilA = sorted_stencil(intersectionPoints[points[a]]);
-      const std::vector<int> & domainsA = intersectionPoints[points[a]].get_sorted_domains();
+      const DomainsOfPoint & domainsA = intersectionPoints[points[a]].get_domains();
       for (size_t b = a + 1; b < points.size(); ++b)
       {
         if (isRepeat[points[b]] ||
-            !have_same_surfaces_and_codimension(intersectionPoints[points[b]].get_sorted_domains(), domainsA))
+            !have_same_surfaces_and_codimension(domainInfo, intersectionPoints[points[b]].get_domains(), domainsA))
           continue;
         const auto stencilB = sorted_stencil(intersectionPoints[points[b]]);
         bool isSamePlace = true;
@@ -474,22 +517,21 @@ static void put_intersection_points_on_every_surface_they_are_on(const stk::mesh
 // The multiple crossings of the surface with the mesh edges, as cutting leaves them
 // (multiple_crossing_positions_to_cut, with the edge as its own extent): without the close crossings,
 // and with those near an end at that end, with the end tolerance of a surface with sharp features
-// only if they are cut.
-static void append_surface_multiple_edge_intersection_points(const stk::mesh::BulkData & mesh,
+// only if they are cut and some were identified.
+static void append_surface_multiple_edge_intersection_points(const DomainInfo & domainInfo,
+    const stk::mesh::BulkData & mesh,
     const FieldRef coordsField,
     const std::vector<Edge> & edgesToIntersect,
     const InterfaceID interface,
     const Surface & surface,
     const double edgeCrossingTol,
-    const double edgeTol,
+    const CaptureTolerance & captureTolerance,
     const bool sharpFeaturesAreCut,
     std::vector<IntersectionPoint> & intersectionPoints)
 {
-  const double endTol =
-      multiple_crossing_end_tolerance(sharpFeaturesAreCut && surface.has_sharp_features(), edgeTol);
+  const CaptureTolerance endTolerance =
+      multiple_crossing_end_tolerance(sharpFeaturesAreCut && surface.has_identified_sharp_features(), captureTolerance);
   const bool intersectionPointIsOwned = true;
-  std::vector<int> intersectionPointSortedDomains;
-  interface.fill_sorted_domains(intersectionPointSortedDomains);
   const int dim = mesh.mesh_meta_data().spatial_dimension();
   std::vector<stk::mesh::Entity> intersectionPointNodes;
   std::vector<double> crossingPositions;
@@ -500,13 +542,12 @@ static void append_surface_multiple_edge_intersection_points(const stk::mesh::Bu
     const stk::math::Vector3d x1 = get_vector_field(mesh, coordsField, intersectionPointNodes[1], dim);
     fill_multiple_segment_crossings(surface, x0, x1, edgeCrossingTol, crossingPositions);
     if (crossingPositions.empty()) continue;
-    const double length = (x1 - x0).length();
     for (const double position :
-        multiple_crossing_positions_to_cut(crossingPositions, x0, x1, edgeTol * length, endTol * length))
+        multiple_crossing_positions_to_cut(crossingPositions, x0, x1, captureTolerance, endTolerance, std::nullopt))
       intersectionPoints.emplace_back(intersectionPointIsOwned,
           intersectionPointNodes,
           std::vector<double>{1. - position, position},
-          intersectionPointSortedDomains);
+          patch_of_point_on_surface(domainInfo, interface.first_ls(), surface, (1. - position) * x0 + position * x1));
   }
 }
 
@@ -545,6 +586,24 @@ void AnalyticSurfaceInterfaceGeometry::set_elements_to_intersect_and_prepare_to_
     Surface * nonConstSurface = const_cast<Surface*>(surface);
     nonConstSurface->prepare_to_compute(myTime, nodeBbox, 0.); // Setup including communication of facets that are within this processors narrow band
   }
+  prepare_domain_info(mesh.mesh_meta_data().spatial_dimension());
+}
+
+DomainInfo AnalyticSurfaceInterfaceGeometry::build_domain_info(const unsigned spatialDim) const
+{
+  DomainInfoBuilder builder(spatialDim);
+  for (size_t i = 0; i < mySurfaces.size(); ++i)
+    add_domains_of_surface(builder, i, *mySurfaces[i]);
+  return builder.build();
+}
+
+std::vector<size_t> AnalyticSurfaceInterfaceGeometry::domain_revisions() const
+{
+  std::vector<size_t> revisions;
+  revisions.reserve(mySurfaces.size());
+  for (const Surface * surface : mySurfaces)
+    revisions.push_back(domains_revision_of_surface(*surface));
+  return revisions;
 }
 
 void AnalyticSurfaceInterfaceGeometry::set_node_signs(NodeToSignsMap & nodesToSigns) const
@@ -556,7 +615,7 @@ void AnalyticSurfaceInterfaceGeometry::set_node_signs_from_surfaces(const stk::m
     const std::vector<stk::mesh::Selector> & perSurfaceElementSelector,
     const NodeToCapturedDomainsMap & nodesToCapturedDomains) const
 {
-  myNodesToSigns = determine_node_signs(mesh, get_coordinates_field(mesh), get_mesh_parent_element_selector(), perSurfaceElementSelector, mySurfaces, nodesToCapturedDomains);
+  myNodesToSigns = determine_node_signs(mesh, get_coordinates_field(mesh), get_mesh_parent_element_selector(), perSurfaceElementSelector, mySurfaces, get_domain_info(), nodesToCapturedDomains);
 }
 
 void AnalyticSurfaceInterfaceGeometry::prepare_to_decompose_elements(const stk::mesh::BulkData & mesh,
@@ -597,7 +656,7 @@ static bool element_has_possibly_cut_edge(stk::topology elemTopology, const std:
   const unsigned numEdges = elemTopology.num_edges();
   for(unsigned i=0; i < numEdges; ++i)
   {
-    const unsigned * edgeNodeOrdinals = get_edge_node_ordinals(elemTopology, i);
+    const NodeOrdinals edgeNodeOrdinals = get_edge_node_ordinals(elemTopology, i);
     if (edge_is_possibly_cut({{elemNodeCoords[edgeNodeOrdinals[0]], elemNodeCoords[edgeNodeOrdinals[1]]}}, {{elemNodeDist[edgeNodeOrdinals[0]], elemNodeDist[edgeNodeOrdinals[1]]}}))
       return true;
   }
@@ -739,7 +798,7 @@ AnalyticSurfaceInterfaceGeometry::AnalyticSurfaceInterfaceGeometry(const stk::me
     myCdfemSupport(cdfemSupport),
     myPhaseSupport(phaseSupport)
 {
-  myEdgeCrossingTol = std::min(1.e-6, 0.1*cdfemSupport.get_snapper().get_edge_tolerance());
+  myEdgeCrossingTol = cdfemSupport.get_capture_tolerance().crossing_search_precision();
   STK_ThrowRequireMsg(myEdgeCrossingTol > 0., "Invalid minimum edge crossing tolerance " << myEdgeCrossingTol);
 }
 
@@ -801,7 +860,7 @@ std::vector<IntersectionPoint> AnalyticSurfaceInterfaceGeometry::get_edge_inters
     InterfaceID interface(i,i);
     if (i==0 || mySurfaceElementSelectors[i] != mySurfaceElementSelectors[i-1])
       edgesToIntersect = get_edges_of_selected_elements(mesh, mySurfaceElementSelectors[i], myElementsToIntersect);
-    append_surface_edge_intersection_points(mesh, coordsField, edgesToIntersect, interface, *mySurfaces[i], myEdgeCrossingTol, intersectionPointFilter, intersectionPoints);
+    append_surface_edge_intersection_points(get_domain_info(), mesh, coordsField, edgesToIntersect, interface, *mySurfaces[i], myEdgeCrossingTol, intersectionPointFilter, intersectionPoints);
   }
   return intersectionPoints;
 }
@@ -820,34 +879,34 @@ std::vector<IntersectionPoint> AnalyticSurfaceInterfaceGeometry::get_all_edge_in
     if (i == 0 || mySurfaceElementSelectors[i] != mySurfaceElementSelectors[i - 1])
       edgesToIntersect =
           get_edges_of_selected_elements(mesh, mySurfaceElementSelectors[i], myElementsToIntersect);
-    append_surface_multiple_edge_intersection_points(mesh,
+    append_surface_multiple_edge_intersection_points(get_domain_info(), mesh,
         coordsField,
         edgesToIntersect,
         interface,
         *mySurfaces[i],
         myEdgeCrossingTol,
-        myCdfemSupport.get_snapper().get_edge_tolerance(),
+        myCdfemSupport.get_capture_tolerance(),
         myCdfemSupport.cuts_sharp_features(),
         intersectionPoints);
   }
   return intersectionPoints;
 }
 
-bool AnalyticSurfaceInterfaceGeometry::node_is_on_sharp_featured_interface(
+std::optional<double> AnalyticSurfaceInterfaceGeometry::distance_from_sharp_featured_interface(
     const stk::mesh::BulkData & mesh,
     const stk::mesh::Entity node,
-    const InterfaceID interface,
-    const double tol) const
+    const InterfaceID interface) const
 {
   if (!myMightHaveInteriorOrFaceCrossings || interface.first_ls() != interface.second_ls())
-    return false;
+    return std::nullopt;
   const Surface & surface = *mySurfaces[interface.first_ls()];
   const stk::math::Vector3d x = get_vector_field(
       mesh, get_coordinates_field(mesh), node, mesh.mesh_meta_data().spatial_dimension());
-  return std::abs(surface.point_signed_distance(x)) <= tol;
+  return std::abs(surface.point_signed_distance(x));
 }
 
 static void append_intersection_points_from_within_elements_and_owned_faces(ParametricElementLibrary & parametricElemLibrary,
+    const std::shared_ptr<const DomainInfo> & domainInfo,
     const stk::mesh::BulkData & mesh,
     const FieldRef coordsField,
     const std::vector<stk::mesh::Entity> & elementsToIntersect,
@@ -861,7 +920,7 @@ static void append_intersection_points_from_within_elements_and_owned_faces(Para
   const std::vector<int8_t> emptyElementSigns; // Is it ok to omit signs for intersection points?
   for (auto element : elementsToIntersect)
   {
-    const SurfaceElementCutter elementCutter(mesh, coordsField, element, surfaces, emptyElementSigns, mightHaveInteriorOrFaceCrossings, edgeCrossingTol);
+    const SurfaceElementCutter elementCutter(domainInfo, mesh, coordsField, element, surfaces, emptyElementSigns, mightHaveInteriorOrFaceCrossings, edgeCrossingTol);
     for (size_t i=0; i<surfaces.size(); ++i)
     {
       if (surfaceElementSelectors[i](mesh.bucket(element)))
@@ -894,10 +953,11 @@ void AnalyticSurfaceInterfaceGeometry::append_element_intersection_points(const 
     InterfaceID interface(i,i);
     if (i==0 || mySurfaceElementSelectors[i] != mySurfaceElementSelectors[i-1])
       edgesToIntersect = get_edges_of_selected_elements(mesh, mySurfaceElementSelectors[i], myElementsToIntersect);
-    append_surface_edge_intersection_points(mesh, coordsField, edgesToIntersect, interface, *mySurfaces[i], myEdgeCrossingTol, intersectionPointFilter, intersectionPoints);
+    append_surface_edge_intersection_points(get_domain_info(), mesh, coordsField, edgesToIntersect, interface, *mySurfaces[i], myEdgeCrossingTol, intersectionPointFilter, intersectionPoints);
   }
 
   append_intersection_points_from_within_elements_and_owned_faces(parametricElemLibrary,
+      get_shared_domain_info(),
       mesh,
       coordsField,
       myElementsToIntersect,
@@ -907,7 +967,7 @@ void AnalyticSurfaceInterfaceGeometry::append_element_intersection_points(const 
       myEdgeCrossingTol,
       intersectionPointFilter,
       intersectionPoints);
-  put_intersection_points_on_every_surface_they_are_on(mesh, coordsField, mySurfaces, firstPoint, myEdgeCrossingTol, intersectionPoints);
+  put_intersection_points_on_every_surface_they_are_on(get_domain_info(), mesh, coordsField, mySurfaces, firstPoint, myEdgeCrossingTol, intersectionPoints);
 }
 
 static int determine_element_sign_from_node_signs(const StkMeshEntities & elemNodes,
@@ -1118,7 +1178,7 @@ std::unique_ptr<ElementCutter> AnalyticSurfaceInterfaceGeometry::build_element_c
             does_element_reach_other_side_between_its_nodes_on_surface(
                 mesh, coordsField, element, myNodesToSigns, i, *mySurfaces[i], elementSigns[i])))
       elementSigns[i] = 0;
-  cutter.reset( new SurfaceElementCutter(mesh, coordsField, element, mySurfaces, elementSigns, myMightHaveInteriorOrFaceCrossings, myEdgeCrossingTol) );
+  cutter.reset( new SurfaceElementCutter(get_shared_domain_info(), mesh, coordsField, element, mySurfaces, elementSigns, myMightHaveInteriorOrFaceCrossings, myEdgeCrossingTol) );
   return cutter;
 }
 

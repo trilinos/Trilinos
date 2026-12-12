@@ -15,7 +15,7 @@
 #include <Akri_Facet.hpp>
 #include <Akri_FacetCoordinates.hpp>
 #include <Akri_MeshFacetedSurface.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshChecks.hpp>
 #include <Akri_NodeToCapturedDomains.hpp>
 #include <Akri_Phase_Support.hpp>
 #include <Akri_Snap.hpp>
@@ -28,6 +28,7 @@
 #include <stk_mesh/base/SkinBoundary.hpp>
 #include <stk_util/parallel/Parallel.hpp>
 #include <memory>
+#include <Akri_FieldRef.hpp>
 
 namespace krino {
 

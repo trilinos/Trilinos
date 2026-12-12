@@ -19,12 +19,25 @@ TRIBITS_ADD_EXECUTABLE(
     NOEXEPREFIX NOEXESUFFIX
     TESTONLYLIBS krino_unit_test_utils_lib)
 
+# Tests in suites named Heavy* (the decompositions of faceted surfaces with sharp features, and their invariance to
+# ids and processors) take most of the time of these tests: about a minute in an optimized build on 4 processors, and
+# over 10 minutes in a debug build.  So they run in a test of their own, on 4 processors only, and only in optimized
+# builds.  (Sierra's tests run them in every build.)  Put a test that takes seconds in a Heavy suite.
 TRIBITS_ADD_TEST(krino_decomp_utest
     NAME Krino_Basic
-    ARGS "--gtest_filter=-*Random*:*Study*"
+    ARGS "--gtest_filter=-*Random*:*Study*:Heavy*"
     COMM serial mpi
     NUM_MPI_PROCS 1-4
     NOEXEPREFIX NOEXESUFFIX)
+
+IF (NOT ${PROJECT_NAME}_ENABLE_DEBUG)
+  TRIBITS_ADD_TEST(krino_decomp_utest
+      NAME Krino_Decomposition_Heavy
+      ARGS "--gtest_filter=Heavy*-*Random*:*Study*"
+      COMM mpi
+      NUM_MPI_PROCS 4
+      NOEXEPREFIX NOEXESUFFIX)
+ENDIF()
 
 TRIBITS_ADD_TEST(krino_decomp_utest
     NAME Krino_Robustness

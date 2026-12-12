@@ -10,7 +10,9 @@
 
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_FieldRef.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_MeshFieldAccess.hpp>
+#include <Akri_MeshModification.hpp>
 #include <Akri_MeshSpecs.hpp>
 #include <Akri_StkMeshFixture.hpp>
 #include <Akri_SurfaceNodalNormal.hpp>

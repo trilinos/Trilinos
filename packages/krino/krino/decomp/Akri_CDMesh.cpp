@@ -29,7 +29,16 @@
 #include <Akri_InterfaceGeometry.hpp>
 #include <Akri_Intersection_Points.hpp>
 #include <Akri_MeshDiagnostics.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_ElementMeasures.hpp>
+#include <Akri_MeshChecks.hpp>
+#include <Akri_MeshCommunication.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_MeshDebug.hpp>
+#include <Akri_MeshModification.hpp>
+#include <Akri_MeshOwnership.hpp>
+#include <Akri_MeshParts.hpp>
+#include <Akri_StkMeshEntities.hpp>
+#include <Akri_TopologyData.hpp>
 #include <Akri_MeshQuality.hpp>
 #include <Akri_ParallelErrorMessage.hpp>
 #include <Akri_ParametricElementLibrary.hpp>
@@ -63,6 +72,7 @@
 #include <stk_util/parallel/CommSparse.hpp>
 #include <stk_util/parallel/ParallelReduce.hpp> // Needed for all_reduce_max
 #include <stk_util/parallel/ParallelReduceBool.hpp>
+#include <stk_mesh/base/FEMHelpers.hpp>
 namespace krino{
 
 CDMesh & CDMesh::get_decomposed_mesh(stk::mesh::BulkData & mesh)
@@ -251,7 +261,7 @@ static bool any_node_was_snapped(const std::vector<stk::mesh::Entity> & nodes,
   for (auto && node : nodes)
   {
     const auto iter = nodesToCapturedDomains.find(node);
-    if (iter != nodesToCapturedDomains.end() && !iter->second.empty())
+    if (iter != nodesToCapturedDomains.end() && !iter->second.is_empty())
       return true;
   }
   return false;
@@ -408,10 +418,8 @@ void CDMesh::snap_and_update_fields_and_captured_domains(const InterfaceGeometry
   if (cdfemSnapField.valid())
     fill_child_node_stencils_for_all_interfaces(stk_bulk(), get_child_edge_node_part(), get_parent_node_ids_field(), get_parent_node_weights_field(), childNodeStencils);
 
-  const double minIntPtWeightForEstimatingCutQuality = get_snapper().get_edge_tolerance();
-  // No snap moves a node to within the edge tolerance of the entity of the other nodes of its point
+  // No snap moves a node to within the capture tolerance of the entity of the other nodes of its point
   // (an edge, a face or an element), which would make an edge smaller than the tolerance.
-  const double minWeightAtNodeForSnapping = get_snapper().get_edge_tolerance();
 
   const stk::mesh::Selector decomposedParentElementSelector = get_decomposed_cdfem_parent_element_selector(get_active_part(), my_cdfem_support, my_phase_support);
   const stk::mesh::Selector potentialParentElementSelector = get_potential_cdfem_parent_element_selector(get_active_part(), my_cdfem_support);
@@ -423,9 +431,9 @@ void CDMesh::snap_and_update_fields_and_captured_domains(const InterfaceGeometry
       interfaceGeometry,
       my_cdfem_support.get_global_ids_are_parallel_consistent(),
       my_cdfem_support.get_snapping_sharp_feature_angle_in_degrees(),
-      minIntPtWeightForEstimatingCutQuality,
+      get_capture_tolerance(),
       my_cdfem_support.get_max_edge_snap(),
-      minWeightAtNodeForSnapping,
+      get_capture_tolerance(),
       my_cdfem_support.get_snap_selection());
 
   linearize_quadratic_edges_with_snapped_vertex_nodes(stk_bulk(), snapFields, potentialParentElementSelector, nodesToCapturedDomains);
@@ -442,6 +450,17 @@ void CDMesh::snap_and_update_fields_and_captured_domains(const InterfaceGeometry
     snap_fields_using_interpolation(stk_bulk(), my_aux_meta.active_part(), my_cdfem_support.get_coords_field(), cdfemSnapField, postSnapInterpFields);
     apply_snapping_to_children_of_snapped_nodes(childNodeStencils, postSnapInterpFields, nodesToCapturedDomains);
   }
+}
+
+const DomainInfo & CDMesh::get_domain_info() const
+{
+  STK_ThrowRequireMsg(myDomainInfo, "The DomainInfo of a CDMesh is set by the steps given the interface geometry.");
+  return *myDomainInfo;
+}
+
+void CDMesh::set_domain_info(const InterfaceGeometry & interfaceGeometry)
+{
+  myDomainInfo = interfaceGeometry.get_shared_domain_info();
 }
 
 int
@@ -465,6 +484,7 @@ CDMesh::decompose_mesh(const InterfaceGeometry & interfaceGeometry, const int st
       snap_and_update_fields_and_captured_domains(interfaceGeometry, nodesToCapturedDomains);
 
     interfaceGeometry.prepare_to_decompose_elements(mesh, nodesToCapturedDomains);
+    set_domain_info(interfaceGeometry);
   }
 
   {
@@ -916,7 +936,7 @@ CDMesh::find_or_build_midside_nodes(const stk::topology & elemTopo, const Mesh_E
   {
     for (unsigned iEdge=0; iEdge<elemTopo.num_edges(); ++iEdge)
     {
-      const unsigned * edgeLNN = get_edge_node_ordinals(elemTopo, iEdge);
+      const NodeOrdinals edgeLNN = get_edge_node_ordinals(elemTopo, iEdge);
       create_midside_node(&ownerMeshElem, subelemNodes[edgeLNN[0]], subelemNodes[edgeLNN[1]], elemNodes[edgeLNN[2]]);
     }
   }
@@ -1102,7 +1122,7 @@ static bool add_nodes_of_quadratic_elements_with_an_edge_between_stashed_vertice
     const NodeVec & elemNodes = element->get_nodes();
     for (unsigned iEdge = 0; iEdge < topology.num_edges(); ++iEdge)
     {
-      const unsigned * edgeNodeOrdinals = get_edge_node_ordinals(topology, iEdge);
+      const NodeOrdinals edgeNodeOrdinals = get_edge_node_ordinals(topology, iEdge);
       if (nodesOfElements.count(elemNodes[edgeNodeOrdinals[0]]->entity()) &&
           nodesOfElements.count(elemNodes[edgeNodeOrdinals[1]]->entity()))
       {
@@ -1801,6 +1821,7 @@ CDMesh::elem_io_part_changed(const ElementObj & elem) const
 bool
 CDMesh::triangulate(const InterfaceGeometry & interfaceGeometry)
 { /* %TRACE[ON]% */ Trace trace__("krino::Mesh::triangulate(InterfaceGeometry & interfaceGeometry)"); /* %TRACE% */
+  set_domain_info(interfaceGeometry);
   bool made_changes = false;
   for (auto && elem : elements)
   {
@@ -1814,6 +1835,7 @@ CDMesh::triangulate(const InterfaceGeometry & interfaceGeometry)
 void
 CDMesh::cut_sharp_features(const InterfaceGeometry & interfaceGeometry)
 {
+  set_domain_info(interfaceGeometry);
   if (!interfaceGeometry.might_have_interior_or_face_intersections())
     return;
 
@@ -1879,6 +1901,7 @@ void CDMesh::cut_multiple_edge_crossings_of_elements()
 void
 CDMesh::set_phase_of_uncut_elements(const InterfaceGeometry & interfaceGeometry)
 { /* %TRACE[ON]% */ Trace trace__("krino::Mesh::snap_nearby_intersections_to_nodes(void)"); /* %TRACE% */
+  set_domain_info(interfaceGeometry);
 
   const std::vector<Surface_Identifier> & surfaceIDs = interfaceGeometry.get_surface_identifiers();
   const bool oneLSPerPhase = my_phase_support.has_one_levelset_per_phase();
@@ -1910,10 +1933,11 @@ CDMesh::set_phase_of_uncut_elements(const InterfaceGeometry & interfaceGeometry)
 void
 CDMesh::snap_nearby_intersections_to_nodes(const InterfaceGeometry & interfaceGeometry, NodeToCapturedDomainsMap & domainsAtNodes)
 { /* %TRACE[ON]% */ Trace trace__("krino::Mesh::snap_nearby_intersections_to_nodes(void)"); /* %TRACE% */
+  set_domain_info(interfaceGeometry);
   stk::diag::TimeBlock timer__(my_timer_snap);
 
   const stk::mesh::Selector parentElementSelector = get_decomposed_cdfem_parent_element_selector(get_active_part(), my_cdfem_support, my_phase_support);
-  snap_to_node(stk_bulk(), parentElementSelector, interfaceGeometry, get_snapper(), domainsAtNodes);
+  snap_to_node(stk_bulk(), parentElementSelector, interfaceGeometry, get_capture_tolerance(), domainsAtNodes);
   for (auto && entry : domainsAtNodes)
   {
     const SubElementNode * node = get_mesh_node(stk_bulk().identifier(entry.first));
@@ -1929,6 +1953,7 @@ CDMesh::snap_nearby_intersections_to_nodes(const InterfaceGeometry & interfaceGe
 void
 CDMesh::decompose(const InterfaceGeometry & interfaceGeometry)
 { /* %TRACE[ON]% */ Trace trace__("krino::Mesh::decompose(void)"); /* %TRACE% */
+  set_domain_info(interfaceGeometry);
 
   if (my_cdfem_support.cut_sharp_features_before_surfaces()) cut_sharp_features(interfaceGeometry);
 
@@ -1944,7 +1969,7 @@ CDMesh::decompose(const InterfaceGeometry & interfaceGeometry)
     for (auto && elem : elements)
       if (elem->have_interface() && elem->get_cutter() &&
           elem->get_cutter()->might_have_interior_or_face_intersections())
-        elem->reset_leaf_interface_signs();
+        elem->reset_leaf_interface_signs(get_domain_info());
   }
 
   const std::vector<Surface_Identifier> & surfaceIDs = interfaceGeometry.get_surface_identifiers();
@@ -2008,7 +2033,7 @@ bool CDMesh::cut_sharp_feature_points(const int codimension)
   // near their shared edge, each reduced onto that edge, are within the edge tolerance of each
   // other on the same entity: they are one point.
   const size_t numNodesBefore = nodes.size();
-  share_and_insert_intersection_points(foundPoints, get_snapper().get_edge_tolerance());
+  share_and_insert_intersection_points(foundPoints, get_capture_tolerance());
   return stk::is_true_on_any_proc(stk_bulk().parallel(), nodes.size() != numNodesBefore);
 }
 
@@ -2032,8 +2057,7 @@ void CDMesh::cut_multiple_edge_crossings_in_rounds()
     if (0 == globalNumPoints) return;
     // A multiple edge crossing is a repeat only to roundoff, so that none is moved off its leaf
     // edge.
-    constexpr double roundoffTol = 1.e-12;
-    share_and_insert_intersection_points(foundPoints, roundoffTol);
+    share_and_insert_intersection_points(foundPoints, CaptureTolerance::roundoff());
   }
   if (0 == stk_bulk().parallel_rank())
     stk::RuntimeWarningAdHoc() << "Multiple edge crossings remain after " << maxNumRounds
@@ -2041,7 +2065,7 @@ void CDMesh::cut_multiple_edge_crossings_in_rounds()
 }
 
 void CDMesh::share_and_insert_intersection_points(
-    const std::vector<IntersectionPoint> & foundPoints, const double repeatTol)
+    const std::vector<IntersectionPoint> & foundPoints, const CaptureTolerance & repeatTolerance)
 {
   const stk::mesh::BulkData & mesh = stk_bulk();
   const size_t spatialDim = mesh.mesh_meta_data().spatial_dimension();
@@ -2089,8 +2113,9 @@ void CDMesh::share_and_insert_intersection_points(
                 buffer.pack(mesh.identifier(point.get_nodes()[i]));
                 buffer.pack(point.get_weights()[i]);
               }
-              buffer.pack(point.get_sorted_domains().size());
-              for (int domain : point.get_sorted_domains())
+              buffer.pack(point.get_domains().get_codimension());
+              buffer.pack(point.get_domains().get_sorted_domains().size());
+              for (const DomainId domain : point.get_domains().get_sorted_domains())
                 buffer.pack(domain);
             }
           }
@@ -2113,12 +2138,14 @@ void CDMesh::share_and_insert_intersection_points(
               pointNodes[i] = mesh.get_entity(stk::topology::NODE_RANK, nodeId);
               buffer.unpack(weights[i]);
             }
+            int codimension = 0;
+            buffer.unpack(codimension);
             size_t numDomains = 0;
             buffer.unpack(numDomains);
-            std::vector<int> domains(numDomains);
+            std::vector<DomainId> domains(numDomains);
             for (auto & domain : domains)
               buffer.unpack(domain);
-            give_to_elements_with_its_nodes(IntersectionPoint(false, pointNodes, weights, domains));
+            give_to_elements_with_its_nodes(IntersectionPoint(false, pointNodes, weights, DomainsOfPoint(domains, codimension)));
           }
         });
   }
@@ -2127,7 +2154,7 @@ void CDMesh::share_and_insert_intersection_points(
   {
     auto iter = pointsOfElements.find(elem.get());
     if (iter != pointsOfElements.end())
-      elem->insert_intersection_points(*this, iter->second, repeatTol);
+      elem->insert_intersection_points(*this, iter->second, repeatTolerance);
   }
 }
 
@@ -2718,7 +2745,7 @@ CDMesh::attach_existing_and_identify_missing_subelement_sides(
       {
         const stk::topology sideTopology = elemTopology.side_topology(s);
         const int parentSideId = get_parent_side_id_for_subelement_side(elemTopology, *subelem, s);
-        const stk::mesh::Entity parentSide = find_entity_by_ordinal(stkMesh, elem.entity(), sideTopology.rank(), parentSideId);
+        const stk::mesh::Entity parentSide = (parentSideId < 0) ? stk::mesh::Entity() : stk::mesh::get_side_entity_for_elem_side_pair(stkMesh, elem.entity(), parentSideId);
 
         const bool have_parent_side = stkMesh.is_valid(parentSide);
         const bool is_internal_side = parentSideId == -1;

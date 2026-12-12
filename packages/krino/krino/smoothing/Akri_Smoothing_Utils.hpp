@@ -17,10 +17,9 @@
 #include <functional>
 #include <unordered_map>
 #include <vector>
+#include <Akri_StkMeshEntities.hpp>
 
 namespace krino {
-
-struct StkMeshEntities;
 
 using DistributedEntityVector = DistributedQuantities<stk::mesh::Entity>;
 using GradientFilter = std::function<void(const stk::mesh::Entity, const stk::math::Vector3d &, stk::math::Vector3d &)>;

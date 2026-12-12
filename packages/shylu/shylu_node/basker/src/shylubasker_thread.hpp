@@ -43,7 +43,7 @@ namespace BaskerNS
     inline
     void init(Int _nthreads, Int _tasks, Int _lvls)
     {
-      //printf("THREADS BARRIER INIT, %d  \n", _nthreads);
+      //printf("THREADS BARRIER INIT, nthreads = %d, ntasks = %d, nlvls = %d\n", _nthreads,_tasks,_lvls);
 
       Finalize();
 
@@ -120,31 +120,31 @@ namespace BaskerNS
      Int num_threads_in_team,
      Int tug,
      Int lvl,
-     Int max_thread,
-     Int num_threads
+     bool partial_facto,
+     Int num_threads_tot
     )
     {
       Int task_id = (lvl*ntasks) + barrier_id;
       Int last_thread = (my_leader+num_threads_in_team)-1;
-      //printf("Enter Domain Barrier. leader=%d, num_threads_in_team=%d (%d:%d), my_id=%d, barrier_id=%d, tug=%d, lvl=%d -> task_id=%d, max_thread=%d\n",
-      //        my_leader, num_threads_in_team, my_leader,last_thread, my_id, barrier_id, tug, lvl, task_id, max_thread); fflush(stdout);
+      //printf("Enter Domain Barrier. leader=%d, num_threads_in_team=%d/%d (%d:%d), my_id=%d, barrier_id=%d, tug=%d, lvl=%d -> task_id=%d\n",
+      //        my_leader, num_threads_in_team,num_threads_tot, my_leader,last_thread, my_id, barrier_id, tug, lvl, task_id); fflush(stdout);
       #if 0 // debug
       if (token[my_id][task_id] == tug) {
         printf( "\n BarrierDomain already tug ??\n " );
         exit(0);
       }
       #endif
-      if (max_thread > 0) {
+      if (partial_facto) {
         // Partial Factorization
-        if (my_leader >= max_thread) {
+        if (my_leader >= num_threads_tot) {
           //right-half of tree, skip
-          //printf("> Enter Domain Barrier. leader=%d, num_threads_in_team=%d (%d:%d), my_id=%d, barrier_id=%d, tug=%d, lvl=%d -> task_id=%d, max_thread=%d, skip\n",
-          //        my_leader, num_threads_in_team, my_leader,last_thread, my_id, barrier_id, tug, lvl, task_id, max_thread); fflush(stdout);
+          //printf("> Enter Domain Barrier. leader=%d, num_threads_in_team=%d (%d:%d), my_id=%d, barrier_id=%d, tug=%d, lvl=%d -> task_id=%d, skip\n",
+          //        my_leader, num_threads_in_team, my_leader,last_thread, my_id, barrier_id, tug, lvl, task_id); fflush(stdout);
           return;
         }
-        if (last_thread == num_threads-1) {
+        if (num_threads_in_team == 2*num_threads_tot) {
           // root of tree, wait for half of threads
-          last_thread = (num_threads/2)-1;
+          last_thread = num_threads_tot-1;
         }
       }
       //printf("my_id=%d, my_leader=%d: set token[%d][%d] = %d, start checking %d .. %d ?\n", my_id,my_leader, my_id, task_id, tug, last_thread,my_leader); fflush(stdout);
@@ -155,10 +155,9 @@ namespace BaskerNS
         ///volatile Int ldp = token[dp][task];
         while(token[dp][task_id] != tug);
         //printf("kid: %d location: %d \n", my_id, token[dp][task_id]);
-
       }
-      //printf("Leave Domain Barrier. leader=%d, num_threads_in_team=%d (%d:%d), my_id=%d, task=%d, tug=%d, lvl=%d -> task_id=%d\n",
-      //        my_leader, num_threads_in_team, my_leader,last_thread, my_id, task, tug, lvl, task_id); fflush(stdout);
+      //printf("Leave Domain Barrier. leader=%d, num_threads_in_team=%d (%d:%d), my_id=%d, barrier_id=%d, tug=%d, lvl=%d -> task_id=%d\n",
+      //        my_leader, num_threads_in_team, my_leader,last_thread, my_id, barrier_id, tug, lvl, task_id); fflush(stdout);
     }//end Barrier_Domain
 
     inline

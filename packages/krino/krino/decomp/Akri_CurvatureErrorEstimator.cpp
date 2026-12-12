@@ -11,7 +11,7 @@
 #include <Akri_DiagWriter.hpp>
 #include <Akri_ErrorEstimateUtils.hpp>
 
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshConnectivity.hpp>
 #include <Akri_InterfaceGeometry.hpp>
 #include <stk_mesh/base/FieldParallel.hpp>
 #include <stk_util/util/ReportHandler.hpp>
@@ -42,15 +42,43 @@ void fill_interface_normals_of_elements_with_marked_nodes(const stk::mesh::BulkD
 
 }
 
-std::unique_ptr<CurvatureErrorEstimator> build_curvature_error_estimator(const RefinementSupport & refinementSupport, const InterfaceGeometry & interfaceGeometry, const stk::diag::Timer & parentTimer)
+enum class InterfaceRefinementErrorEstimatorType
+{
+  CHORDAL_ERROR,
+  CURVATURE_TIMES_ELEMENT_SIZE,
+  FACET_ANGLE
+};
+
+static InterfaceRefinementErrorEstimatorType get_interface_refinement_error_estimator_type(const RefinementSupport & refinementSupport)
 {
   if (refinementSupport.get_interface_refinement_chordal_error_tolerance() > 0.)
+    return InterfaceRefinementErrorEstimatorType::CHORDAL_ERROR;
+  if (refinementSupport.get_interface_refinement_curvature_tolerance() > 0.)
+    return InterfaceRefinementErrorEstimatorType::CURVATURE_TIMES_ELEMENT_SIZE;
+  return InterfaceRefinementErrorEstimatorType::FACET_ANGLE;
+}
+
+bool does_interface_refinement_use_error_estimator(const RefinementSupport & refinementSupport)
+{
+  return refinementSupport.get_interface_maximum_refinement_level() > refinementSupport.get_interface_minimum_refinement_level();
+}
+
+bool does_interface_refinement_error_estimator_need_aura(const RefinementSupport & refinementSupport)
+{
+  return does_interface_refinement_use_error_estimator(refinementSupport) &&
+      get_interface_refinement_error_estimator_type(refinementSupport) != InterfaceRefinementErrorEstimatorType::CURVATURE_TIMES_ELEMENT_SIZE;
+}
+
+std::unique_ptr<CurvatureErrorEstimator> build_curvature_error_estimator(const RefinementSupport & refinementSupport, const InterfaceGeometry & interfaceGeometry, const stk::diag::Timer & parentTimer)
+{
+  const InterfaceRefinementErrorEstimatorType estimatorType = get_interface_refinement_error_estimator_type(refinementSupport);
+  if (estimatorType == InterfaceRefinementErrorEstimatorType::CHORDAL_ERROR)
   {
     const double chordalErrorTol = refinementSupport.get_interface_refinement_chordal_error_tolerance();
     krinolog << "Refining interface elements that have a chordal error estimate > " << chordalErrorTol << ".\n";
     return std::make_unique<FacetChordalErrorFromGradientJump>(interfaceGeometry, chordalErrorTol, parentTimer);
   }
-  else if (refinementSupport.get_interface_refinement_curvature_tolerance() > 0.)
+  else if (estimatorType == InterfaceRefinementErrorEstimatorType::CURVATURE_TIMES_ELEMENT_SIZE)
   {
     if (dynamic_cast<const AnalyticSurfaceInterfaceGeometry *>(&interfaceGeometry) == nullptr)
     {
@@ -85,7 +113,7 @@ void FacetAngleCurvatureError::precompute(const stk::mesh::BulkData& mesh,
   stk::mesh::communicate_field_data(mesh, {&nodeMarkerField.field()}); // need node marker on ghost nodes
   stk::diag::TimeBlock timer__(myTimer);
 
-  std::vector<stk::math::Vector3d> interfaceNormals = create_vector_indexable_by_entity_offset(mesh, stk::topology::ELEMENT_RANK, stk::math::Vector3d::ZERO);
+  std::vector<stk::math::Vector3d> interfaceNormals = create_vector_indexable_by_entity_offset(mesh, stk::math::Vector3d::ZERO);
   myErrorByElemOffset.assign(interfaceNormals.size(), 0.);
 
   for (auto & surfId : myInterfaceGeometry.get_surface_identifiers())
@@ -111,7 +139,7 @@ void FacetChordalErrorFromGradientJump::precompute(const stk::mesh::BulkData& me
   stk::mesh::communicate_field_data(mesh, {&nodeMarkerField.field()}); // need node marker on ghost nodes
   stk::diag::TimeBlock timer__(myTimer);
 
-  std::vector<stk::math::Vector3d> interfaceNormals = create_vector_indexable_by_entity_offset(mesh, stk::topology::ELEMENT_RANK, stk::math::Vector3d::ZERO);
+  std::vector<stk::math::Vector3d> interfaceNormals = create_vector_indexable_by_entity_offset(mesh, stk::math::Vector3d::ZERO);
   myErrorByElemOffset.assign(interfaceNormals.size(), 0.);
 
   for (auto & surfId : myInterfaceGeometry.get_surface_identifiers())

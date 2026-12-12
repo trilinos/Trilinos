@@ -34,6 +34,8 @@ public:
   virtual double possibly_truncated_point_signed_distance(const stk::math::Vector3d &x, const double truncationLength, const double farFieldValue) const override;
   virtual bool truncated_distance_may_have_wrong_sign() const override { return my_subsurfaces_might_produce_wrong_sign; }
   virtual bool changes_with_time() const override;
+  virtual bool can_approximate_closest_point_normal() const override;
+  virtual stk::math::Vector3d closest_point_normal(const stk::math::Vector3d &x) const override;
   void clear();
   bool empty() const;
   double get_signed_narrow_band_size(const double positiveNarrowBand) const { return myIsInsideNegative ? positiveNarrowBand : -positiveNarrowBand; }

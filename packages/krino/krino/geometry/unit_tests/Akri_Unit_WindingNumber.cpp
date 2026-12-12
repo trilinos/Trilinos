@@ -8,7 +8,9 @@
 #include <Akri_WindingNumberTopDownTree.hpp>
 #include <Akri_WindingNumberBottomUpTree.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <random>
 #include <iomanip>
 #include <limits>
 
@@ -737,5 +739,107 @@ TEST(WindingNumberBottomUpTree, bottomUpBuildMatchesTopDownTreeToRoundoff)
                   bottomUpTree.compute_winding_number(queryLoc, theta), 1.e-9);
 }
 
+std::vector<stk::math::Vector3d> build_segment_tree_query_points()
+{
+  // Inside and outside the unit circle, near it (exact leaves), and far away (approximations).
+  return {
+      stk::math::Vector3d(0.,0.,0.),
+      stk::math::Vector3d(0.3,-0.2,0.),
+      stk::math::Vector3d(0.9,0.1,0.),
+      stk::math::Vector3d(1.05,0.,0.),
+      stk::math::Vector3d(-0.7,0.7,0.),
+      stk::math::Vector3d(2.,1.,0.),
+      stk::math::Vector3d(-5.,3.,0.),
+      stk::math::Vector3d(8.,-8.,0.)
+  };
 }
 
+TEST(WindingNumberSegmentBottomUpTree, exactSummationMatchesDirectSegmentSummation)
+{
+  const WindingNumberSegmentArrayBottomUpTree::FacetVector segments = initialize_polygon_segments(64);
+  WindingNumberSegmentArrayBottomUpTree tree(segments, 4);
+
+  ASSERT_FALSE(tree.empty());
+  EXPECT_EQ(segments.size(), tree.num_facets());
+
+  for (const auto & queryLoc : build_segment_tree_query_points())
+  {
+    const double gold = compute_exact_polygon_winding_number(segments, queryLoc);
+    EXPECT_NEAR(gold, tree.compute_exact_winding_number(queryLoc), 1.e-12);
+    EXPECT_NEAR(gold, tree.compute_winding_number(queryLoc, 0.), 1.e-12);
+  }
+}
+
+TEST(WindingNumberSegmentBottomUpTree, approximationStaysCloseToExactForClosedAndOpenCurves)
+{
+  const WindingNumberSegmentArrayBottomUpTree::FacetVector closedCurve = initialize_polygon_segments(256);
+  const WindingNumberSegmentArrayBottomUpTree::FacetVector openArc(closedCurve.begin(), closedCurve.begin() + 128);
+
+  for (const auto * segments : {&closedCurve, &openArc})
+  {
+    WindingNumberSegmentArrayBottomUpTree tree(*segments, 4);
+    for (const auto & queryLoc : build_segment_tree_query_points())
+    {
+      // The 2D second-order expansion is a little less accurate than the 3D one at the same theta (about 5e-3 at the
+      // center of the circle for theta 0.5), and tighter for a smaller theta (not monotonically at every point: a far
+      // point accepted at the root can be more accurate than with smaller clusters).
+      const double gold = compute_exact_polygon_winding_number(*segments, queryLoc);
+      WindingNumberSegmentArrayBottomUpTree::QueryStats stats;
+      const double approx = tree.compute_winding_number(queryLoc, 0.5, &stats);
+      EXPECT_NEAR(gold, approx, 1.e-2) << "at " << queryLoc;
+      EXPECT_LE(stats.exactFacetsEvaluated, tree.num_facets());
+      EXPECT_NEAR(gold, tree.compute_winding_number(queryLoc, 0.2), 1.e-3) << "at " << queryLoc;
+    }
+  }
+}
+
+template <typename TREE>
+void expect_same_tree_nodes(const TREE & tree, const TREE & otherTree)
+{
+  ASSERT_EQ(tree.num_nodes(), otherTree.num_nodes());
+  for (std::size_t i = 0; i < tree.num_nodes(); ++i)
+  {
+    const auto & node = tree.nodes()[i];
+    const auto & otherNode = otherTree.nodes()[i];
+    EXPECT_EQ(node.begin, otherNode.begin);
+    EXPECT_EQ(node.end, otherNode.end);
+    EXPECT_EQ(node.rightIndex, otherNode.rightIndex);
+    EXPECT_EQ(node.bbox.get_min(), otherNode.bbox.get_min());
+    EXPECT_EQ(node.bbox.get_max(), otherNode.bbox.get_max());
+  }
+}
+
+TEST(WindingNumberBottomUpTree, treeIsIndependentOfFacetOrder)
+{
+  // The facets of a faceted surface arrive on a processor in an order that depends on the decomposition, so the
+  // tree (the facets in each node, hence each node's box and expansion) must depend only on the facets.  Same node
+  // boxes for every node mean the same facets in every node.
+  const WindingNumberFacetArrayBottomUpTree::FacetVector surfFacets = initialize_nonplanar_facets(3);
+  WindingNumberFacetArrayBottomUpTree::FacetVector shuffledFacets = surfFacets;
+  std::mt19937 generator(13);
+  std::shuffle(shuffledFacets.begin(), shuffledFacets.end(), generator);
+
+  const WindingNumberFacetArrayBottomUpTree tree(surfFacets, 4);
+  const WindingNumberFacetArrayBottomUpTree shuffledTree(shuffledFacets, 4);
+  expect_same_tree_nodes(tree, shuffledTree);
+
+  for (const auto & queryLoc : build_winding_number_tree_query_points())
+    EXPECT_NEAR(tree.compute_winding_number(queryLoc), shuffledTree.compute_winding_number(queryLoc), 1.e-12);
+}
+
+TEST(WindingNumberSegmentBottomUpTree, treeIsIndependentOfSegmentOrder)
+{
+  const WindingNumberSegmentArrayBottomUpTree::FacetVector segments = initialize_polygon_segments(64);
+  WindingNumberSegmentArrayBottomUpTree::FacetVector shuffledSegments = segments;
+  std::mt19937 generator(7);
+  std::shuffle(shuffledSegments.begin(), shuffledSegments.end(), generator);
+
+  const WindingNumberSegmentArrayBottomUpTree tree(segments, 4);
+  const WindingNumberSegmentArrayBottomUpTree shuffledTree(shuffledSegments, 4);
+  expect_same_tree_nodes(tree, shuffledTree);
+
+  for (const auto & queryLoc : build_segment_tree_query_points())
+    EXPECT_NEAR(tree.compute_winding_number(queryLoc), shuffledTree.compute_winding_number(queryLoc), 1.e-12);
+}
+
+}

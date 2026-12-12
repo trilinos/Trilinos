@@ -51,11 +51,14 @@ int main(int argc, char *argv[]) {
 
   double tol = 1e-12;
 
-  for (int iTest=0; iTest<1; iTest++) {
+  for (int iTest=0; iTest<2; iTest++) {
 
     if (doAll) {
       switch (iTest) {
        case 0: inputFile="input_Solve_TR_Thyra.xml"; break;
+       // Newmark with beta = 0.36, gamma = 0.70: any Newmark scheme integrates the
+       // constant acceleration of this model exactly, so the expected values are the same.
+       case 1: inputFile="input_Solve_Newmark_Thyra.xml"; break;
        default : out << "iTest logic error " << std::endl; exit(-1);
       }
     }

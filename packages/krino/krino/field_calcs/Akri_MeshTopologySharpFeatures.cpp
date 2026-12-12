@@ -11,9 +11,10 @@
 #include <algorithm>
 #include <array>
 #include <map>
+#include <set>
 
-#include <Akri_MeshHelpers.hpp>
-#include <Akri_SharpFeatureCalcs.hpp>
+#include <Akri_MeshFieldAccess.hpp>
+#include <Akri_SharpFeaturesOfLabeledElements.hpp>
 #include <stk_io/IossBridge.hpp>
 #include <stk_mesh/base/MetaData.hpp>
 #include <stk_mesh/base/Part.hpp>
@@ -56,20 +57,6 @@ bool node_is_in_a_nodeset(const stk::mesh::BulkData & mesh, const stk::mesh::Ent
   return false;
 }
 
-bool edge_between_nodes_is_in_an_edge_part(const stk::mesh::BulkData & mesh, const stk::mesh::Entity node, const stk::mesh::Entity otherNode)
-{
-  const stk::mesh::Entity * edges = mesh.begin(node, stk::topology::EDGE_RANK);
-  for (unsigned i = 0; i < mesh.num_connectivity(node, stk::topology::EDGE_RANK); ++i)
-  {
-    const stk::mesh::Entity * edgeNodes = mesh.begin_nodes(edges[i]);
-    if (edgeNodes[0] != otherNode && edgeNodes[1] != otherNode) continue;
-    for (auto * part : mesh.bucket(edges[i]).supersets())
-      if (part->primary_entity_rank() == stk::topology::EDGE_RANK && !stk::mesh::is_topology_root_part(*part))
-        return true;
-  }
-  return false;
-}
-
 struct NodeSide
 {
   stk::mesh::Entity side;
@@ -109,15 +96,100 @@ stk::math::Vector3d curve_tangent(const stk::mesh::BulkData & mesh, const FieldR
   return (length > 0.) ? tangent / length : stk::math::Vector3d::ZERO;
 }
 
-// The area vector of a planar polygonal side from its vertices, in order.
+// The area vector of a side from its vertices, in order (by the right-hand rule): the sum of the triangles fanning
+// from its first vertex, relative to it, so that it doesn't lose precision away from the origin.
 stk::math::Vector3d side_area_vector(const stk::mesh::BulkData & mesh, const FieldRef coordsField, const stk::mesh::Entity side)
 {
   const unsigned numVertices = mesh.bucket(side).topology().base().num_nodes();
   const stk::mesh::Entity * sideNodes = mesh.begin_nodes(side);
+  const stk::math::Vector3d x0 = node_location(mesh, coordsField, sideNodes[0]);
   stk::math::Vector3d areaVector = stk::math::Vector3d::ZERO;
-  for (unsigned i = 0; i < numVertices; ++i)
-    areaVector += 0.5 * Cross(node_location(mesh, coordsField, sideNodes[i]), node_location(mesh, coordsField, sideNodes[(i + 1) % numVertices]));
+  for (unsigned i = 1; i + 1 < numVertices; ++i)
+    areaVector += 0.5 * Cross(node_location(mesh, coordsField, sideNodes[i]) - x0, node_location(mesh, coordsField, sideNodes[i + 1]) - x0);
   return areaVector;
+}
+
+// The vertices before and after the node in the side's vertices, in their (cyclic) order.
+std::array<stk::mesh::Entity, 2> vertices_before_and_after_node_in_side(const stk::mesh::BulkData & mesh,
+    const stk::mesh::Entity side,
+    const stk::mesh::Entity node)
+{
+  const unsigned numVertices = mesh.bucket(side).topology().base().num_nodes();
+  const stk::mesh::Entity * sideNodes = mesh.begin_nodes(side);
+  for (unsigned i = 0; i < numVertices; ++i)
+    if (sideNodes[i] == node)
+      return {{sideNodes[(i + numVertices - 1) % numVertices], sideNodes[(i + 1) % numVertices]}};
+  STK_ThrowErrorMsg("Node " << mesh.identifier(node) << " is not a vertex of side " << mesh.identifier(side) << ".");
+  return {{stk::mesh::Entity(), stk::mesh::Entity()}};
+}
+
+bool is_lexicographically_less(const stk::math::Vector3d & a, const stk::math::Vector3d & b)
+{
+  return std::lexicographical_compare(a.data(), a.data() + 3, b.data(), b.data() + 3);
+}
+
+// The normal of a surface at a node: the sum of the area vectors of the node's sides in it, oriented consistently by
+// the topology alone.  Two sides that share an edge of the node are consistently oriented where they go along it in
+// opposite directions, so each side is flipped to agree with a neighbor already oriented, across the fan of sides
+// around the node, which needs no blocks, ids or angles.  Its sign is arbitrary, which smoothing within the plane
+// doesn't mind.  Where separate fans of the surface touch at the node, each fan's sum is flipped to agree with the
+// sum of the fans before it.  The sides are visited and summed in the order of their centroids' coordinates, the same
+// on every processor.
+stk::math::Vector3d topologically_oriented_normal(const stk::mesh::BulkData & mesh,
+    const FieldRef coordsField,
+    const stk::mesh::Entity node,
+    const std::vector<stk::mesh::Entity> & nodeSides)
+{
+  struct OrientableSide
+  {
+    stk::math::Vector3d centroid;
+    stk::math::Vector3d areaVector;
+    std::array<stk::mesh::Entity, 2> verticesBeforeAndAfter;
+    int orientation{0};
+  };
+  std::vector<OrientableSide> sides;
+  for (auto side : nodeSides)
+  {
+    const unsigned numVertices = mesh.bucket(side).topology().base().num_nodes();
+    stk::math::Vector3d centroid = stk::math::Vector3d::ZERO;
+    for (unsigned i = 0; i < numVertices; ++i)
+      centroid += node_location(mesh, coordsField, mesh.begin_nodes(side)[i]);
+    sides.push_back({centroid / numVertices, side_area_vector(mesh, coordsField, side), vertices_before_and_after_node_in_side(mesh, side, node)});
+  }
+  std::sort(sides.begin(), sides.end(),
+      [](const OrientableSide & a, const OrientableSide & b) { return is_lexicographically_less(a.centroid, b.centroid); });
+
+  // The orientation of side b relative to side a (1 or -1) if they share an edge of the node, else 0.
+  auto relative_orientation = [](const OrientableSide & a, const OrientableSide & b)
+  {
+    const auto & [aBefore, aAfter] = a.verticesBeforeAndAfter;
+    const auto & [bBefore, bAfter] = b.verticesBeforeAndAfter;
+    if (aAfter == bBefore || aBefore == bAfter) return 1;
+    if (aAfter == bAfter || aBefore == bBefore) return -1;
+    return 0;
+  };
+
+  stk::math::Vector3d normal = stk::math::Vector3d::ZERO;
+  for (size_t seed = 0; seed < sides.size(); ++seed)
+  {
+    if (sides[seed].orientation != 0) continue;
+    std::vector<size_t> fan{seed};
+    sides[seed].orientation = 1;
+    for (size_t i = 0; i < fan.size(); ++i)
+      for (size_t j = 0; j < sides.size(); ++j)
+        if (sides[j].orientation == 0)
+          if (const int relative = relative_orientation(sides[fan[i]], sides[j]))
+          {
+            sides[j].orientation = relative * sides[fan[i]].orientation;
+            fan.push_back(j);
+          }
+    std::sort(fan.begin(), fan.end());
+    stk::math::Vector3d fanNormal = stk::math::Vector3d::ZERO;
+    for (size_t i : fan)
+      fanNormal += double(sides[i].orientation) * sides[i].areaVector;
+    normal += (Dot(fanNormal, normal) < 0.) ? -fanNormal : fanNormal;
+  }
+  return normal;
 }
 
 SmoothingDirection fixed_smoothing_direction(const stk::mesh::Entity node)
@@ -125,73 +197,23 @@ SmoothingDirection fixed_smoothing_direction(const stk::mesh::Entity node)
   return {node, SmoothingDirection::FIXED, stk::math::Vector3d::ZERO};
 }
 
-// The point off the edge of a side: its vertex off the edge for a triangle, else the average of its
-// vertices off the edge.
-stk::math::Vector3d side_point_off_edge(const stk::mesh::BulkData & mesh, const FieldRef coordsField, const stk::mesh::Entity side,
-    const stk::mesh::Entity edgeNode0, const stk::mesh::Entity edgeNode1)
-{
-  const unsigned numVertices = mesh.bucket(side).topology().base().num_nodes();
-  const stk::mesh::Entity * sideNodes = mesh.begin_nodes(side);
-  stk::math::Vector3d sum = stk::math::Vector3d::ZERO;
-  unsigned numOffEdge = 0;
-  for (unsigned i = 0; i < numVertices; ++i)
-  {
-    if (sideNodes[i] == edgeNode0 || sideNodes[i] == edgeNode1) continue;
-    sum += node_location(mesh, coordsField, sideNodes[i]);
-    ++numOffEdge;
-  }
-  return sum / numOffEdge;
-}
-
-bool sides_meet_at_sharp_angle_3D(const stk::mesh::BulkData & mesh, const FieldRef coordsField, const double cosFeatureAngle,
-    const stk::mesh::Entity edgeNode0, const stk::mesh::Entity edgeNode1, const std::array<stk::mesh::Entity, 2> & sides)
-{
-  return is_angle_sharper_than_feature_angle(
-      cosine_of_angle_between_triangles_at_edge(node_location(mesh, coordsField, edgeNode0),
-          node_location(mesh, coordsField, edgeNode1),
-          side_point_off_edge(mesh, coordsField, sides[0], edgeNode0, edgeNode1),
-          side_point_off_edge(mesh, coordsField, sides[1], edgeNode0, edgeNode1)),
-      cosFeatureAngle);
-}
-
 SmoothingDirection smoothing_direction_3D(const stk::mesh::BulkData & mesh, const FieldRef coordsField, const stk::mesh::Entity node,
-    const std::vector<NodeSide> & nodeSides, const std::optional<double> cosFeatureAngle)
+    const std::vector<NodeSide> & nodeSides, std::vector<stk::mesh::Entity> featureEdgeNeighbors, const bool isCorner)
 {
-  // The sides using each edge from the node, by the edge's other node.
-  std::map<stk::mesh::Entity, std::vector<const NodeSide *>> edgeSides;
-  for (auto && nodeSide : nodeSides)
-  {
-    const stk::topology sideTopology = mesh.bucket(nodeSide.side).topology();
-    const stk::mesh::Entity * sideNodes = mesh.begin_nodes(nodeSide.side);
-    for (unsigned iEdge = 0; iEdge < sideTopology.num_edges(); ++iEdge)
-    {
-      std::array<unsigned, 3> edgeOrdinals;
-      sideTopology.edge_node_ordinals(iEdge, edgeOrdinals.data());
-      const stk::mesh::Entity edgeNode0 = sideNodes[edgeOrdinals[0]];
-      const stk::mesh::Entity edgeNode1 = sideNodes[edgeOrdinals[1]];
-      if (edgeNode0 == node) edgeSides[edgeNode1].push_back(&nodeSide);
-      else if (edgeNode1 == node) edgeSides[edgeNode0].push_back(&nodeSide);
-    }
-  }
+  if (isCorner) return fixed_smoothing_direction(node);
 
-  std::vector<stk::mesh::Entity> featureEdgeNeighbors;
-  for (auto && [neighbor, sides] : edgeSides)
-    if (sides.size() != 2 || sides[0]->surface != sides[1]->surface ||
-        edge_between_nodes_is_in_an_edge_part(mesh, node, neighbor) ||
-        (cosFeatureAngle && sides_meet_at_sharp_angle_3D(mesh, coordsField, *cosFeatureAngle, node, neighbor, {{sides[0]->side, sides[1]->side}})))
-      featureEdgeNeighbors.push_back(neighbor);
+  // In a fixed order on this processor; the tangent's sign doesn't matter for sliding along it.
+  std::sort(featureEdgeNeighbors.begin(), featureEdgeNeighbors.end());
 
   if (featureEdgeNeighbors.empty())
   {
     // Every side of the node is in one surface around it (unless separate fans of a surface touch at it).
     for (auto && nodeSide : nodeSides)
       if (nodeSide.surface != nodeSides[0].surface) return fixed_smoothing_direction(node);
-    stk::math::Vector3d normal = stk::math::Vector3d::ZERO;
+    std::vector<stk::mesh::Entity> sides;
     for (auto && nodeSide : nodeSides)
-    {
-      const stk::math::Vector3d areaVector = side_area_vector(mesh, coordsField, nodeSide.side);
-      normal += (Dot(areaVector, normal) < 0.) ? -areaVector : areaVector;
-    }
+      sides.push_back(nodeSide.side);
+    const stk::math::Vector3d normal = topologically_oriented_normal(mesh, coordsField, node, sides);
     const double length = normal.length();
     if (length == 0.) return fixed_smoothing_direction(node);
     return {node, SmoothingDirection::SMOOTH_IN_PLANE, normal / length};
@@ -208,9 +230,9 @@ SmoothingDirection smoothing_direction_3D(const stk::mesh::BulkData & mesh, cons
 }
 
 SmoothingDirection smoothing_direction_2D(const stk::mesh::BulkData & mesh, const FieldRef coordsField, const stk::mesh::Entity node,
-    const std::vector<NodeSide> & nodeSides, const std::optional<double> cosFeatureAngle)
+    const std::vector<NodeSide> & nodeSides, const bool isCorner)
 {
-  if (nodeSides.size() != 2 || nodeSides[0].surface != nodeSides[1].surface) return fixed_smoothing_direction(node);
+  if (isCorner) return fixed_smoothing_direction(node);
 
   std::array<stk::mesh::Entity, 2> neighbors;
   for (unsigned i = 0; i < 2; ++i)
@@ -218,13 +240,71 @@ SmoothingDirection smoothing_direction_2D(const stk::mesh::BulkData & mesh, cons
     const stk::mesh::Entity * segmentNodes = mesh.begin_nodes(nodeSides[i].side);
     neighbors[i] = (segmentNodes[0] == node) ? segmentNodes[1] : segmentNodes[0];
   }
-  if (cosFeatureAngle &&
-      is_angle_sharper_than_feature_angle(cosine_of_angle_between_segments_at_vertex(node_location(mesh, coordsField, node),
-          node_location(mesh, coordsField, neighbors[0]), node_location(mesh, coordsField, neighbors[1])), *cosFeatureAngle))
-    return fixed_smoothing_direction(node);
   const stk::math::Vector3d tangent = curve_tangent(mesh, coordsField, node, neighbors);
   if (tangent.length() == 0.) return fixed_smoothing_direction(node);
   return {node, SmoothingDirection::SMOOTH_ALONG_TANGENT, tangent};
+}
+
+// The locally owned sides on a surface with a selected element, as labeled elements: their vertices, and their surface.
+std::vector<LabeledSurfaceElement> labeled_elements_of_owned_surface_sides(
+    const stk::mesh::BulkData & mesh, const FieldRef coordsField, const stk::mesh::Selector & elementSelector)
+{
+  const stk::mesh::MetaData & meta = mesh.mesh_meta_data();
+  std::vector<LabeledSurfaceElement> elements;
+  for (auto * bucket : mesh.get_buckets(meta.side_rank(), meta.locally_owned_part()))
+  {
+    const unsigned numVertices = bucket->topology().base().num_nodes();
+    for (auto side : *bucket)
+    {
+      if (!side_has_selected_element(mesh, elementSelector, side)) continue;
+      const SurfaceKey surface = get_surface_key(mesh, side);
+      if (surface.empty()) continue;
+      LabeledSurfaceElement element;
+      const stk::mesh::Entity * sideNodes = mesh.begin_nodes(side);
+      for (unsigned i = 0; i < numVertices; ++i)
+      {
+        element.vertexIds.push_back(mesh.identifier(sideNodes[i]));
+        element.vertexCoords.push_back(node_location(mesh, coordsField, sideNodes[i]));
+      }
+      element.label.assign(surface.begin(), surface.end());
+      elements.push_back(std::move(element));
+    }
+  }
+  return elements;
+}
+
+// The edges in edge-rank parts (other than stk's topology root parts), by the ids of their nodes.
+GivenSharpFeatures edges_in_edge_parts(const stk::mesh::BulkData & mesh)
+{
+  GivenSharpFeatures given;
+  for (auto * bucket : mesh.buckets(stk::topology::EDGE_RANK))
+  {
+    const bool isInAnEdgePart = std::any_of(bucket->supersets().begin(), bucket->supersets().end(),
+        [](const stk::mesh::Part * part)
+        { return part->primary_entity_rank() == stk::topology::EDGE_RANK && !stk::mesh::is_topology_root_part(*part); });
+    if (!isInAnEdgePart) continue;
+    for (auto edge : *bucket)
+    {
+      const stk::mesh::Entity * edgeNodes = mesh.begin_nodes(edge);
+      given.edges.push_back({{mesh.identifier(edgeNodes[0]), mesh.identifier(edgeNodes[1])}});
+    }
+  }
+  return given;
+}
+
+// The rules of the mesh topology's features: open edges are features, and a vertex is a corner where other than two
+// feature edges (segments in 2D) meet, where its two feature edges separate different pairs of surfaces (in 2D, where
+// its segments' surfaces differ), or, with a feature angle, where they turn sharper than it.  (With open edges features,
+// two feature edges at a vertex always separate the same surfaces, so label pair changes are corners only as
+// faceted surfaces make them, for one set of rules.)
+SharpFeatureRules rules_of_mesh_topology(const std::optional<double> cosFeatureAngle)
+{
+  SharpFeatureRules rules;
+  rules.cosFeatureAngle = cosFeatureAngle;
+  rules.cosCurveTurnCorner = cosFeatureAngle;
+  rules.areLabelPairChangesCorners = true;
+  rules.areOpenEdgesFeatures = true;
+  return rules;
 }
 
 }
@@ -238,7 +318,30 @@ std::vector<SmoothingDirection> compute_smoothing_directions_from_mesh_topology(
       "Finding the smoothing directions on more than one processor needs the aura, for the sides of the shared nodes.");
 
   const stk::mesh::MetaData & meta = mesh.mesh_meta_data();
+  const unsigned dim = meta.spatial_dimension();
   const stk::mesh::Selector ownedOrSharedSelectedNodes = elementSelector & (meta.locally_owned_part() | meta.globally_shared_part());
+
+  std::vector<SurfaceVertexId> wantedVertices;
+  for (auto * bucket : mesh.get_buckets(stk::topology::NODE_RANK, ownedOrSharedSelectedNodes))
+    for (auto node : *bucket)
+      if (!get_node_surface_sides(mesh, elementSelector, node).empty())
+        wantedVertices.push_back(mesh.identifier(node));
+
+  const SharpFeaturesOfLabeledElements features = find_sharp_features_at_vertices(mesh.parallel(),
+      dim,
+      labeled_elements_of_owned_surface_sides(mesh, coordsField, elementSelector),
+      edges_in_edge_parts(mesh),
+      rules_of_mesh_topology(cosFeatureAngle),
+      wantedVertices);
+  std::map<SurfaceVertexId, std::vector<SurfaceVertexId>> featureEdgeNeighbors;
+  for (auto & edge : features.edges)
+  {
+    featureEdgeNeighbors[edge.vertexIds[0]].push_back(edge.vertexIds[1]);
+    featureEdgeNeighbors[edge.vertexIds[1]].push_back(edge.vertexIds[0]);
+  }
+  std::set<SurfaceVertexId> corners;
+  for (auto & corner : features.corners)
+    corners.insert(corner.vertexId);
 
   std::vector<SmoothingDirection> smoothingDirections;
   for (auto * bucket : mesh.get_buckets(stk::topology::NODE_RANK, ownedOrSharedSelectedNodes))
@@ -249,12 +352,24 @@ std::vector<SmoothingDirection> compute_smoothing_directions_from_mesh_topology(
       const bool isInANodeset = node_is_in_a_nodeset(mesh, node);
       if (nodeSides.empty() && !isInANodeset) continue;
 
+      const SurfaceVertexId id = mesh.identifier(node);
       if (isInANodeset)
+      {
         smoothingDirections.push_back(fixed_smoothing_direction(node));
-      else if (meta.spatial_dimension() == 3)
-        smoothingDirections.push_back(smoothing_direction_3D(mesh, coordsField, node, nodeSides, cosFeatureAngle));
+      }
+      else if (dim == 3)
+      {
+        std::vector<stk::mesh::Entity> neighbors;
+        auto iter = featureEdgeNeighbors.find(id);
+        if (iter != featureEdgeNeighbors.end())
+          for (auto neighborId : iter->second)
+            neighbors.push_back(mesh.get_entity(stk::topology::NODE_RANK, neighborId));
+        smoothingDirections.push_back(smoothing_direction_3D(mesh, coordsField, node, nodeSides, std::move(neighbors), corners.count(id) > 0));
+      }
       else
-        smoothingDirections.push_back(smoothing_direction_2D(mesh, coordsField, node, nodeSides, cosFeatureAngle));
+      {
+        smoothingDirections.push_back(smoothing_direction_2D(mesh, coordsField, node, nodeSides, corners.count(id) > 0));
+      }
     }
   }
 
@@ -262,5 +377,6 @@ std::vector<SmoothingDirection> compute_smoothing_directions_from_mesh_topology(
       [&mesh](const SmoothingDirection & a, const SmoothingDirection & b) { return mesh.identifier(a.node) < mesh.identifier(b.node); });
   return smoothingDirections;
 }
+
 
 }

@@ -84,6 +84,13 @@ Cylinder::point_signed_distance(const stk::math::Vector3d &x) const
 stk::math::Vector3d
 Cylinder::closest_point_normal(const stk::math::Vector3d &x) const
 {
+  // Toward the positive side: outward, or inward with the sign flipped.
+  return double(myDistSign) * outward_closest_point_normal(x);
+}
+
+stk::math::Vector3d
+Cylinder::outward_closest_point_normal(const stk::math::Vector3d &x) const
+{
   // If closest point is on a surface (end cap or cylindrical surface),
   // then closest_point_normal is the surface normal at the closest point
   // Otherwise (closest point is on the sharp curves of the can),
@@ -165,9 +172,10 @@ bool Sphere::does_intersect(const BoundingBox & bbox) const
 
 stk::math::Vector3d Sphere::closest_point_normal(const stk::math::Vector3d &x) const
 {
+  // Toward the positive side: outward, or inward with the sign flipped.
   stk::math::Vector3d normal = x-myCenter;
   normal.unitize();
-  return normal;
+  return double(myDistSign) * normal;
 }
 
 double

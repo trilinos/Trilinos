@@ -7,7 +7,13 @@
 #include <Akri_EntityIdPool.hpp>
 #include <Akri_HexRefiner.hpp>
 #include <Akri_MOAB_TetRefiner.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_MeshDebug.hpp>
+#include <Akri_MeshModification.hpp>
+#include <Akri_MeshOwnership.hpp>
+#include <Akri_MeshParts.hpp>
+#include <Akri_StkMeshEntities.hpp>
+#include <Akri_TopologyData.hpp>
 #include <Akri_NodeRefiner.hpp>
 #include <Akri_ParallelErrorMessage.hpp>
 #include <Akri_QuadRefiner.hpp>
@@ -21,8 +27,11 @@
 #include <stk_mesh/base/GetEntities.hpp>
 #include <stk_mesh/base/MetaData.hpp>
 #include <stk_mesh/base/Relation.hpp>
+#include <stk_mesh/base/FEMHelpers.hpp>
 #include <stk_util/parallel/ParallelReduceBool.hpp>
 #include <stk_util/util/ReportHandler.hpp>
+#include <Akri_FieldRef.hpp>
+#include <stk_util/parallel/CommSparse.hpp>
 
 namespace krino {
 
@@ -341,8 +350,7 @@ std::vector<std::pair<stk::mesh::Entity,stk::mesh::PartVector>> get_parent_sides
 
   for (unsigned side=0; side<numParentSides; ++side)
   {
-    const stk::topology sideTopology = elemTopology.side_topology(side);
-    const stk::mesh::Entity parentSide = find_entity_by_ordinal(mesh, parentElem, sideTopology.rank(), side);
+    const stk::mesh::Entity parentSide = stk::mesh::get_side_entity_for_elem_side_pair(mesh, parentElem, side);
     if (mesh.is_valid(parentSide))
     {
       stk::mesh::PartVector childParts = get_removable_parts(mesh, mesh.bucket(parentSide));
@@ -377,13 +385,10 @@ std::vector<stk::mesh::Entity> get_element_sides_by_ordinal(const stk::mesh::Bul
     const stk::mesh::Entity element,
     const size_t numSides)
 {
-  std::vector<stk::mesh::Entity> elemSidesByOrdinal(numSides, stk::mesh::Entity::InvalidEntity);
-  const stk::mesh::EntityRank sideRank = mesh.mesh_meta_data().side_rank();
-  const unsigned numElemSides = mesh.num_connectivity(element, sideRank);
-  const auto * elemSides = mesh.begin(element, sideRank);
-  const auto * elemSideOrdinals = mesh.begin_ordinals(element, sideRank);
-  for (size_t i=0; i<numElemSides; ++i)
-    elemSidesByOrdinal[elemSideOrdinals[i]] = elemSides[i];
+  std::vector<stk::mesh::Entity> elemSidesByOrdinal;
+  elemSidesByOrdinal.reserve(numSides);
+  for (size_t side=0; side<numSides; ++side)
+    elemSidesByOrdinal.push_back(stk::mesh::get_side_entity_for_elem_side_pair(mesh, element, side));
   return elemSidesByOrdinal;
 }
 
@@ -1476,7 +1481,7 @@ void Refinement::attach_existing_edges_to_active_elements()
       const stk::mesh::Entity * elemNodes = mesh.begin_nodes(elem);
       for (unsigned iEdge = 0; iEdge < numEdges; ++iEdge)
       {
-        if (mesh.is_valid(find_entity_by_ordinal(mesh, elem, stk::topology::EDGE_RANK, iEdge)))
+        if (mesh.is_valid(stk::mesh::find_by_ordinal(elem, stk::topology::EDGE_RANK, iEdge, mesh)))
           continue;
         elemTopology.edge_nodes(elemNodes, iEdge, edgeNodes.data());
         const stk::mesh::Entity existingEdge =
@@ -1534,7 +1539,7 @@ void Refinement::refine_and_attach_edges()
       const stk::mesh::Entity * elemNodes = mesh.begin_nodes(elem);
       for (unsigned iEdge = 0; iEdge < numEdges; ++iEdge)
       {
-        if (mesh.is_valid(find_entity_by_ordinal(mesh, elem, stk::topology::EDGE_RANK, iEdge)))
+        if (mesh.is_valid(stk::mesh::find_by_ordinal(elem, stk::topology::EDGE_RANK, iEdge, mesh)))
           continue;
         elemTopology.edge_nodes(elemNodes, iEdge, edgeNodes.data());
         const stk::mesh::Entity existingEdge =

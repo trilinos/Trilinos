@@ -23,7 +23,9 @@ struct InitialMeshSmoothing
   // (smooth_mesh_keeping_boundary_nodes_fixed).
   bool boundaryNodesSlide{true};
   // With sliding boundary nodes, the curves and corners also where a surface is sharper than this
-  // interior angle (180 is flat), as well as those of the topology.
+  // interior angle (180 is flat), as well as those of the topology: the region's sharp_feature_angle, only with
+  // boundary_nodes: slide_respecting_domain_junctions_and_sharp_features (the default,
+  // slide_respecting_domain_junctions, respects the topology only).
   std::optional<double> sharpFeatureAngleInDegrees;
 };
 

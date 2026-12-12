@@ -129,7 +129,6 @@ namespace BaskerNS
     }
     #endif
 
-
     #ifdef BASKER_DEBUG_NFACTOR_SEP
     printf("---------Checking Workspace, kid: %d-------\n", kid);
     BASKER_ASSERT(top == ws_size);
@@ -975,7 +974,7 @@ namespace BaskerNS
    const Int barrier_id,
    const Int tug,
    const Int lvl,
-   const Int max_thread,
+   const bool partial_facto,
    const Int num_threads_tot
   )
   {
@@ -1003,7 +1002,7 @@ namespace BaskerNS
          num_threads_in_team,
          tug,
          lvl,
-         max_thread,
+         partial_facto,
          num_threads_tot);
     }
 
@@ -1025,7 +1024,7 @@ namespace BaskerNS
    const Int barrier_id,
    const Int tug,
    const Int lvl,
-   const Int max_threads,
+   const bool partial_facto,
    const bool check_error
   )
   {
@@ -1035,7 +1034,7 @@ namespace BaskerNS
     #else
     t_basker_barrier(thread, my_kid, my_leader, 
                      num_threads_in_team, barrier_id, tug, lvl,
-                     max_threads, num_threads_tot);
+                     partial_facto, num_threads_tot);
     if (check_error) {
       for(Int tid = 0; tid < num_threads_tot; tid++) {
         if (thread_array(tid).error_type != BASKER_SUCCESS) {

@@ -170,7 +170,8 @@ iallreduceImpl(const InputViewType& sendbuf,
     return emptyCommRequest();
   }
   Packet examplePacket;
-  MPI_Datatype mpiDatatype = sendbuf.extent(0) ? MpiTypeTraits<Packet>::getType(examplePacket) : MPI_BYTE;
+  const size_t count       = sendbuf.size();
+  MPI_Datatype mpiDatatype = count ? MpiTypeTraits<Packet>::getType(examplePacket) : MPI_BYTE;
   bool datatypeNeedsFree   = MpiTypeTraits<Packet>::needsFree;
   MPI_Comm rawComm         = ::Tpetra::Details::extractMpiCommFromTeuchos(comm);
   // Note BMK: Nonblocking collectives like iallreduce cannot use GPU buffers.
@@ -183,27 +184,27 @@ iallreduceImpl(const InputViewType& sendbuf,
   if (isInterComm(comm) && sendMPI.data() == recvMPI.data()) {
     // Can't do in-place collective on an intercomm,
     // so use a separate 1D copy as the input.
-    Kokkos::View<Packet*, Kokkos::HostSpace> tempInput(Kokkos::ViewAllocateWithoutInitializing("tempInput"), sendMPI.extent(0));
-    for (size_t i = 0; i < sendMPI.extent(0); i++)
+    Kokkos::View<Packet*, Kokkos::HostSpace> tempInput(Kokkos::ViewAllocateWithoutInitializing("tempInput"), count);
+    for (size_t i = 0; i < count; i++)
       tempInput(i) = sendMPI.data()[i];
 #if MPI_VERSION >= 3
     // MPI 3+: use async allreduce
-    MPI_Request mpiReq = iallreduceRaw((const void*)tempInput.data(), (void*)recvMPI.data(), tempInput.extent(0), mpiDatatype, op, rawComm);
+    MPI_Request mpiReq = iallreduceRaw((const void*)tempInput.data(), (void*)recvMPI.data(), count, mpiDatatype, op, rawComm);
     req                = std::shared_ptr<CommRequest>(new MpiRequest<decltype(tempInput), decltype(recvMPI), OutputViewType>(tempInput, recvMPI, recvbuf, mpiReq));
 #else
     // Older MPI: Iallreduce not available. Instead do blocking all-reduce and return empty request.
-    allreduceRaw((const void*)sendMPI.data(), (void*)recvMPI.data(), sendMPI.extent(0), mpiDatatype, op, rawComm);
+    allreduceRaw((const void*)sendMPI.data(), (void*)recvMPI.data(), count, mpiDatatype, op, rawComm);
     Kokkos::deep_copy(recvbuf, recvMPI);
     req = emptyCommRequest();
 #endif
   } else {
 #if MPI_VERSION >= 3
     // MPI 3+: use async allreduce
-    MPI_Request mpiReq = iallreduceRaw((const void*)sendMPI.data(), (void*)recvMPI.data(), sendMPI.extent(0), mpiDatatype, op, rawComm);
+    MPI_Request mpiReq = iallreduceRaw((const void*)sendMPI.data(), (void*)recvMPI.data(), count, mpiDatatype, op, rawComm);
     req                = std::shared_ptr<CommRequest>(new MpiRequest<decltype(sendMPI), decltype(recvMPI), OutputViewType>(sendMPI, recvMPI, recvbuf, mpiReq));
 #else
     // Older MPI: Iallreduce not available. Instead do blocking all-reduce and return empty request.
-    allreduceRaw((const void*)sendMPI.data(), (void*)recvMPI.data(), sendMPI.extent(0), mpiDatatype, op, rawComm);
+    allreduceRaw((const void*)sendMPI.data(), (void*)recvMPI.data(), count, mpiDatatype, op, rawComm);
     Kokkos::deep_copy(recvbuf, recvMPI);
     req = emptyCommRequest();
 #endif

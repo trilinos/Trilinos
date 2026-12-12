@@ -9,7 +9,7 @@
 #include <algorithm>
 
 #include <Akri_FieldRef.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_StkMeshEntities.hpp>
 #include <Akri_NodalMotionConstraint.hpp>
 #include <Akri_SideAreaVector.hpp>
 #include <stk_mesh/base/BulkData.hpp>

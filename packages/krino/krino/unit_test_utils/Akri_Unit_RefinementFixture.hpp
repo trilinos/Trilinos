@@ -11,7 +11,10 @@
 #include <Akri_AllReduce.hpp>
 #include <Akri_EdgeMarker.hpp>
 #include <Akri_FieldRef.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshCommunication.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_MeshOwnership.hpp>
+#include <Akri_StkMeshEntities.hpp>
 #include <Akri_MeshQuality.hpp>
 #include <Akri_QualityMetric.hpp>
 #include <Akri_Refinement.hpp>

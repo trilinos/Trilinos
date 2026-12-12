@@ -25,9 +25,10 @@ namespace stk { namespace mesh { class BulkData; } }
 namespace krino {
 
 // The mesh of an Exodus file whose blocks' skins are surfaces.  It is read when first needed
-// (collectively, decomposed by RIB, without aura), with the sides of its blocks' skins: the exposed sides
-// and the sides between blocks.  The surfaces of the file share it (see get_block_skin_mesh_file) and let
-// it go once they have their facets.
+// (collectively, decomposed by RIB, without aura), with the sides of its blocks' skins, the exposed sides
+// and the sides between blocks, in skin_sides_part().  Other sides the file has, as those of a sideset
+// between two elements of a block, are not in that part.  The surfaces of the file share it (see
+// get_block_skin_mesh_file) and let it go once they have their facets.
 class BlockSkinMeshFile
 {
 public:
@@ -44,12 +45,16 @@ public:
   // blocks, if any name is not one of them.
   stk::mesh::PartVector get_blocks(const std::vector<std::string> & blockNames);
 
+  // Collective at the first call.  The part of the sides of the blocks' skins.
+  const stk::mesh::Part & skin_sides_part();
+
 private:
   void read_mesh_with_skin_sides();
 
   stk::ParallelMachine myComm;
   std::string myFilename;
   std::unique_ptr<stk::io::StkMeshIoBroker> myIoBroker;
+  stk::mesh::Part * mySkinSidesPart{nullptr};
 };
 
 // The file of this name, shared with every surface of it that still holds it.

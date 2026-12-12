@@ -7,6 +7,7 @@
 // license that can be found in the LICENSE file.
 
 #include <Akri_CDFEM_Options_Parser.hpp>
+#include <Akri_FeatureCapture_Parser.hpp>
 
 #include <Akri_DiagWriter.hpp>
 #include <Akri_CDFEM_Support.hpp>
@@ -14,6 +15,7 @@
 #include <Akri_Phase_Support.hpp>
 
 #include <stk_util/environment/RuntimeDoomed.hpp>
+#include <stk_util/environment/RuntimeWarning.hpp>
 #include <Akri_RefinementSupport.hpp>
 
 namespace krino {
@@ -88,8 +90,55 @@ parse_small_cluster_cleanup(const Parser::Node & cdfemNode)
   return smallClusterFromPhaseToPhaseClusterSize;
 }
 
+// The sharp features of the background mesh that snapping preserves (and the level set shape sensitivities use):
+// with preserve_background_mesh_sharp_features_during_snapping, those at the region's sharp_feature_angle (an
+// input error if it is off).  The deprecated sharp_feature_angle_when_snapping gives its own angle, with a warning,
+// and cannot be combined with the option that replaces it.
+static void parse_preservation_of_background_mesh_sharp_features(const Parser::Node & cdfem_node,
+    const FeatureCaptureOptions & featureCapture,
+    CDFEM_Support & cdfem_support)
+{
+  bool preserves = false;
+  const bool isPreservationGiven =
+      cdfem_node.get_if_present("preserve_background_mesh_sharp_features_during_snapping", preserves);
+  double deprecatedAngleInDegrees = 0.;
+  if (cdfem_node.get_if_present("sharp_feature_angle_when_snapping", deprecatedAngleInDegrees))
+  {
+    if (isPreservationGiven)
+    {
+      stk::RuntimeDoomedAdHoc() << "sharp_feature_angle_when_snapping (deprecated) cannot be combined with "
+                                   "preserve_background_mesh_sharp_features_during_snapping. "
+                                << cdfem_node.info() << "\n";
+      return;
+    }
+    stk::RuntimeWarningAdHoc() << "sharp_feature_angle_when_snapping is deprecated: use "
+                                  "preserve_background_mesh_sharp_features_during_snapping: on, with the region's "
+                                  "sharp_feature_angle.\n";
+    cdfem_support.set_snapping_sharp_feature_angle_in_degrees(deprecatedAngleInDegrees);
+    return;
+  }
+  if (!preserves) return;
+  if (!featureCapture.featureAngleInDegrees)
+  {
+    stk::RuntimeDoomedAdHoc() << "preserve_background_mesh_sharp_features_during_snapping needs a sharp_feature_angle, "
+                                 "not off. "
+                              << cdfem_node.info() << "\n";
+    return;
+  }
+  cdfem_support.set_snapping_sharp_feature_angle_in_degrees(*featureCapture.featureAngleInDegrees);
+}
+
 void
 CDFEM_Options_Parser::parse(const Parser::Node & region_node, stk::mesh::MetaData & meta)
+{
+  parse(region_node, meta, FeatureCapture_Parser::parse(region_node), FacetedBoundingSurfaceFeatures{});
+}
+
+void
+CDFEM_Options_Parser::parse(const Parser::Node & region_node,
+    stk::mesh::MetaData & meta,
+    const FeatureCaptureOptions & featureCapture,
+    const FacetedBoundingSurfaceFeatures & facetedFeatures)
 {
   const Parser::Node cdfem_node = region_node.get_map_if_present("cdfem_options");
   if ( cdfem_node )
@@ -114,26 +163,11 @@ CDFEM_Options_Parser::parse(const Parser::Node & region_node, stk::mesh::MetaDat
         if (it->second == SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE)
         {
           const double defaultEdgeTolWhenSnapping = 0.05;
-          cdfem_support.set_cdfem_edge_tol( defaultEdgeTolWhenSnapping );
+          cdfem_support.set_capture_tolerance(CaptureTolerance::relative(defaultEdgeTolWhenSnapping));
         }
       }
     }
 
-    bool cutSharpFeaturesBeforeSurfaces = false;
-    if (cdfem_node.get_if_present(
-            "cut_sharp_features_before_surfaces", cutSharpFeaturesBeforeSurfaces))
-      cdfem_support.set_cut_sharp_features_before_surfaces(cutSharpFeaturesBeforeSurfaces);
-
-    bool captureSharpFeaturesOnlyDuringSnapping = false;
-    if (cdfem_node.get_if_present(
-            "capture_sharp_features_only_during_snapping", captureSharpFeaturesOnlyDuringSnapping))
-    {
-      if (captureSharpFeaturesOnlyDuringSnapping && !cdfem_support.cut_sharp_features_before_surfaces())
-        stk::RuntimeDoomedAdHoc() << "capture_sharp_features_only_during_snapping cannot be combined with "
-                                     "cut_sharp_features_before_surfaces: false: "
-                                  << cdfem_node.info();
-      cdfem_support.set_capture_sharp_features_only_during_snapping(captureSharpFeaturesOnlyDuringSnapping);
-    }
 
     bool myFlagUseFacetsInsteadOfLevelSets = false;
     cdfem_node.get_if_present("use_facets_to_perform_decomposition", myFlagUseFacetsInsteadOfLevelSets);
@@ -148,7 +182,19 @@ CDFEM_Options_Parser::parse(const Parser::Node & region_node, stk::mesh::MetaDat
         krinolog << "Using minimum edge tolerance of  " << minimum_edge_tol << " instead of specified tolerance of " << cdfem_edge_tol << stk::diag::dendl;
         cdfem_edge_tol = minimum_edge_tol;
       }
-      cdfem_support.set_cdfem_edge_tol( cdfem_edge_tol );
+      if (cdfem_edge_tol >= 0.5)
+        stk::RuntimeDoomedAdHoc() << "cdfem_edge_tolerance must be less than 0.5, not " << cdfem_edge_tol << ": " << cdfem_node.info();
+      else
+        cdfem_support.set_capture_tolerance(CaptureTolerance::relative(cdfem_edge_tol));
+    }
+
+    double captureLengthScale = 0.;
+    if (cdfem_node.get_if_present("capture_length_scale", captureLengthScale))
+    {
+      if (!(captureLengthScale > 0.))
+        stk::RuntimeDoomedAdHoc() << "capture_length_scale must be positive, not " << captureLengthScale << ": " << cdfem_node.info();
+      else
+        cdfem_support.set_capture_length_scale(captureLengthScale);
     }
 
     double maxEdgeSnap = 1.0;
@@ -161,11 +207,7 @@ CDFEM_Options_Parser::parse(const Parser::Node & region_node, stk::mesh::MetaDat
       cdfem_support.set_max_edge_snap( maxEdgeSnap );
     }
 
-    double snappingSharpFeatureAngleInDegrees = 135.;
-    if (cdfem_node.get_if_present("sharp_feature_angle_when_snapping", snappingSharpFeatureAngleInDegrees))
-    {
-      cdfem_support.set_snapping_sharp_feature_angle_in_degrees( snappingSharpFeatureAngleInDegrees );
-    }
+    parse_preservation_of_background_mesh_sharp_features(cdfem_node, featureCapture, cdfem_support);
 
     std::string cdfem_simplex_generation_method_string;
     if (cdfem_node.get_if_present("cdfem_simplex_generation_method", cdfem_simplex_generation_method_string))
@@ -258,6 +300,16 @@ CDFEM_Options_Parser::parse(const Parser::Node & region_node, stk::mesh::MetaDat
     cdfem_node.get_if_present("perform_initial_refinement_near_interfaces", myFlagDoNearbyRefinementBeforeInterfaceRefinement);
     refinementSupport.do_nearby_refinement_before_interface_refinement( myFlagDoNearbyRefinementBeforeInterfaceRefinement );
   }
+
+  // The capture of the surfaces' features, whether cdfem_options are given or not.
+  CDFEM_Support & cdfemSupport = CDFEM_Support::get(meta);
+  const bool isSnapping =
+      cdfemSupport.get_cdfem_edge_degeneracy_handling() == SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE;
+  const SurfaceFeatureCapture surfaceFeatureCapture =
+      FeatureCapture_Parser::surface_feature_capture_to_use(featureCapture, facetedFeatures, isSnapping);
+  cdfemSupport.set_cut_sharp_features_before_surfaces(surfaceFeatureCapture != SurfaceFeatureCapture::OFF);
+  cdfemSupport.set_capture_sharp_features_only_during_snapping(
+      surfaceFeatureCapture == SurfaceFeatureCapture::ONLY_DURING_SNAPPING);
 }
 
 } // namespace krino

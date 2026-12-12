@@ -9,7 +9,8 @@
 
 #include <Akri_MeshFacetedSurface.hpp>
 #include <Akri_FieldRef.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshFieldAccess.hpp>
+#include <Akri_StkMeshEntities.hpp>
 #include <Akri_NodalBoundingBox.hpp>
 #include <Akri_Sign.hpp>
 #include <Akri_String_Function_Expression.hpp>

@@ -99,6 +99,11 @@ public:
   virtual bool has_corners() const { return false; }
   virtual bool has_edges() const { return false; }
   bool has_sharp_features() const { return has_edges() || has_corners(); }
+  // Whether the surface has sharp features identified to cut, after prepare_to_compute: for a surface
+  // whose features are known exactly, whether it has any (has_sharp_features); for a faceted surface,
+  // whether any were found at its feature angle (its domain junctions and open boundary edges alone
+  // don't identify its own sharp edges and corners).
+  virtual bool has_identified_sharp_features() const { return has_sharp_features(); }
   virtual void fill_triangle_intersection_parametric_coordinates(const std::array<stk::math::Vector3d,3> & /*faceNodes*/, std::vector<stk::math::Vector3d> & /*intersectionParamCoords*/) const {}
   virtual void fill_tetrahedon_intersection_parametric_coordinates(const std::array<stk::math::Vector3d,4> & /*tetNodes*/, std::vector<stk::math::Vector3d> & /*intersectionParamCoords*/) const {}
 

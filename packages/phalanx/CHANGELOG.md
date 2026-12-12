@@ -7,15 +7,15 @@
   the Views. A `Kokkos::Device` has no `size_type` or `array_layout` and is not
   an execution space instance, so uses of `PHX::Device` that meant an execution
   space must say `PHX::ExecutionSpace`.
-  `Phalanx_ENABLE_DEPRECATED_DEVICE_AS_EXECUTION_SPACE=ON` restores the old
-  meaning for applications that have not migrated.
 
 - The execution and memory spaces are spelled `PHX::ExecutionSpace` and
-  `PHX::MemorySpace`. `PHX::exec_space`, `PHX::ExecSpace`, `PHX::mem_space` and
-  `PHX::MemSpace` remain as deprecated aliases. Use
-  `Phalanx_SHOW_DEPRECATED_WARNINGS=OFF` to silence the warnings while
-  migrating, and `Phalanx_HIDE_DEPRECATED_CODE=ON` to prove a migration is
-  complete.
+  `PHX::MemorySpace`.
+
+- Removed all deprecated code: the
+  `Phalanx_ENABLE_DEPRECATED_DEVICE_AS_EXECUTION_SPACE` option, the
+  `PHX::exec_space`, `PHX::ExecSpace`, `PHX::mem_space` and `PHX::MemSpace`
+  aliases, the legacy keyword values of `Phalanx_INDEX_SIZE_TYPE` (`KOKKOS`,
+  `INT`, `UINT`, `LONGINT`, `ULONGINT`; give the C++ type instead).
 
 - `Phalanx_ENABLE_SHARED_SPACE=ON` is supported: the
   memory space becomes `Kokkos::SharedSpace`. A `static_assert` checks that the
@@ -33,6 +33,18 @@
 - `Phalanx_DEFAULT_EXECUTION_SPACE` set to a host space on a GPU build now
   works throughout Phalanx. Panzer does not build in that configuration and
   was not changed, so it is a Phalanx-only capability for now.
+
+- Breaking change: `PHX::TemplateManager` is now
+  `TemplateManager<TypeSeq, ObjectT, BaseT>`, with `ObjectT` a class template
+  and `BaseT` optional, replacing `TemplateManager<TypeSeq, BaseT, Foo<_>>`.
+  It stores each object with its full type and does not use Sacado. It
+  provides `get`, `set`, `has`, `build`, `buildObjects` (which also takes a
+  generic lambda), `disable`, `isEnabled`, `reset`, `getAsBase`, `forEach` and
+  `forEachBase`. `getAsObject`, `disableType` and `deleteType` are renamed to
+  `get`, `disable` and `reset`. The iterators, and the `PHX::FieldManager`
+  iterators built on them, are removed. `scripts/migrate_template_manager.py`
+  does the renames and reports the rest;
+  `scripts/test_migrate_template_manager.py` is its test suite.
 
 - Design notes: `doc/design_notes/PhalanxSharedSpacePlan.txt`, whose decisions
   register records what was chosen and what was rejected.

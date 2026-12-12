@@ -8,17 +8,22 @@
 
 #include <Akri_ChildNodeCreator.hpp>
 #include <Akri_EntityIdPool.hpp>
+#include <Akri_FieldRef.hpp>
 #include <Akri_MeshSpecs.hpp>
 #include <Akri_StkMeshFixture.hpp>
 
 #include <stk_mesh/base/BulkData.hpp>
 #include <stk_mesh/base/Entity.hpp>
 #include <stk_mesh/base/EntityKey.hpp>
+#include <stk_mesh/base/Field.hpp>
+#include <stk_mesh/base/MetaData.hpp>
 #include <stk_util/parallel/ParallelReduce.hpp>
 #include <stk_util/parallel/Parallel.hpp>
 #include <gtest/gtest.h>
 
 #include <array>
+#include <set>
+#include <utility>
 #include <vector>
 
 namespace krino
@@ -162,6 +167,116 @@ TEST_F(TwoTetChildNodeCreation, sharedParents_createConsistentSharedChildNode)
   {
     EXPECT_TRUE(mesh.bucket(childNode).shared()) << "a child of shared parents must itself be shared";
   }
+}
+
+
+// TwoRightTets on 1 processor with 3 child nodes, which have the parent id and weight fields that the
+// mesh nodes do not have:
+//   the edge child of nodes 0 and 2, weights 0.25 and 0.75;
+//   the face child of the edge child and node 4, weights 0.5 and 0.5 (a child of a child);
+//   the interior child of nodes 0, 1, 2 and 4, weights 0.1, 0.2, 0.3 and 0.4 (the most parents).
+class ChildNodeAncestry : public StkMeshTetFixture
+{
+protected:
+  template <typename PARENTIDTYPE>
+  void build()
+  {
+    set_valid_proc_sizes_for_test({1});
+    stk::mesh::MetaData & meta = mMesh.mesh_meta_data();
+    stk::mesh::Part & childNodePart = meta.declare_part("child_nodes", stk::topology::NODE_RANK);
+    auto & idsField = meta.declare_field<PARENTIDTYPE>(stk::topology::NODE_RANK, "parent_ids");
+    stk::mesh::put_field_on_mesh(idsField, childNodePart, 4, nullptr);
+    auto & wtsField = meta.declare_field<double>(stk::topology::NODE_RANK, "parent_weights");
+    stk::mesh::put_field_on_mesh(wtsField, childNodePart, 4, nullptr);
+    myParentIdsField = FieldRef(idsField);
+    myParentWtsField = FieldRef(wtsField);
+
+    build_mesh_from_spec(meshSpec);
+    if (!is_valid_proc_size_for_test()) return;
+
+    mMesh.modification_begin();
+    myEdgeChild = mMesh.declare_node(1, stk::mesh::PartVector{&childNodePart});
+    myFaceChild = mMesh.declare_node(2, stk::mesh::PartVector{&childNodePart});
+    myInteriorChild = mMesh.declare_node(3, stk::mesh::PartVector{&childNodePart});
+    mMesh.modification_end();
+
+    store(myEdgeChild, {node(0), node(2)}, {0.25, 0.75});
+    store(myFaceChild, {myEdgeChild, node(4)}, {0.5, 0.5});
+    store(myInteriorChild, {node(0), node(1), node(2), node(4)}, {0.1, 0.2, 0.3, 0.4});
+  }
+
+  stk::mesh::Entity node(const unsigned nodeIndex) const { return get_assigned_node_for_index(nodeIndex); }
+
+  void store(const stk::mesh::Entity child, const std::vector<stk::mesh::Entity> & parents, const std::vector<double> & weights)
+  {
+    store_child_node_parent_ids_and_weights(mMesh, myParentIdsField, myParentWtsField, child, parents, weights);
+  }
+
+  std::vector<stk::mesh::EntityId> ids(const std::vector<stk::mesh::Entity> & nodes) const
+  {
+    std::vector<stk::mesh::EntityId> nodeIds;
+    for (auto n : nodes)
+      nodeIds.push_back(mMesh.identifier(n));
+    return nodeIds;
+  }
+
+  void expect_stored_parents_and_weights_read_back_in_order()
+  {
+    using EntitiesAndWeights = std::vector<std::pair<stk::mesh::Entity, double>>;
+    using IdsAndWeights = std::vector<std::pair<stk::mesh::EntityId, double>>;
+
+    EXPECT_EQ(ids({node(0), node(2)}), get_child_node_parent_ids(mMesh, myParentIdsField, myEdgeChild));
+    EXPECT_EQ((EntitiesAndWeights{{node(0), 0.25}, {node(2), 0.75}}), get_child_node_parents_and_weights(mMesh, myParentIdsField, myParentWtsField, myEdgeChild));
+    EXPECT_EQ((IdsAndWeights{{mMesh.identifier(myEdgeChild), 0.5}, {mMesh.identifier(node(4)), 0.5}}),
+        get_child_node_parent_ids_and_weights(mMesh, myParentIdsField, myParentWtsField, myFaceChild));
+    EXPECT_EQ((EntitiesAndWeights{{node(0), 0.1}, {node(1), 0.2}, {node(2), 0.3}, {node(4), 0.4}}),
+        get_child_node_parents_and_weights(mMesh, myParentIdsField, myParentWtsField, myInteriorChild));
+  }
+
+  TwoRightTets meshSpec;
+  FieldRef myParentIdsField;
+  FieldRef myParentWtsField;
+  stk::mesh::Entity myEdgeChild;
+  stk::mesh::Entity myFaceChild;
+  stk::mesh::Entity myInteriorChild;
+};
+
+TEST_F(ChildNodeAncestry, uint64ParentIds_parentsAndWeightsReadBackInOrder)
+{
+  build<uint64_t>();
+  if (!is_valid_proc_size_for_test()) return;
+  expect_stored_parents_and_weights_read_back_in_order();
+}
+
+TEST_F(ChildNodeAncestry, unsignedParentIds_parentsAndWeightsReadBackInOrder)
+{
+  build<unsigned>();
+  if (!is_valid_proc_size_for_test()) return;
+  expect_stored_parents_and_weights_read_back_in_order();
+}
+
+TEST_F(ChildNodeAncestry, storingFewerParents_dropsTheOldExtraParents)
+{
+  build<uint64_t>();
+  if (!is_valid_proc_size_for_test()) return;
+
+  store(myInteriorChild, {node(1), node(3)}, {0.5, 0.5});
+  EXPECT_EQ(ids({node(1), node(3)}), get_child_node_parent_ids(mMesh, myParentIdsField, myInteriorChild));
+  EXPECT_EQ(2u, get_child_node_parents_and_weights(mMesh, myParentIdsField, myParentWtsField, myInteriorChild).size());
+}
+
+TEST_F(ChildNodeAncestry, recursivelyFillParentNodes_givesTheMeshNodesOfAllAncestors)
+{
+  build<uint64_t>();
+  if (!is_valid_proc_size_for_test()) return;
+
+  std::set<stk::mesh::Entity> parentNodes;
+  recursively_fill_parent_nodes(mMesh, myFaceChild, myParentIdsField, parentNodes);
+  EXPECT_EQ((std::set<stk::mesh::Entity>{node(0), node(2), node(4)}), parentNodes);
+
+  // A mesh node is its own ancestor; the set accumulates.
+  recursively_fill_parent_nodes(mMesh, node(1), myParentIdsField, parentNodes);
+  EXPECT_EQ((std::set<stk::mesh::Entity>{node(0), node(1), node(2), node(4)}), parentNodes);
 }
 
 }

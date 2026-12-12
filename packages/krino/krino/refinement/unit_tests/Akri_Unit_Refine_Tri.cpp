@@ -4,6 +4,7 @@
 #include <stk_mesh/base/SkinBoundary.hpp>
 #include <Akri_OutputUtils.hpp>
 #include <Akri_UnitTestUtils.hpp>
+#include <Akri_MeshChecks.hpp>
 
 
 namespace krino {

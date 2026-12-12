@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include <Akri_CaptureTolerance.hpp>
 #include <Akri_CDMesh.hpp>
 #include <Akri_DiagWriter.hpp>
 #include <Akri_FieldRef.hpp>
@@ -106,10 +107,10 @@ public:
   bool have_refined_edges() const;
 
   virtual void determine_decomposed_elem_phase(const CDMesh & /*mesh*/, const std::vector<Surface_Identifier> & /*surfaceIDs*/) { STK_ThrowRequire(false); }
-  virtual void cut_interior_intersection_point(CDMesh & mesh, const stk::math::Vector3d & pCoords, const std::vector<int> & sortedDomains);
+  virtual void cut_interior_intersection_point(CDMesh & mesh, const stk::math::Vector3d & pCoords, const DomainsOfPoint & domains);
   virtual void cut_face_intersection_point(const int iFace, const stk::math::Vector3d & pCoords, const std::vector<int> & sortedDomains);
   bool have_edges_with_children() const;
-  bool captures_intersection_point_domains(const std::vector<int> & intersectionPointDomains) const;
+  bool captures_intersection_point_domains(const DomainInfo & domainInfo, const DomainsOfPoint & intersectionPointDomains) const;
   bool face_captures_intersection_point_domains(const int iFace, const std::vector<int> & intersectionPointDomains) const;
 
   ProlongationElementData * get_prolongation_data() const { return my_prolongation_data; }
@@ -171,7 +172,7 @@ public:
       const SubElementNode * node1,
       const SubElementNode * node2,
       std::vector<double> & positions) const;
-  void fill_face_interior_intersections(const NodeVec & faceNodes, std::vector<ElementIntersection> & faceIntersectionPoints) const;
+  void fill_face_interior_intersections(const DomainInfo & domainInfo, const NodeVec & faceNodes, std::vector<ElementIntersection> & faceIntersectionPoints) const;
   double interface_crossing_position(const InterfaceID interface, const SubElementNode * node1, const SubElementNode * node2) const;
   std::function<bool(const std::array<unsigned,4> &)> get_diagonal_picker() const;
 
@@ -186,7 +187,9 @@ public:
   bool have_interface(const InterfaceID interface) const { return std::binary_search(myCuttingInterfaces.begin(), myCuttingInterfaces.end(), interface); }
   int get_num_interfaces() const { return myCuttingInterfaces.size(); }
   int get_interface_index(const InterfaceID interface) const;
-  int get_interface_sign_for_uncrossed_subelement(const InterfaceID interface, const std::vector<stk::math::Vector3d> & elemNodeCoords) const;
+  int get_interface_sign_for_uncrossed_subelement(const InterfaceID interface,
+      const std::vector<stk::math::Vector3d> & elemNodeCoords,
+      const std::vector<bool> & isNodeOnInterface) const;
   const std::vector<InterfaceID> & get_sorted_cutting_interfaces() const { return myCuttingInterfaces; }
   virtual void determine_decomposed_elem_phase(const CDMesh & mesh, const std::vector<Surface_Identifier> & surfaceIDs) override;
   void set_have_interface() { my_have_interface = true; }
@@ -234,32 +237,32 @@ public:
   std::vector<IntersectionPoint> get_edge_intersection_points(const CDMesh & mesh) const;
   // The crossings of the element's leaf edges that the signs at their ends do not show, as points
   // with the interface's domains, reduced only to roundoff (so each stays on its leaf edge), in
-  // canonical form.  Within the edge tolerance, times the extent of the mesh nodes the edge's nodes
-  // come from, two neighboring crossings are close crossings, where the edge crosses the surface and
+  // canonical form.  Within the edge tolerance, times the diameter of the mesh entity holding it
+  // (the mesh nodes the edge's nodes come from), two neighboring crossings are close crossings, where the edge crosses the surface and
   // back, and are dropped.  A crossing near an end is at that end: that end node, unless it already
   // has the interface's domains.  Near is within the edge tolerance for a surface with sharp
-  // features, and within 0.33, times the same extent, for one without.  An edge whose ends both
+  // features, and within 0.33, times the same size, for one without.  An edge whose ends both
   // have the interface's domains (a chord of it) has none.  The crossings and the tolerance depend
   // only on the edge, so every element with the edge finds the same points.
   std::vector<IntersectionPoint> get_multiple_edge_crossing_points(const CDMesh & mesh) const;
   // Insert the points in canonical order (insert_intersection_point), without repeats: a point is
   // a repeat of one before it on the same entity whose domains contain its own, and whose weights
-  // are within repeatTol of its own.
+  // are at the same place within repeatTolerance.
   void insert_intersection_points(
-      CDMesh & mesh, std::vector<IntersectionPoint> points, const double repeatTol);
+      CDMesh & mesh, std::vector<IntersectionPoint> points, const CaptureTolerance & repeatTolerance);
   // Make the segments of sharp edges inside the tet edges of its leaves, by swaps of its leaves
   // (SharpEdgeRecoveryBySwaps), with the crossings of their faces that the faces do not capture
   // (get_uncaptured_sharp_edge_crossings_of_tet_face).
   void recover_sharp_edges_in_tet_by_swaps(const CDMesh & mesh);
   // The sharp-edge crossings of a face of the tet's leaves that the face does not capture: no node
-  // of the face of higher rank has the crossing's domains, and the crossing is not within the edge
-  // tolerance, in the face's weights, of a node of the face with them, or of an edge of the face
+  // of the face of higher rank has the crossing's domains, and the crossing is not within the capture
+  // tolerance, relative to the mesh entity holding the face, of a node of the face with them, or of an edge of the face
   // whose two nodes have them (a chord of the sharp edge).
   std::vector<ElementIntersection>
-  get_uncaptured_sharp_edge_crossings_of_tet_face(const NodeVec & faceNodes, const double edgeTol) const;
+  get_uncaptured_sharp_edge_crossings_of_tet_face(const DomainInfo & domainInfo, const NodeVec & faceNodes, const CaptureTolerance & tolerance) const;
 
   // Set each leaf's interface signs from the crossings in it (get_interface_signs_based_on_crossings).
-  void reset_leaf_interface_signs();
+  void reset_leaf_interface_signs(const DomainInfo & domainInfo);
 
   void find_child_coordinates_at_owner_coordinates(const stk::math::Vector3d & ownerCoordinates, const ElementObj *& child, stk::math::Vector3d & child_p_coords) const;
 
@@ -273,21 +276,25 @@ private:
   std::vector<NodeVec> leaf_node_lists() const;
   // The sharp-edge crossings of the unique faces of the leaves that the faces do not capture
   // (get_uncaptured_sharp_edge_crossings_of_tet_face), as points in the stencil of the vertices.
-  std::vector<IntersectionPoint> sharp_edge_crossing_points_of_leaf_faces(const std::vector<NodeVec> & leavesNodes,
+  std::vector<IntersectionPoint> sharp_edge_crossing_points_of_leaf_faces(const DomainInfo & domainInfo,
+      const std::vector<NodeVec> & leavesNodes,
       const std::vector<stk::mesh::Entity> & elementNodes,
-      const double edgeTol) const;
+      const CaptureTolerance & tolerance) const;
   // The leaf nodes with domains, each as a point in the stencil of the vertices, with its domains,
   // reduced to roundoff, in canonical form.
   std::vector<IntersectionPoint> points_of_leaf_nodes_with_domains(const stk::mesh::BulkData & stkMesh,
+      const DomainInfo & domainInfo,
       const std::vector<NodeVec> & leavesNodes,
       const std::vector<stk::mesh::Entity> & elementNodes) const;
   // The multiple crossings of the leaf edge to cut (multiple_crossing_positions_to_insert), of each
   // interface it is not a chord of, appended as points in the stencil of the vertices.  The end
-  // tolerance is that of a surface with sharp features only if they are cut (sharpFeaturesAreCut).
-  void append_multiple_crossing_points_of_leaf_edge(const SubElementNode * node0,
+  // tolerance is that of a surface with sharp features only if they are cut (sharpFeaturesAreCut) and
+  // some were identified (Surface::has_identified_sharp_features).
+  void append_multiple_crossing_points_of_leaf_edge(const DomainInfo & domainInfo,
+      const SubElementNode * node0,
       const SubElementNode * node1,
       const std::vector<stk::mesh::Entity> & elementNodes,
-      const double edgeTol,
+      const CaptureTolerance & captureTolerance,
       const bool sharpFeaturesAreCut,
       std::vector<IntersectionPoint> & crossings) const;
   void replace_tet_leaves(const std::vector<const SubElement *> & oldLeaves,

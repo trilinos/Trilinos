@@ -8,7 +8,8 @@
 #include <stk_mesh/base/MetaData.hpp>
 #include <stk_mesh/base/Relation.hpp>
 #include <stk_util/util/ReportHandler.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_StkMeshEntities.hpp>
 #include <Akri_Edge.hpp>
 #include <Akri_FieldRef.hpp>
 #include <Akri_SharpFeatureCalcs.hpp>

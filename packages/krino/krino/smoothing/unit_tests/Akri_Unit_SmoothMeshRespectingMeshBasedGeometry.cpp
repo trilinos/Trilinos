@@ -14,7 +14,7 @@
 
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_BoundingBoxMesh.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_MeshQuality.hpp>
 #include <Akri_QualityMetric.hpp>
 #include <Akri_SmoothMeshRespectingMeshBasedGeometry.hpp>

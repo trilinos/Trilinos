@@ -11,12 +11,15 @@
 #ifndef PANZER_INTEGRATION_VALUES2_HPP
 #define PANZER_INTEGRATION_VALUES2_HPP
 
+#include <ostream>
+
 #include "Teuchos_RCP.hpp"
 
 #include "PanzerDiscFE_config.hpp"
 #include "Panzer_IntegrationRule.hpp"
 #include "Panzer_ArrayTraits.hpp"
 #include "Panzer_Dimension.hpp"
+#include "Panzer_EvaluationPolicy.hpp"
 #include "Phalanx_MDField.hpp"
 #include "Intrepid2_Cubature.hpp"
 
@@ -95,39 +98,8 @@ namespace panzer {
         to the workset size.
     */
     void evaluateValues(const PHX::MDField<Scalar,Cell,NODE,Dim> & cell_node_coordinates,
-                        const PHX::MDField<Scalar,Cell,IP,Dim> & other_ip_coordinates,
+                        const PHX::MDField<const Scalar,Cell,IP,Dim> & other_ip_coordinates,
                         const int num_cells = -1);
-
-    // Reference space quantities
-    mutable Array_IPDim cub_points;              // <IP,Dim>
-    mutable Array_IPDim side_cub_points;         // <IP,Dim> points on face topology (dim-1)
-    mutable Array_IP cub_weights;                // <IP>
-
-    // Physical space quantities
-    mutable Array_CellBASISDim node_coordinates; // <Cell,BASIS,Dim>
-    mutable Array_CellIPDimDim jac;              // <Cell,IP,Dim,Dim>
-    mutable Array_CellIPDimDim jac_inv;          // <Cell,IP,Dim,Dim>
-    mutable Array_CellIP jac_det;                // <Cell,IP>
-    mutable Array_CellIP weighted_measure;       // <Cell,IP>
-    mutable Array_CellIPDim weighted_normals;    // <Cell,IP,Dim>
-    mutable Array_CellIPDim surface_normals;    // <Cell,IP,Dim>
-    mutable Array_CellIPDimDim surface_rotation_matrices;    // <Cell,IP,Dim,Dim>
-      // this (appears) is a matrix where the first row is the "normal" direction
-      // and the remaining two rows lie in the hyperplane
-
-    // for Shakib stabilization <Cell,IP,Dim,Dim>
-    mutable Array_CellIPDimDim covarient;
-    mutable Array_CellIPDimDim contravarient;
-    mutable Array_CellIP norm_contravarient;
-
-    // integration points
-    mutable Array_CellIPDim ip_coordinates;      // <Cell,IP,Dim>
-    mutable Array_CellIPDim ref_ip_coordinates;  // <Cell,IP,Dim> for Control Volumes or Surface integrals
-
-
-    Teuchos::RCP<const panzer::IntegrationRule> int_rule;
-
-    Teuchos::RCP<Intrepid2::Cubature<PHX::Device,double,double>> intrepid_cubature;
 
     // =====================================================================================================
     // Lazy evaluation interface
@@ -182,7 +154,7 @@ namespace panzer {
      * \param[in] other_ip_coordinates Cubature points to align with
      */
     void
-    setupPermutations(const PHX::MDField<Scalar,Cell,IP,Dim> & other_ip_coordinates);
+    setupPermutations(const PHX::MDField<const Scalar,Cell,IP,Dim> & other_ip_coordinates);
 
     /**
      * \brief Get the uniform cubature points
@@ -190,16 +162,16 @@ namespace panzer {
      * \note DEPRECATED Please use getCubaturePointsRef call instead
      * \note Option is only supported for volume integration, and even then, may not align with the getCubaturePointsRef call
      *
-     * \param[in] cache If true, the result will be stored in the IntegrationValues2 class
-     * \param[in] force Force the re-evaluation of the array
+     * \param[in] cache Whether to store the result in the IntegrationValues2 object cache
+     * \param[in] force Whether to force re-evaluation of the cached array
      * \param[in] apply_permutation ADVANCED Do not change this unless you know what it does (it can break things)
      *
      * \return Array <point, dim>
      */
     ConstArray_IPDim
-    getUniformCubaturePointsRef(const bool cache = true,
-                                const bool force = false,
-                                const bool apply_permutation = true) const;
+    getUniformCubaturePointsRef(const CacheValues cache = CacheValues::Yes,
+                                const ForceRecompute force = ForceRecompute::No,
+                                const ApplyPermutation apply_permutation = ApplyPermutation::Yes) const;
 
     /**
      * \brief Get the uniform cubature points for a side
@@ -207,16 +179,16 @@ namespace panzer {
      * \note DEPRECATED Please use getCubaturePointsRef call instead
      * \note Option is only supported for side integration, and even then, may not align with the getCubaturePointsRef call
      *
-     * \param[in] cache If true, the result will be stored in the IntegrationValues2 class
-     * \param[in] force Force the re-evaluation of the array
+     * \param[in] cache Whether to store the result in the IntegrationValues2 object cache
+     * \param[in] force Whether to force re-evaluation of the cached array
      * \param[in] apply_permutation ADVANCED Do not change this unless you know what it does (it can break things)
      *
      * \return Array <point, dim>
      */
     ConstArray_IPDim
-    getUniformSideCubaturePointsRef(const bool cache = true,
-                                    const bool force = false,
-                                    const bool apply_permutation = true) const;
+    getUniformSideCubaturePointsRef(const CacheValues cache = CacheValues::Yes,
+                                    const ForceRecompute force = ForceRecompute::No,
+                                    const ApplyPermutation apply_permutation = ApplyPermutation::Yes) const;
 
     /**
      * \brief Get the uniform cubature weights
@@ -224,16 +196,16 @@ namespace panzer {
      * \note DEPRECATED Please do not use
      * \note Option is only supported for some integration types
      *
-     * \param[in] cache If true, the result will be stored in the IntegrationValues2 class
-     * \param[in] force Force the re-evaluation of the array
+     * \param[in] cache Whether to store the result in the IntegrationValues2 object cache
+     * \param[in] force Whether to force re-evaluation of the cached array
      * \param[in] apply_permutation ADVANCED Do not change this unless you know what it does (it can break things)
      *
      * \return Array <point>
      */
     ConstArray_IP
-    getUniformCubatureWeightsRef(const bool cache = true,
-                                 const bool force = false,
-                                 const bool apply_permutation = true) const;
+    getUniformCubatureWeightsRef(const CacheValues cache = CacheValues::Yes,
+                                 const ForceRecompute force = ForceRecompute::No,
+                                 const ApplyPermutation apply_permutation = ApplyPermutation::Yes) const;
 
 
     /**
@@ -249,8 +221,20 @@ namespace panzer {
      *
      * \note Support: VOLUME, SURFACE, SIDE, CV_VOLUME, CV_SIDE, CV_BOUNDARY
      *     *
+     * \param[in] cache Whether to store the result in the IntegrationValues2 object cache
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <cell, point, dim, dim>
+     */
+    ConstArray_CellIPDimDim
+    getJacobian(const CacheValues cache,
+                const ForceRecompute force = ForceRecompute::No) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
      * \param[in] cache If true, the result will be stored in the IntegrationValues2 class
-     * \param[in] force Force the re-evaluation of the array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <cell, point, dim, dim>
      */
@@ -258,14 +242,35 @@ namespace panzer {
     getJacobian(const bool cache = true,
                 const bool force = false) const;
 
+    ConstArray_CellIPDimDim
+    getJacobian(const CacheValues cache,
+                const ForceRecompute force,
+                const CacheDependencies cache_dependencies) const;
 
     /**
      * \brief Get the inverse of the Jacobian matrix evaluated at the cubature points
      *
      * \note Support: VOLUME, SURFACE, SIDE, CV_VOLUME, CV_SIDE, CV_BOUNDARY
      *     *
+     * \param[in] cache Whether to store the result in the IntegrationValues2 object cache
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <cell, point, dim, dim>
+     */
+    ConstArray_CellIPDimDim
+    getJacobianInverse(const CacheValues cache,
+                       const ForceRecompute force = ForceRecompute::No) const;
+
+    ConstArray_CellIPDimDim
+    getJacobianInverse(const CacheValues cache,
+                       const ForceRecompute force,
+                       const CacheDependencies cache_dependencies) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
      * \param[in] cache If true, the result will be stored in the IntegrationValues2 class
-     * \param[in] force Force the re-evaluation of the array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <cell, point, dim, dim>
      */
@@ -278,8 +283,25 @@ namespace panzer {
      *
      * \note Support: VOLUME, SURFACE, SIDE, CV_VOLUME, CV_SIDE, CV_BOUNDARY
      *     *
+     * \param[in] cache Whether to store the result in the IntegrationValues2 object cache
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <cell, point>
+     */
+    ConstArray_CellIP
+    getJacobianDeterminant(const CacheValues cache,
+                           const ForceRecompute force = ForceRecompute::No) const;
+
+    ConstArray_CellIP
+    getJacobianDeterminant(const CacheValues cache,
+                           const ForceRecompute force,
+                           const CacheDependencies cache_dependencies) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
      * \param[in] cache If true, the result will be stored in the IntegrationValues2 class
-     * \param[in] force Force the re-evaluation of the array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <cell, point>
      */
@@ -292,8 +314,25 @@ namespace panzer {
      *
      * \note Support: VOLUME, SURFACE, SIDE, CV_VOLUME, CV_BOUNDARY
      *     *
+     * \param[in] cache Whether to store the result in the IntegrationValues2 object cache
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <cell, point>
+     */
+    ConstArray_CellIP
+    getWeightedMeasure(const CacheValues cache,
+                       const ForceRecompute force = ForceRecompute::No) const;
+
+    ConstArray_CellIP
+    getWeightedMeasure(const CacheValues cache,
+                       const ForceRecompute force,
+                       const CacheDependencies cache_dependencies) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
      * \param[in] cache If true, the result will be stored in the IntegrationValues2 class
-     * \param[in] force Force the re-evaluation of the array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <cell, point>
      */
@@ -306,8 +345,20 @@ namespace panzer {
      *
      * \note Support: CV_SIDE
      *     *
+     * \param[in] cache Whether to store the result in the IntegrationValues2 object cache
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <cell, point, dim>
+     */
+    ConstArray_CellIPDim
+    getWeightedNormals(const CacheValues cache,
+                       const ForceRecompute force = ForceRecompute::No) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
      * \param[in] cache If true, the result will be stored in the IntegrationValues2 class
-     * \param[in] force Force the re-evaluation of the array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <cell, point, dim>
      */
@@ -320,8 +371,20 @@ namespace panzer {
      *
      * \note Support: SURFACE
      *     *
+     * \param[in] cache Whether to store the result in the IntegrationValues2 object cache
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <cell, point, dim>
+     */
+    ConstArray_CellIPDim
+    getSurfaceNormals(const CacheValues cache,
+                      const ForceRecompute force = ForceRecompute::No) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
      * \param[in] cache If true, the result will be stored in the IntegrationValues2 class
-     * \param[in] force Force the re-evaluation of the array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <cell, point, dim>
      */
@@ -334,8 +397,25 @@ namespace panzer {
      *
      * \note Support: SURFACE
      *     *
+     * \param[in] cache Whether to store the result in the IntegrationValues2 object cache
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <cell, point, 3, 3>
+     */
+    ConstArray_CellIPDimDim
+    getSurfaceRotationMatrices(const CacheValues cache,
+                               const ForceRecompute force = ForceRecompute::No) const;
+
+    ConstArray_CellIPDimDim
+    getSurfaceRotationMatrices(const CacheValues cache,
+                               const ForceRecompute force,
+                               const CacheDependencies cache_dependencies) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
      * \param[in] cache If true, the result will be stored in the IntegrationValues2 class
-     * \param[in] force Force the re-evaluation of the array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <cell, point, 3, 3>
      */
@@ -350,8 +430,25 @@ namespace panzer {
      *
      * \note Support: VOLUME, SURFACE, SIDE, CV_VOLUME, CV_SIDE, CV_BOUNDARY
      *     *
+     * \param[in] cache Whether to store the result in the IntegrationValues2 object cache
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <cell, point, dim, dim>
+     */
+    ConstArray_CellIPDimDim
+    getCovarientMatrix(const CacheValues cache,
+                       const ForceRecompute force = ForceRecompute::No) const;
+
+    ConstArray_CellIPDimDim
+    getCovarientMatrix(const CacheValues cache,
+                       const ForceRecompute force,
+                       const CacheDependencies cache_dependencies) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
      * \param[in] cache If true, the result will be stored in the IntegrationValues2 class
-     * \param[in] force Force the re-evaluation of the array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <cell, point, dim, dim>
      */
@@ -366,8 +463,25 @@ namespace panzer {
      *
      * \note Support: VOLUME, SURFACE, SIDE, CV_VOLUME, CV_SIDE, CV_BOUNDARY
      *     *
+     * \param[in] cache Whether to store the result in the IntegrationValues2 object cache
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <cell, point, dim, dim>
+     */
+    ConstArray_CellIPDimDim
+    getContravarientMatrix(const CacheValues cache,
+                           const ForceRecompute force = ForceRecompute::No) const;
+
+    ConstArray_CellIPDimDim
+    getContravarientMatrix(const CacheValues cache,
+                           const ForceRecompute force,
+                           const CacheDependencies cache_dependencies) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
      * \param[in] cache If true, the result will be stored in the IntegrationValues2 class
-     * \param[in] force Force the re-evaluation of the array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <cell, point, dim, dim>
      */
@@ -382,8 +496,25 @@ namespace panzer {
      *
      * \note Support: VOLUME, SURFACE, SIDE, CV_VOLUME, CV_SIDE, CV_BOUNDARY
      *     *
+     * \param[in] cache Whether to store the result in the IntegrationValues2 object cache
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <cell, point>
+     */
+    ConstArray_CellIP
+    getNormContravarientMatrix(const CacheValues cache,
+                               const ForceRecompute force = ForceRecompute::No) const;
+
+    ConstArray_CellIP
+    getNormContravarientMatrix(const CacheValues cache,
+                               const ForceRecompute force,
+                               const CacheDependencies cache_dependencies) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
      * \param[in] cache If true, the result will be stored in the IntegrationValues2 class
-     * \param[in] force Force the re-evaluation of the array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <cell, point>
      */
@@ -396,8 +527,25 @@ namespace panzer {
      *
      * \note Support: VOLUME, SURFACE, SIDE, CV_VOLUME, CV_SIDE, CV_BOUNDARY
      *     *
+     * \param[in] cache Whether to store the result in the IntegrationValues2 object cache
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <cell, point, dim>
+     */
+    ConstArray_CellIPDim
+    getCubaturePoints(const CacheValues cache,
+                      const ForceRecompute force = ForceRecompute::No) const;
+
+    ConstArray_CellIPDim
+    getCubaturePoints(const CacheValues cache,
+                      const ForceRecompute force,
+                      const CacheDependencies cache_dependencies) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
      * \param[in] cache If true, the result will be stored in the IntegrationValues2 class
-     * \param[in] force Force the re-evaluation of the array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <cell, point, dim>
      */
@@ -410,8 +558,25 @@ namespace panzer {
      *
      * \note Support: VOLUME, SURFACE, SIDE, CV_VOLUME, CV_SIDE, CV_BOUNDARY
      *     *
+     * \param[in] cache Whether to store the result in the IntegrationValues2 object cache
+     * \param[in] force Whether to force re-evaluation of the cached array
+     *
+     * \return Array <cell, point, dim>
+     */
+    ConstArray_CellIPDim
+    getCubaturePointsRef(const CacheValues cache,
+                         const ForceRecompute force = ForceRecompute::No) const;
+
+    ConstArray_CellIPDim
+    getCubaturePointsRef(const CacheValues cache,
+                         const ForceRecompute force,
+                         const CacheDependencies cache_dependencies) const;
+
+    /**
+     * \brief Compatibility overload using boolean cache controls
+     *
      * \param[in] cache If true, the result will be stored in the IntegrationValues2 class
-     * \param[in] force Force the re-evaluation of the array
+     * \param[in] force If true, force re-evaluation of the cached array
      *
      * \return Array <cell, point, dim>
      */
@@ -427,6 +592,20 @@ namespace panzer {
     Teuchos::RCP<const panzer::IntegrationRule>
     getIntegrationRule() const
     {return int_rule;}
+
+    /// Explicitly release cached lazy-evaluation data while preserving setup state.
+    void
+    releaseCachedData();
+
+    /// Print the values that have already been evaluated. Nothing is computed.
+    void
+    print(std::ostream & os) const;
+
+    static constexpr CacheValues cacheValues(const bool value)
+    { return value ? CacheValues::Yes : CacheValues::No; }
+
+    static constexpr ForceRecompute forceRecompute(const bool value)
+    { return value ? ForceRecompute::Yes : ForceRecompute::No; }
 
     // =====================================================================================================
 
@@ -477,7 +656,40 @@ namespace panzer {
     void
     evaluateEverything();
 
-  private:
+  #ifndef PANZER_HIDE_DEPRECATED_CODE
+public:
+#else
+private:
+#endif
+
+    // Reference space quantities
+    mutable Array_IPDim cub_points;              // <IP,Dim>
+    mutable Array_IPDim side_cub_points;         // <IP,Dim> points on face topology (dim-1)
+    mutable Array_IP cub_weights;                // <IP>
+
+    // Physical space quantities
+    mutable Array_CellBASISDim node_coordinates; // <Cell,BASIS,Dim>
+    mutable Array_CellIPDimDim jac;              // <Cell,IP,Dim,Dim>
+    mutable Array_CellIPDimDim jac_inv;          // <Cell,IP,Dim,Dim>
+    mutable Array_CellIP jac_det;                // <Cell,IP>
+    mutable Array_CellIP weighted_measure;       // <Cell,IP>
+    mutable Array_CellIPDim weighted_normals;    // <Cell,IP,Dim>
+    mutable Array_CellIPDim surface_normals;     // <Cell,IP,Dim>
+    mutable Array_CellIPDimDim surface_rotation_matrices;    // <Cell,IP,Dim,Dim>
+      // this (appears) is a matrix where the first row is the "normal" direction
+      // and the remaining two rows lie in the hyperplane
+
+    // for Shakib stabilization <Cell,IP,Dim,Dim>
+    mutable Array_CellIPDimDim covarient;
+    mutable Array_CellIPDimDim contravarient;
+    mutable Array_CellIP norm_contravarient;
+
+    // integration points
+    mutable Array_CellIPDim ip_coordinates;      // <Cell,IP,Dim>
+    mutable Array_CellIPDim ref_ip_coordinates;  // <Cell,IP,Dim> for Control Volumes or Surface integrals
+
+    Teuchos::RCP<const panzer::IntegrationRule> int_rule;
+    Teuchos::RCP<Intrepid2::Cubature<PHX::Device,double,double>> intrepid_cubature;
 
     bool alloc_arrays_;
     std::string prefix_;

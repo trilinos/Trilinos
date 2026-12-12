@@ -8,7 +8,6 @@
 #include <stk_mesh/base/SkinBoundary.hpp>
 #include <Akri_CDMesh_Utils.hpp>
 #include <Akri_DiagWriter.hpp>
-#include <Akri_MeshHelpers.hpp>
 #include <stk_mesh/base/GetEntities.hpp>
 #include <Akri_SharpFeature.hpp>
 #include <stk_util/util/ReportHandler.hpp>
@@ -17,6 +16,7 @@
 #include <Akri_Intersection_Points.hpp>
 #include <Akri_MeshQuality.hpp>
 #include <Akri_QualityMetric.hpp>
+#include <Akri_Unit_DomainsOfPoint.hpp>
 #include <Akri_Unit_InterfaceGeometry.hpp>
 
 namespace krino {
@@ -231,13 +231,15 @@ protected:
   double estimate_cut_quality_for_node(const std::vector<IntersectionPoint> & intersectionPoints, const mapFromEntityToIntPtIndexAndSnapAllowed & nodeToIntPtIndicesAndWhichSnapsAllowed, const stk::mesh::EntityId nodeId)
   {
     FieldRef coordsField = mMesh.mesh_meta_data().coordinate_field();
-    const double minIntPtWeightForEstimatingCutQuality = 1.e-6;
+    const CaptureTolerance cutQualityTolerance = CaptureTolerance::relative(1.e-6);
     const bool globalIDsAreParallelConsistent = true;
+    const DomainInfo domainInfo = DomainInfo::one_domain_of_each_dimension_per_surface(mMesh.mesh_meta_data().spatial_dimension(), 1);
     const CutQualityEstimator cutQualityEstimator(mMesh,
+        domainInfo,
         mMesh.mesh_meta_data().universal_part(),
         coordsField,
         qualityMetric,
-        minIntPtWeightForEstimatingCutQuality,
+        cutQualityTolerance,
         globalIDsAreParallelConsistent);
     const auto domainsToNodesToQuality = cutQualityEstimator.estimate_quality_per_node_per_domain(
         intersectionPoints, nodeToIntPtIndicesAndWhichSnapsAllowed);
@@ -257,12 +259,13 @@ protected:
   std::vector<size_t> get_allowed_snap_indices(const std::vector<IntersectionPoint> & intersectionPoints, const stk::mesh::Entity snapNode)
   {
     const SharpFeatureInfo * sharpFeatureInfo = nullptr;
-    const auto nodeToIntPtIndicesAndWhichSnapsAllowed = get_node_to_intersection_point_indices_and_which_snaps_allowed(mMesh, sharpFeatureInfo, maxSnapForEdges, minWeightAtNode, intersectionPoints);
+    const auto nodeToIntPtIndicesAndWhichSnapsAllowed = get_node_to_intersection_point_indices_and_which_snaps_allowed(mMesh, sharpFeatureInfo, maxSnapForEdges, captureTolerance, intersectionPoints);
 
     const FieldRef coordsField = mMesh.mesh_meta_data().coordinate_field();
     const double minQualityThatIsForSureNotInverted = 0.;
     const double cutQualityEstimate = estimate_cut_quality_for_node(intersectionPoints, nodeToIntPtIndicesAndWhichSnapsAllowed, mMesh.identifier(snapNode));
     const NodeToCapturedDomainsMap nodesToCapturedDomains;
+    const DomainInfo domainInfo = DomainInfo::one_domain_of_each_dimension_per_surface(mMesh.mesh_meta_data().spatial_dimension(), 1);
     const stk::mesh::Selector elementSelector = mMesh.mesh_meta_data().universal_part();
 
     const auto nodeIntersectionPointIndicesAndWhichSnapsAllowed = nodeToIntPtIndicesAndWhichSnapsAllowed.at(snapNode);
@@ -274,7 +277,7 @@ protected:
       const bool isSnapAllowed = intPtIndexAndIsSnapAllowed.second;
       const IntersectionPoint & intersectionPoint = intersectionPoints[intPtIndex];
 
-      if (isSnapAllowed && domains_already_snapped_to_node_are_also_at_intersection_point(nodesToCapturedDomains, snapNode, intersectionPoint.get_sorted_domains()))
+      if (isSnapAllowed && domains_already_snapped_to_node_are_also_at_intersection_point(domainInfo, nodesToCapturedDomains, snapNode, intersectionPoint.get_domains()))
       {
         const stk::math::Vector3d snapLocation = compute_intersection_point_location(mMesh.mesh_meta_data().spatial_dimension(), coordsField, intersectionPoint);
         const double minAcceptableQuality = std::max(minQualityThatIsForSureNotInverted, cutQualityEstimate);
@@ -327,7 +330,7 @@ protected:
   }
 
   double maxSnapForEdges{1.0};
-  double minWeightAtNode{0.0};
+  CaptureTolerance captureTolerance{CaptureTolerance::relative(0.)}; // captures nothing
   const ScaledJacobianQualityMetric qualityMetric;
 };
 
@@ -383,20 +386,20 @@ TEST_F(SnapTrisFixture, pointInsideTri_snapAllowedOnlyInSectorOfNode)
         get_assigned_node_for_index(1),
         get_assigned_node_for_index(2)};
     const std::vector<IntersectionPoint> intersectionPoints{
-        IntersectionPoint(true, triNodes, {0.04, 0.48, 0.48}, {0}),
-        IntersectionPoint(true, triNodes, {0.3, 0.35, 0.35}, {0}),
-        IntersectionPoint(true, triNodes, {0.4, 0.3, 0.3}, {0})};
+        test_intersection_point(true, triNodes, {0.04, 0.48, 0.48}, {0}),
+        test_intersection_point(true, triNodes, {0.3, 0.35, 0.35}, {0}),
+        test_intersection_point(true, triNodes, {0.4, 0.3, 0.3}, {0})};
 
     const std::vector<std::pair<size_t, bool>> allAllowed{{0, true}, {1, true}, {2, true}};
     EXPECT_EQ(allAllowed,
         get_node_to_intersection_point_indices_and_which_snaps_allowed(
-            mMesh, nullptr, 1.0, 0.0, intersectionPoints)
+            mMesh, nullptr, 1.0, CaptureTolerance::relative(0.0), intersectionPoints)
             .at(triNodes[0]));
 
     const std::vector<std::pair<size_t, bool>> onlyThirdAllowed{{0, false}, {1, false}, {2, true}};
     EXPECT_EQ(onlyThirdAllowed,
         get_node_to_intersection_point_indices_and_which_snaps_allowed(
-            mMesh, nullptr, 0.5, 0.0, intersectionPoints)
+            mMesh, nullptr, 0.5, CaptureTolerance::relative(0.0), intersectionPoints)
             .at(triNodes[0]));
   }
 }
@@ -414,17 +417,17 @@ TEST_F(SnapTrisFixture, pointInsideTri_snapAllowedOnlyAboveMinimumWeightAtNode)
         get_assigned_node_for_index(1),
         get_assigned_node_for_index(2)};
     const std::vector<IntersectionPoint> intersectionPoints{
-        IntersectionPoint(true, triNodes, {0.04, 0.48, 0.48}, {0}),
-        IntersectionPoint(true, triNodes, {0.4, 0.3, 0.3}, {0})};
+        test_intersection_point(true, triNodes, {0.04, 0.48, 0.48}, {0}),
+        test_intersection_point(true, triNodes, {0.4, 0.3, 0.3}, {0})};
 
     const std::vector<std::pair<size_t, bool>> onlySecondAllowed{{0, false}, {1, true}};
     EXPECT_EQ(onlySecondAllowed,
         get_node_to_intersection_point_indices_and_which_snaps_allowed(
-            mMesh, nullptr, 1.0, 0.05, intersectionPoints)
+            mMesh, nullptr, 1.0, CaptureTolerance::relative(0.05), intersectionPoints)
             .at(triNodes[0]));
     EXPECT_EQ(onlySecondAllowed,
         get_node_to_intersection_point_indices_and_which_snaps_allowed(
-            mMesh, nullptr, 0.5, 0.05, intersectionPoints)
+            mMesh, nullptr, 0.5, CaptureTolerance::relative(0.05), intersectionPoints)
             .at(triNodes[0]));
   }
 }
@@ -444,15 +447,15 @@ TEST_F(SnapTrisFixture, pointBesideEdgeOfTri_sameSnapsAllowedAsOnEdge)
         get_assigned_node_for_index(2)};
     const std::vector<stk::mesh::Entity> edgeNodes{triNodes[0], triNodes[1]};
     const std::vector<IntersectionPoint> intersectionPoints{
-        IntersectionPoint(true, edgeNodes, {0.55, 0.45}, {0}),
-        IntersectionPoint(true, triNodes, {0.55, 0.45 - 1.e-12, 1.e-12}, {0}),
-        IntersectionPoint(true, edgeNodes, {0.45, 0.55}, {0}),
-        IntersectionPoint(true, triNodes, {0.45, 0.55 - 1.e-12, 1.e-12}, {0})};
+        test_intersection_point(true, edgeNodes, {0.55, 0.45}, {0}),
+        test_intersection_point(true, triNodes, {0.55, 0.45 - 1.e-12, 1.e-12}, {0}),
+        test_intersection_point(true, edgeNodes, {0.45, 0.55}, {0}),
+        test_intersection_point(true, triNodes, {0.45, 0.55 - 1.e-12, 1.e-12}, {0})};
 
     const std::vector<std::pair<size_t, bool>> onlyFirstPairAllowed{{0, true}, {1, true}, {2, false}, {3, false}};
     EXPECT_EQ(onlyFirstPairAllowed,
         get_node_to_intersection_point_indices_and_which_snaps_allowed(
-            mMesh, nullptr, 0.5, 0.0, intersectionPoints)
+            mMesh, nullptr, 0.5, CaptureTolerance::relative(0.0), intersectionPoints)
             .at(triNodes[0]));
   }
 }

@@ -9,31 +9,36 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <optional>
 #include <tuple>
 #include <utility>
 
 #include <Akri_SharpFeatureIntersectionPoints.hpp>
 #include <Akri_EntityOrder.hpp>
 #include <Akri_FieldRef.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_QualityMetric.hpp>
 #include <stk_mesh/base/MetaData.hpp>
 #include <stk_util/util/ReportHandler.hpp>
 
 namespace krino {
 
-template <typename NODE>
-static void
-reduce_stencil(std::vector<NODE> & nodes, std::vector<double> & weights, const double tol)
+void reduce_intersection_point_stencil(const std::vector<stk::math::Vector3d> & nodeCoords,
+    std::vector<stk::mesh::Entity> & nodes,
+    std::vector<double> & weights,
+    const CaptureTolerance & tolerance)
 {
-  STK_ThrowAssert(nodes.size() == weights.size() && !nodes.empty());
+  STK_ThrowAssert(nodes.size() == weights.size() && nodeCoords.size() == nodes.size() && !nodes.empty());
   const size_t iLargest =
       std::distance(weights.begin(), std::max_element(weights.begin(), weights.end()));
+  std::vector<bool> isKept(nodes.size());
+  for (size_t i = 0; i < nodes.size(); ++i)
+    isKept[i] = i == iLargest || !tolerance.is_near_facet_of_simplex(nodeCoords, weights, i, std::nullopt);
   size_t numKept = 0;
   double sumKept = 0.;
   for (size_t i = 0; i < nodes.size(); ++i)
   {
-    if (weights[i] >= tol || i == iLargest)
+    if (isKept[i])
     {
       nodes[numKept] = nodes[i];
       weights[numKept] = weights[i];
@@ -45,48 +50,6 @@ reduce_stencil(std::vector<NODE> & nodes, std::vector<double> & weights, const d
   weights.resize(numKept);
   for (auto & weight : weights)
     weight /= sumKept;
-}
-
-void reduce_intersection_point_stencil(
-    std::vector<stk::mesh::Entity> & nodes, std::vector<double> & weights, const double tol)
-{
-  reduce_stencil(nodes, weights, tol);
-}
-
-void fill_reduced_simplex_vertex_weights(const stk::math::Vector3d & paramCoords,
-    const unsigned dim,
-    const double tol,
-    std::vector<int> & vertexOrdinals,
-    std::vector<double> & weights)
-{
-  STK_ThrowAssert(dim == 2 || dim == 3);
-  if (dim == 3)
-    weights = {1. - paramCoords[0] - paramCoords[1] - paramCoords[2],
-        paramCoords[0],
-        paramCoords[1],
-        paramCoords[2]};
-  else
-    weights = {1. - paramCoords[0] - paramCoords[1], paramCoords[0], paramCoords[1]};
-  vertexOrdinals.resize(weights.size());
-  for (size_t i = 0; i < weights.size(); ++i)
-    vertexOrdinals[i] = i;
-  reduce_stencil(vertexOrdinals, weights, tol);
-}
-
-bool node_domains_capture_point_domains(
-    const std::vector<int> & sortedNodeDomains, const std::vector<int> & sortedPointDomains)
-{
-  return std::includes(sortedNodeDomains.begin(),
-      sortedNodeDomains.end(),
-      sortedPointDomains.begin(),
-      sortedPointDomains.end());
-}
-
-int sharp_feature_codimension(const std::vector<int> & sortedDomains)
-{
-  STK_ThrowAssert(!sortedDomains.empty());
-  const bool areAllDomainsTheSame = sortedDomains.front() == sortedDomains.back();
-  return areAllDomainsTheSame ? int(sortedDomains.size()) : int(sortedDomains.size()) - 1;
 }
 
 static std::vector<std::pair<stk::mesh::Entity, double>>
@@ -104,7 +67,7 @@ bool is_same_intersection_point(
     const IntersectionPoint & a, const IntersectionPoint & b, const double tol)
 {
   if (a.get_nodes().size() != b.get_nodes().size() ||
-      a.get_sorted_domains() != b.get_sorted_domains())
+      a.get_domains() != b.get_domains())
     return false;
   const auto aNodesAndWeights = nodes_and_weights_sorted_by_node(a);
   const auto bNodesAndWeights = nodes_and_weights_sorted_by_node(b);
@@ -115,29 +78,51 @@ bool is_same_intersection_point(
   return true;
 }
 
-bool is_captured_by_intersection_point(
-    const IntersectionPoint & capturing, const IntersectionPoint & point, const double tol)
+CoordinatesOfNode coordinates_of_mesh_node(const stk::mesh::BulkData & mesh)
 {
-  const std::vector<int> & capturingDomains = capturing.get_sorted_domains();
-  const std::vector<int> & pointDomains = point.get_sorted_domains();
+  const FieldRef coordsField(mesh.mesh_meta_data().coordinate_field());
+  const unsigned dim = mesh.mesh_meta_data().spatial_dimension();
+  return [&mesh, coordsField, dim](const stk::mesh::Entity node)
+  { return get_vector_field(mesh, coordsField, node, dim); };
+}
+
+bool is_captured_by_intersection_point(const DomainInfo & domainInfo,
+    const IntersectionPoint & capturing,
+    const IntersectionPoint & point,
+    const CaptureTolerance & tolerance,
+    const CoordinatesOfNode & coordinatesOfNode)
+{
   if (capturing.get_nodes().size() != point.get_nodes().size() ||
-      !node_domains_capture_point_domains(capturingDomains, pointDomains))
+      !do_node_domains_capture_point_domains(domainInfo, capturing.get_domains(), point.get_domains()))
     return false;
   const auto capturingNodesAndWeights = nodes_and_weights_sorted_by_node(capturing);
   const auto pointNodesAndWeights = nodes_and_weights_sorted_by_node(point);
+  std::vector<stk::math::Vector3d> stencilCoords;
+  std::vector<double> capturingWeights;
+  std::vector<double> pointWeights;
   for (size_t i = 0; i < capturingNodesAndWeights.size(); ++i)
-    if (capturingNodesAndWeights[i].first != pointNodesAndWeights[i].first ||
-        std::abs(capturingNodesAndWeights[i].second - pointNodesAndWeights[i].second) > tol)
+  {
+    if (capturingNodesAndWeights[i].first != pointNodesAndWeights[i].first)
       return false;
-  return true;
+    stencilCoords.push_back(coordinatesOfNode(capturingNodesAndWeights[i].first));
+    capturingWeights.push_back(capturingNodesAndWeights[i].second);
+    pointWeights.push_back(pointNodesAndWeights[i].second);
+  }
+  return tolerance.are_at_same_place_in_simplex(stencilCoords, capturingWeights, pointWeights, std::nullopt);
 }
 
 IntersectionPoint reduced_intersection_point_in_canonical_form(
-    const stk::mesh::BulkData & mesh, const IntersectionPoint & intersectionPoint, const double tol)
+    const stk::mesh::BulkData & mesh, const IntersectionPoint & intersectionPoint, const CaptureTolerance & tolerance)
 {
   std::vector<stk::mesh::Entity> nodes = intersectionPoint.get_nodes();
   std::vector<double> weights = intersectionPoint.get_weights();
-  reduce_intersection_point_stencil(nodes, weights, tol);
+  const FieldRef coordsField(mesh.mesh_meta_data().coordinate_field());
+  const unsigned dim = mesh.mesh_meta_data().spatial_dimension();
+  std::vector<stk::math::Vector3d> nodeCoords;
+  nodeCoords.reserve(nodes.size());
+  for (auto node : nodes)
+    nodeCoords.push_back(get_vector_field(mesh, coordsField, node, dim));
+  reduce_intersection_point_stencil(nodeCoords, nodes, weights, tolerance);
 
   std::vector<std::pair<stk::mesh::EntityId, size_t>> idsAndIndices;
   for (size_t i=0; i<nodes.size(); ++i)
@@ -153,7 +138,7 @@ IntersectionPoint reduced_intersection_point_in_canonical_form(
     sortedNodes.push_back(nodes[i]);
     sortedWeights.push_back(weights[i]);
   }
-  return IntersectionPoint(intersectionPoint.is_owned(), sortedNodes, sortedWeights, intersectionPoint.get_sorted_domains());
+  return IntersectionPoint(intersectionPoint.is_owned(), sortedNodes, sortedWeights, intersectionPoint.get_domains());
 }
 
 namespace {
@@ -178,6 +163,7 @@ std::vector<std::pair<stk::math::Vector3d, double>> stencil_coordinates_and_weig
 // for points at the same nodes to single precision).  Node ids are not used before, because the ids
 // that refinement gives the nodes depend on the parallel decomposition and on the build.
 bool is_before_in_canonical_order(const stk::mesh::BulkData & mesh,
+    const DomainInfo & domainInfo,
     const FieldRef coordsField,
     const IntersectionPoint & a,
     const IntersectionPoint & b)
@@ -193,10 +179,12 @@ bool is_before_in_canonical_order(const stk::mesh::BulkData & mesh,
     if (less_by_coordinates_because_it_impacts_structure(coordsAndWeightsB[i].first, coordsAndWeightsA[i].first)) return false;
   }
 
-  if (a.get_sorted_domains().size() != b.get_sorted_domains().size())
-    return a.get_sorted_domains().size() > b.get_sorted_domains().size();
-  if (a.get_sorted_domains() != b.get_sorted_domains())
-    return a.get_sorted_domains() < b.get_sorted_domains();
+  const int numConstraintsA = sum_of_codimensions_of_domains(domainInfo, a.get_domains());
+  const int numConstraintsB = sum_of_codimensions_of_domains(domainInfo, b.get_domains());
+  if (numConstraintsA != numConstraintsB)
+    return numConstraintsA > numConstraintsB;
+  if (a.get_domains() != b.get_domains())
+    return a.get_domains() < b.get_domains();
 
   for (size_t i = 0; i < coordsAndWeightsA.size(); ++i)
     if (coordsAndWeightsA[i].second != coordsAndWeightsB[i].second)
@@ -214,16 +202,19 @@ bool is_before_in_canonical_order(const stk::mesh::BulkData & mesh,
 } // namespace
 
 void sort_intersection_points_in_canonical_order(
-    const stk::mesh::BulkData & mesh, std::vector<IntersectionPoint> & intersectionPoints)
+    const stk::mesh::BulkData & mesh, const DomainInfo & domainInfo, std::vector<IntersectionPoint> & intersectionPoints)
 {
   const FieldRef coordsField(mesh.mesh_meta_data().coordinate_field());
   std::stable_sort(intersectionPoints.begin(),
       intersectionPoints.end(),
-      [&mesh, coordsField](const IntersectionPoint & a, const IntersectionPoint & b)
-      { return is_before_in_canonical_order(mesh, coordsField, a, b); });
+      [&mesh, &domainInfo, coordsField](const IntersectionPoint & a, const IntersectionPoint & b)
+      { return is_before_in_canonical_order(mesh, domainInfo, coordsField, a, b); });
 }
 
-void remove_repeated_intersection_points(std::vector<IntersectionPoint> & intersectionPoints, const double tol)
+void remove_repeated_intersection_points(const DomainInfo & domainInfo,
+    std::vector<IntersectionPoint> & intersectionPoints,
+    const CaptureTolerance & tolerance,
+    const CoordinatesOfNode & coordinatesOfNode)
 {
   std::vector<IntersectionPoint> uniquePoints;
   for (auto & intersectionPoint : intersectionPoints)
@@ -231,7 +222,7 @@ void remove_repeated_intersection_points(std::vector<IntersectionPoint> & inters
     const bool isRepeat = std::any_of(uniquePoints.begin(),
         uniquePoints.end(),
         [&](const IntersectionPoint & unique)
-        { return is_captured_by_intersection_point(unique, intersectionPoint, tol); });
+        { return is_captured_by_intersection_point(domainInfo, unique, intersectionPoint, tolerance, coordinatesOfNode); });
     if (!isRepeat)
       uniquePoints.push_back(intersectionPoint);
   }
@@ -240,20 +231,20 @@ void remove_repeated_intersection_points(std::vector<IntersectionPoint> & inters
 
 std::vector<IntersectionPoint>
 reduced_intersection_points_of_codimension(const stk::mesh::BulkData & mesh,
+    const DomainInfo & domainInfo,
     const std::vector<IntersectionPoint> & intersectionPoints,
     const int codimension,
-    const double tol)
+    const CaptureTolerance & tolerance)
 {
   std::vector<IntersectionPoint> points;
   for (auto & intersectionPoint : intersectionPoints)
-    if (codimension == sharp_feature_codimension(intersectionPoint.get_sorted_domains()))
-      points.push_back(reduced_intersection_point_in_canonical_form(mesh, intersectionPoint, tol));
-  sort_intersection_points_in_canonical_order(mesh, points);
+    if (codimension == intersectionPoint.get_domains().get_codimension())
+      points.push_back(reduced_intersection_point_in_canonical_form(mesh, intersectionPoint, tolerance));
+  sort_intersection_points_in_canonical_order(mesh, domainInfo, points);
   // Only the same point found more than once (as on two faces that reduce to the same edge) is a
   // repeat: distinct points near each other are both kept, and whether one is already captured is
   // decided by the domains of the nodes when cutting.
-  constexpr double repeatedPointWeightTol = 1.e-12;
-  remove_repeated_intersection_points(points, repeatedPointWeightTol);
+  remove_repeated_intersection_points(domainInfo, points, CaptureTolerance::roundoff(), coordinates_of_mesh_node(mesh));
   return points;
 }
 

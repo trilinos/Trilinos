@@ -14,7 +14,7 @@
 #include <Akri_BoundingSurface.hpp>
 #include <Akri_CSG_Surface.hpp>
 #include <Akri_DiagWriter.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_IC_Alg.hpp>
 #include <Akri_LevelSet.hpp>
 #include <Akri_Surface_Manager.hpp>

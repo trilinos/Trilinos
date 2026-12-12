@@ -10,7 +10,7 @@
 #include <Akri_DiagWriter.hpp>
 #include <stk_util/util/ReportHandler.hpp>
 #include <Akri_MathUtil.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_ElementMeasures.hpp>
 #include <Akri_Utility.hpp>
 
 #include <stk_util/parallel/ParallelComm.hpp>
@@ -19,6 +19,7 @@
 
 #include <Akri_ParametricElementLibrary.hpp>
 #include <Akri_Sign.hpp>
+#include <Akri_TopologyData.hpp>
 
 namespace krino{
 
@@ -399,7 +400,7 @@ ContourSubElement::gather_intg_pts( const int intg_pt_sign,
 		  const stk::topology sideTop = Top.side_topology(iside);
 		  const int side_num_intg_pts = sideParametricElement.num_intg_pts();
 		  const int side_num_nodes = sideTop.num_nodes();
-		  const unsigned * const lnn = get_side_node_ordinals(Top, iside );
+		  const NodeOrdinals lnn = get_side_node_ordinals(Top, iside );
 		  double error;
 
 		  // temp arrays
@@ -595,7 +596,7 @@ ContourSubElement::side_quality(const int side) const
   const stk::topology Top = topology();
   const stk::topology sideTop = Top.side_topology(side);
   const int side_num_nodes = sideTop.num_nodes();
-  const unsigned * const lnn = get_side_node_ordinals(Top, side);
+  const NodeOrdinals lnn = get_side_node_ordinals(Top, side);
   const int dim = spatial_dim();
   std::vector<double> coords(side_num_nodes * dim, 0.);
   std::vector<double> det_J(nint, 0.);
@@ -1099,7 +1100,7 @@ int ContourSubElement_Tri_3::side_facets(FacetAppender & facets, int side) const
   // just one linear facet per side
   const int num_facets = 1;
 
-  const unsigned * const lnn = get_side_node_ordinals(topology(), side);
+  const NodeOrdinals lnn = get_side_node_ordinals(topology(), side);
 
   if ( sign_change(0.0, (double) my_sign) )
     facets.emplace_back_2d( my_owner->coordinates(myCoords[lnn[0]]), my_owner->coordinates(myCoords[lnn[1]]) );
@@ -1114,7 +1115,7 @@ ContourSubElement_Tri_3::side_area( int side ) const
 {
   STK_ThrowAssert( get_side_ids()[side] == -2 );
 
-  const unsigned * const lnn = get_side_node_ordinals(topology(), side);
+  const NodeOrdinals lnn = get_side_node_ordinals(topology(), side);
 
   return (my_owner->coordinates(myCoords[lnn[0]]) - my_owner->coordinates(myCoords[lnn[1]])).length();
 }
@@ -1187,7 +1188,7 @@ ContourSubElement_Adaptive_Tri_3::non_conformal_decomposition()
 
   for ( int edge = 0; edge < num_edges; edge++ )
     {
-      const unsigned * const lnn = get_edge_node_ordinals(Top, edge);
+      const NodeOrdinals lnn = get_edge_node_ordinals(Top, edge);
 
       STK_ThrowAssert(Top.edge_topology(edge).num_nodes() == 3);
 
@@ -2083,7 +2084,7 @@ int ContourSubElement_Tet_4::side_facets(FacetAppender & facets, int side) const
   // just one linear facet per linear triangle
   const int num_facets = 1;
 
-  const unsigned * const lnn = get_side_node_ordinals(topology(), side);
+  const NodeOrdinals lnn = get_side_node_ordinals(topology(), side);
 
   if ( sign_change(0.0, (double) my_sign) )
     facets.emplace_back_3d( my_owner->coordinates(myCoords[lnn[0]]), my_owner->coordinates(myCoords[lnn[1]]), my_owner->coordinates(myCoords[lnn[2]]) );
@@ -2098,7 +2099,7 @@ ContourSubElement_Tet_4::side_area( int side ) const
 {
   STK_ThrowAssert( mySideIds[side] == -2 );
 
-  const unsigned * const lnn = get_side_node_ordinals(topology(), side);
+  const NodeOrdinals lnn = get_side_node_ordinals(topology(), side);
 
   const std::array<stk::math::Vector3d,3> facetOwnerCoords = { my_owner->coordinates(myCoords[lnn[0]]), my_owner->coordinates(myCoords[lnn[1]]), my_owner->coordinates(myCoords[lnn[2]]) };
   return compute_tri_volume(facetOwnerCoords);
@@ -2197,7 +2198,7 @@ ContourSubElement_Adaptive_Tet_4::non_conformal_decomposition()
 
   for ( int edge = 0; edge < num_edges; edge++ )
     {
-      const unsigned * const lnn = get_edge_node_ordinals(Top, edge);
+      const NodeOrdinals lnn = get_edge_node_ordinals(Top, edge);
 
       STK_ThrowAssert(Top.edge_topology(edge).num_nodes() == 3);
 

@@ -10,7 +10,7 @@ updates:
         patterns:
           - "*"
   - package-ecosystem: pip
-    directory: /commonTools/
+    directory: /
     schedule:
       interval: weekly
     target-branch: develop

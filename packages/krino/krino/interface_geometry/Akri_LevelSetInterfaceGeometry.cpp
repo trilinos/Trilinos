@@ -15,7 +15,10 @@
 #include <Akri_FieldRef.hpp>
 #include <Akri_LevelSetInterfaceGeometry.hpp>
 #include <Akri_MathUtil.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_MeshFieldAccess.hpp>
+#include <Akri_StkMeshEntities.hpp>
+#include <Akri_TopologyData.hpp>
 #include <Akri_SnapInfo.hpp>
 #include <stk_mesh/base/GetEntities.hpp>
 #include <stk_mesh/base/Relation.hpp>
@@ -26,7 +29,8 @@
 
 namespace krino {
 
-std::unique_ptr<Element_Cutter> create_element_cutter_with_error_handling(ParametricElementLibrary & parametricElemLibrary,
+std::unique_ptr<Element_Cutter> create_element_cutter_with_error_handling(const DomainInfo & domainInfo,
+    ParametricElementLibrary & parametricElemLibrary,
     const stk::mesh::BulkData & mesh,
     stk::mesh::Entity element,
     const std::vector<const CDFEM_Parent_Edge *> & elementParentEdges,
@@ -45,7 +49,7 @@ std::unique_ptr<Element_Cutter> create_element_cutter_with_error_handling(Parame
 
   try
   {
-    cutter = create_element_cutter(oneLSPerPhase, parametricElement, elementParentEdges, areParentEdgesAreOrientedSameAsElementEdges, intersectingPlanesDiagonalPicker);
+    cutter = create_element_cutter(domainInfo, oneLSPerPhase, parametricElement, elementParentEdges, areParentEdgesAreOrientedSameAsElementEdges, intersectingPlanesDiagonalPicker);
   }
   catch(const std::exception & err)
   {
@@ -72,18 +76,22 @@ std::unique_ptr<Element_Cutter> create_element_cutter_with_error_handling(Parame
   return cutter;
 }
 
-LevelSetElementCutter::LevelSetElementCutter(ParametricElementLibrary & parametricElemLibrary,
+LevelSetElementCutter::LevelSetElementCutter(std::shared_ptr<const DomainInfo> domainInfo,
+    ParametricElementLibrary & parametricElemLibrary,
     const stk::mesh::BulkData & mesh,
     stk::mesh::Entity element,
     const ParentEdgeMap & parentEdges,
     const Phase_Support & phaseSupport,
     const std::function<bool(const std::array<unsigned,4> &)> & intersectingPlanesDiagonalPicker)
+  : ElementCutter(std::move(domainInfo))
 {
   fill_element_parent_edges(mesh, element, parentEdges, myParentEdges, myParentEdgesAreOrientedSameAsElementEdges);
-  myElementInterfaceCutter = create_element_cutter_with_error_handling(parametricElemLibrary, mesh, element, myParentEdges, myParentEdgesAreOrientedSameAsElementEdges, phaseSupport, intersectingPlanesDiagonalPicker);
+  myElementInterfaceCutter = create_element_cutter_with_error_handling(get_domain_info(), parametricElemLibrary, mesh, element, myParentEdges, myParentEdgesAreOrientedSameAsElementEdges, phaseSupport, intersectingPlanesDiagonalPicker);
 }
 
-int LevelSetElementCutter::interface_sign_for_uncrossed_element(const InterfaceID interface, const std::vector<stk::math::Vector3d> & elemNodesCoords) const
+int LevelSetElementCutter::interface_sign_for_uncrossed_element(const InterfaceID interface,
+    const std::vector<stk::math::Vector3d> & elemNodesCoords,
+    const std::vector<bool> & /*isNodeOnInterface*/) const
 {
   return myElementInterfaceCutter->sign_at_position(interface, compute_element_centroid(elemNodesCoords));
 }
@@ -108,7 +116,7 @@ std::string LevelSetElementCutter::visualize(const stk::mesh::BulkData & mesh) c
   for (auto && intersection : interiorIntersections)
   {
     os << "Interior intersection at " << intersection.parametricCoords << " with domains { ";
-    for (int domain : intersection.sortedDomains) os<< domain << " ";
+    for (const DomainId domain : intersection.domains.get_sorted_domains()) os<< domain << " ";
         os << "}\n";
   }
 
@@ -129,7 +137,7 @@ std::unique_ptr<ElementCutter> LevelSetInterfaceGeometry::build_element_cutter(c
     const std::function<bool(const std::array<unsigned,4> &)> & intersectingPlanesDiagonalPicker) const
 {
   std::unique_ptr<ElementCutter> cutter;
-  cutter.reset( new LevelSetElementCutter(myParametricElemLib, mesh, element, myParentEdges, myPhaseSupport, intersectingPlanesDiagonalPicker) );
+  cutter.reset( new LevelSetElementCutter(get_shared_domain_info(), myParametricElemLib, mesh, element, myParentEdges, myPhaseSupport, intersectingPlanesDiagonalPicker) );
   return cutter;
 }
 
@@ -247,18 +255,16 @@ std::vector<int> shortest_path_from_begin_to_end(const std::vector<InterfaceID> 
   return shortest_path_to_end(startPath, interfaces, endPhases);
 }
 
-static bool captures_interface(const std::vector<int> * sortedDomains, const InterfaceID & interface)
+static bool captures_interface(const DomainInfo & domainInfo, const DomainsOfPoint * domains, const InterfaceID & interface)
 {
-  if (sortedDomains == nullptr)
+  if (domains == nullptr)
     return false;
-  if (interface.first_ls() == interface.second_ls())
-    return first_sorted_vector_of_domains_contains_all_domains_in_second_vector(*sortedDomains, {interface.first_ls()});
-  return first_sorted_vector_of_domains_contains_all_domains_in_second_vector(*sortedDomains, {interface.first_ls(),interface.second_ls()});
+  return is_on_surface(domainInfo, *domains, interface.first_ls()) && is_on_surface(domainInfo, *domains, interface.second_ls());
 }
 
 static bool interface_has_uncaptured_edge_intersection(const LevelSetElementCutter & cutter,
     const std::vector<stk::math::Vector3d> & elemNodesCoords,
-    const std::vector<const std::vector<int> *> & elemNodesSnappedDomains,
+    const std::vector<const DomainsOfPoint *> & elemNodesSnappedDomains,
     const InterfaceID & interface)
 {
   STK_ThrowRequire(elemNodesCoords.size() == 4 || elemNodesCoords.size() == 3);
@@ -267,10 +273,11 @@ static bool interface_has_uncaptured_edge_intersection(const LevelSetElementCutt
   const unsigned numEdges = topology.num_edges();
   for(unsigned i=0; i < numEdges; ++i)
   {
-    const unsigned * edgeNodeOrdinals = get_edge_node_ordinals(topology, i);
+    const NodeOrdinals edgeNodeOrdinals = get_edge_node_ordinals(topology, i);
     const int n0 = edgeNodeOrdinals[0];
     const int n1 = edgeNodeOrdinals[1];
-    if (!captures_interface(elemNodesSnappedDomains[n0], interface) && !captures_interface(elemNodesSnappedDomains[n1], interface))
+    if (!captures_interface(cutter.get_domain_info(), elemNodesSnappedDomains[n0], interface) &&
+        !captures_interface(cutter.get_domain_info(), elemNodesSnappedDomains[n1], interface))
     {
       const std::array<stk::math::Vector3d,2> edgeNodeCoords{elemNodesCoords[n0], elemNodesCoords[n1]};
       if (cutter.have_crossing(interface, edgeNodeCoords))
@@ -283,7 +290,7 @@ static bool interface_has_uncaptured_edge_intersection(const LevelSetElementCutt
 static std::vector<InterfaceID>
 get_sorted_cutting_interfaces_with_uncaptured_intersections(const LevelSetElementCutter & cutter,
     const std::vector<stk::math::Vector3d> & elemNodesCoords,
-    const std::vector<const std::vector<int> *> & elemNodesSnappedDomains)
+    const std::vector<const DomainsOfPoint *> & elemNodesSnappedDomains)
 {
   std::set<InterfaceID> interfacesWithUncapturedCrossings;
     for (auto && interface : cutter.get_sorted_cutting_interfaces())
@@ -304,7 +311,7 @@ static int get_interface_index(const std::vector<InterfaceID> & sortedInterfaces
 
 std::vector<int>
 LevelSetElementCutter::get_interface_signs_based_on_crossings(const std::vector<stk::math::Vector3d> & elemNodesCoords,
-    const std::vector<const std::vector<int> *> & elemNodesSnappedDomains) const
+    const std::vector<const DomainsOfPoint *> & elemNodesSnappedDomains) const
 {
   const auto allInterfaces = get_sorted_cutting_interfaces();
   std::vector<int> interfaceSigns(allInterfaces.size(), 0);
@@ -446,7 +453,8 @@ static ParentEdgeFilter keep_all_edges_filter()
   return filter;
 }
 
-static void append_intersection_points_from_filtered_parent_edges(std::vector<IntersectionPoint> & intersectionPoints,
+static void append_intersection_points_from_filtered_parent_edges(const DomainInfo & domainInfo,
+    std::vector<IntersectionPoint> & intersectionPoints,
     const ParentEdgeMap & parentEdges,
     const IntersectionPointFilter & intersectionPointFilter,
     const ParentEdgeFilter edgeFilter)
@@ -465,28 +473,31 @@ static void append_intersection_points_from_filtered_parent_edges(std::vector<In
         const InterfaceID & interface = crossing.first;
         const double location = crossing.second;
         interface.fill_sorted_domains(intersectionPointSortedDomains);
+        const DomainsOfPoint domains = domains_of_point_from_sorted_surfaces_with_repeats(domainInfo, intersectionPointSortedDomains);
         std::vector<stk::mesh::Entity> intersectionPointNodes{edgeNodes.first, edgeNodes.second};
-        if (intersectionPointFilter(intersectionPointNodes, intersectionPointSortedDomains))
-          intersectionPoints.emplace_back(intersectionPointIsOwned, intersectionPointNodes, std::vector<double>{1.-location, location}, intersectionPointSortedDomains);
+        if (intersectionPointFilter(intersectionPointNodes, domains))
+          intersectionPoints.emplace_back(intersectionPointIsOwned, intersectionPointNodes, std::vector<double>{1.-location, location}, domains);
       }
     }
   }
 }
 
-static void append_intersection_points_from_owned_parent_edges(const stk::mesh::BulkData & mesh,
+static void append_intersection_points_from_owned_parent_edges(const DomainInfo & domainInfo,
+    const stk::mesh::BulkData & mesh,
     const stk::mesh::Selector & parentElementSelector,
     std::vector<IntersectionPoint> & intersectionPoints,
     const ParentEdgeMap & parentEdges,
     const IntersectionPointFilter & intersectionPointFilter)
 {
-  append_intersection_points_from_filtered_parent_edges(intersectionPoints, parentEdges, intersectionPointFilter, keep_owned_edges_filter(mesh, parentElementSelector));
+  append_intersection_points_from_filtered_parent_edges(domainInfo, intersectionPoints, parentEdges, intersectionPointFilter, keep_owned_edges_filter(mesh, parentElementSelector));
 }
 
-static void append_intersection_points_from_all_parent_edges(std::vector<IntersectionPoint> & intersectionPoints,
+static void append_intersection_points_from_all_parent_edges(const DomainInfo & domainInfo,
+    std::vector<IntersectionPoint> & intersectionPoints,
     const ParentEdgeMap & parentEdges,
     const IntersectionPointFilter & intersectionPointFilter)
 {
-  append_intersection_points_from_filtered_parent_edges(intersectionPoints, parentEdges, intersectionPointFilter, keep_all_edges_filter());
+  append_intersection_points_from_filtered_parent_edges(domainInfo, intersectionPoints, parentEdges, intersectionPointFilter, keep_all_edges_filter());
 }
 
 static bool determine_if_mesh_has_higher_order_midside_nodes_with_level_set_locally(ParametricElementLibrary & parametricElemLibrary,
@@ -590,6 +601,7 @@ void LevelSetInterfaceGeometry::prepare_to_decompose_elements(const stk::mesh::B
     const NodeToCapturedDomainsMap & /*nodesToCapturedDomains*/) const
 {
   build_parent_edges_for_mesh(mesh);
+  prepare_domain_info(mesh.mesh_meta_data().spatial_dimension());
 }
 
 void LevelSetInterfaceGeometry::prepare_to_intersect_elements(const stk::mesh::BulkData & mesh) const
@@ -602,6 +614,7 @@ void LevelSetInterfaceGeometry::prepare_to_intersect_elements(const stk::mesh::B
     const NodeToCapturedDomainsMap & /*nodesToCapturedDomains*/) const
 {
   build_parent_edges_for_mesh(mesh);
+  prepare_domain_info(mesh.mesh_meta_data().spatial_dimension());
 }
 
 void LevelSetInterfaceGeometry::prepare_to_intersect_elements(const stk::mesh::BulkData & mesh,
@@ -609,6 +622,7 @@ void LevelSetInterfaceGeometry::prepare_to_intersect_elements(const stk::mesh::B
     const NodeToCapturedDomainsMap & /*nodesToCapturedDomains*/) const
 {
   build_parent_edges_for_elements(mesh, elementsToIntersect);
+  prepare_domain_info(mesh.mesh_meta_data().spatial_dimension());
 }
 
 static double compute_edge_length(const stk::mesh::BulkData & mesh, const std::array<stk::mesh::Entity,2> & edgeNodes)
@@ -648,7 +662,7 @@ static bool element_has_possibly_cut_edge(const stk::mesh::BulkData & mesh, cons
   const unsigned numEdges = elemTopology.num_edges();
   for(unsigned i=0; i < numEdges; ++i)
   {
-    const unsigned * edgeNodeOrdinals = get_edge_node_ordinals(elemTopology, i);
+    const NodeOrdinals edgeNodeOrdinals = get_edge_node_ordinals(elemTopology, i);
     if (edge_is_possibly_cut(mesh, LSFields, {{elemNodes[edgeNodeOrdinals[0]], elemNodes[edgeNodeOrdinals[1]]}}))
       return true;
   }
@@ -758,7 +772,7 @@ std::vector<IntersectionPoint> LevelSetInterfaceGeometry::get_edge_intersection_
   std::vector<IntersectionPoint> intersectionPoints;
   prepare_to_intersect_elements(mesh, nodesToCapturedDomains);
   const IntersectionPointFilter intersectionPointFilter = keep_all_intersection_points_filter();
-  append_intersection_points_from_all_parent_edges(intersectionPoints, myParentEdges, intersectionPointFilter);
+  append_intersection_points_from_all_parent_edges(get_domain_info(), intersectionPoints, myParentEdges, intersectionPointFilter);
   return intersectionPoints;
 }
 
@@ -795,7 +809,7 @@ void LevelSetInterfaceGeometry::append_element_intersection_points(const stk::me
     std::vector<IntersectionPoint> & intersectionPoints) const
 {
   prepare_to_intersect_elements(mesh, elementsToIntersect, nodesToCapturedDomains);
-  append_intersection_points_from_owned_parent_edges(mesh, myParentElementSelector, intersectionPoints, myParentEdges, intersectionPointFilter);
+  append_intersection_points_from_owned_parent_edges(get_domain_info(), mesh, myParentElementSelector, intersectionPoints, myParentEdges, intersectionPointFilter);
   if (have_enough_levelsets_to_have_interior_intersections_or_multiple_crossings())
   {
     append_intersection_points_from_within_elements_and_owned_faces(myParametricElemLib, mesh, myParentElementSelector, elementsToIntersect, *this, intersectionPointFilter, intersectionPoints);
@@ -843,7 +857,9 @@ void LevelSetInterfaceGeometry::store_phase_for_uncut_elements(const stk::mesh::
   }
 }
 
-static NodeToCapturedDomainsMap store_and_communicate_new_snap_node_domains(const stk::mesh::BulkData & mesh, const std::vector<IntersectionPoint> & intersectionPoints, const std::vector<SnapInfo> & snapInfos)
+static NodeToCapturedDomainsMap store_and_communicate_new_snap_node_domains(const stk::mesh::BulkData & mesh,
+    const std::vector<IntersectionPoint> & intersectionPoints,
+    const std::vector<SnapInfo> & snapInfos)
 {
   std::vector<stk::mesh::Entity> snapNodes;
   NodeToCapturedDomainsMap newSnapnodesToCapturedDomains;
@@ -856,7 +872,7 @@ static NodeToCapturedDomainsMap store_and_communicate_new_snap_node_domains(cons
       snapNodes.push_back(snapNode);
       const IntersectionPoint & intersectionPoint = intersectionPoints[intersectionPointIndex];
 
-      newSnapnodesToCapturedDomains[snapNode] = intersectionPoint.get_sorted_domains();
+      newSnapnodesToCapturedDomains[snapNode] = intersectionPoint.get_domains();
     }
   }
 
@@ -969,14 +985,15 @@ static stk::math::Vector3d find_point_within_deformed_and_undeformed_element(con
   return find_point_within_deformed_and_undeformed_tri(deformedElementParamCoords, lnn);
 }
 
-static std::vector<const std::vector<int>*> get_node_snap_domains(const stk::mesh::BulkData & mesh,
+// The domains of each node of the element, nullptr if not snapped.
+static std::vector<const DomainsOfPoint *> get_node_snap_domains(const stk::mesh::BulkData & mesh,
     stk::mesh::Entity element,
     stk::mesh::Entity snapNode,
-    const std::vector<int> & snapNodeDomains,
+    const DomainsOfPoint & snapNodeDomains,
     const NodeToCapturedDomainsMap & nodesToCapturedDomains)
 {
   const StkMeshEntities elementNodes{mesh.begin_nodes(element), mesh.end_nodes(element)};
-  std::vector<const std::vector<int>*> nodeDomains;
+  std::vector<const DomainsOfPoint *> nodeDomains;
   nodeDomains.reserve(elementNodes.size());
   for (auto node : StkMeshEntities{mesh.begin_nodes(element), mesh.end_nodes(element)})
   {
@@ -988,43 +1005,47 @@ static std::vector<const std::vector<int>*> get_node_snap_domains(const stk::mes
     {
       const auto iter = nodesToCapturedDomains.find(node);
       if (iter == nodesToCapturedDomains.end())
+      {
         nodeDomains.push_back(nullptr);
+      }
       else
-        nodeDomains.push_back(&(iter->second));
+      {
+        nodeDomains.push_back(&iter->second);
+      }
     }
   }
 
   return nodeDomains;
 }
 
-static bool domain_is_common_to_all_entities(const int domain, const std::vector<const std::vector<int>*> & entitiesDomains)
+static bool is_surface_common_to_all_entities(const DomainInfo & domainInfo, const int surface, const std::vector<const DomainsOfPoint *> & entitiesDomains)
 {
   for (auto && domains : entitiesDomains)
-    if (!std::binary_search(domains->begin(), domains->end(), domain))
+    if (!is_on_surface(domainInfo, *domains, surface))
       return false;
   return true;
 }
 
-static std::set<int> get_common_domains(std::vector<const std::vector<int>*> entitiesDomains)
+static std::set<int> get_common_surfaces(const DomainInfo & domainInfo, const std::vector<const DomainsOfPoint *> & entitiesDomains)
 {
-  std::set<int> commonDomains;
+  std::set<int> commonSurfaces;
 
   if (entitiesDomains.empty())
-    return commonDomains;
+    return commonSurfaces;
 
   for (auto & entityDomains : entitiesDomains)
     if (!entityDomains)
-      return commonDomains;
+      return commonSurfaces;
 
-  for (int domain : *entitiesDomains[0])
-    if (domain_is_common_to_all_entities(domain, entitiesDomains))
-      commonDomains.insert(domain);
+  for (int surface : sorted_surfaces_of_domains(domainInfo, *entitiesDomains[0]))
+    if (is_surface_common_to_all_entities(domainInfo, surface, entitiesDomains))
+      commonSurfaces.insert(surface);
 
-  return commonDomains;
+  return commonSurfaces;
 }
 
-static bool will_have_uncaptured_edge_intersection_after_snapping(const Element_Cutter & cutter, stk::topology elementTopology, const std::vector<stk::math::Vector3d> nodeCoords,
-    const std::vector<const std::vector<int>*> & nodeDomains)
+static bool will_have_uncaptured_edge_intersection_after_snapping(const DomainInfo & domainInfo, const Element_Cutter & cutter, stk::topology elementTopology, const std::vector<stk::math::Vector3d> nodeCoords,
+    const std::vector<const DomainsOfPoint *> & nodeDomains)
 {
   std::vector<InterfaceID> interfacesWithCuttingSurface;
   cutter.fill_interfaces_with_cutting_surface(interfacesWithCuttingSurface);
@@ -1032,13 +1053,13 @@ static bool will_have_uncaptured_edge_intersection_after_snapping(const Element_
   const unsigned numEdges = elementTopology.num_edges();
   for(unsigned i=0; i < numEdges; ++i)
   {
-    const unsigned * edgeNodeOrdinals = get_edge_node_ordinals(elementTopology(), i);
-    const std::vector<int>* node0Domains = nodeDomains[edgeNodeOrdinals[0]];
-    const std::vector<int>* node1Domains = nodeDomains[edgeNodeOrdinals[1]];
+    const NodeOrdinals edgeNodeOrdinals = get_edge_node_ordinals(elementTopology(), i);
+    const DomainsOfPoint * node0Domains = nodeDomains[edgeNodeOrdinals[0]];
+    const DomainsOfPoint * node1Domains = nodeDomains[edgeNodeOrdinals[1]];
 
     for (auto && interface : interfacesWithCuttingSurface)
     {
-      if (!captures_interface(node0Domains, interface) && !captures_interface(node1Domains, interface))
+      if (!captures_interface(domainInfo, node0Domains, interface) && !captures_interface(domainInfo, node1Domains, interface))
       {
         const std::array<stk::math::Vector3d,2> edgeNodeCoords{nodeCoords[edgeNodeOrdinals[0]], nodeCoords[edgeNodeOrdinals[1]]};
         if (cutter.have_crossing(interface, edgeNodeCoords))
@@ -1049,7 +1070,8 @@ static bool will_have_uncaptured_edge_intersection_after_snapping(const Element_
   return false;
 }
 
-static int get_domain_of_element_if_it_will_be_uncut_after_snapping(ParametricElementLibrary & parametricElemLibrary,
+static int get_domain_of_element_if_it_will_be_uncut_after_snapping(const DomainInfo & domainInfo,
+    ParametricElementLibrary & parametricElemLibrary,
     const stk::mesh::BulkData & mesh,
     const ParentsToChildMapper & parentsToChildMapper,
     const stk::mesh::Selector & parentElementSelector,
@@ -1058,7 +1080,7 @@ static int get_domain_of_element_if_it_will_be_uncut_after_snapping(ParametricEl
     stk::mesh::Entity element,
     stk::mesh::Entity snapNode,
     const stk::math::Vector3d & snapNodeLocation,
-    const std::vector<const std::vector<int>*> & elementNodeDomains)
+    const std::vector<const DomainsOfPoint *> & elementNodeDomains)
 {
   const auto diagonalPicker = temporary_build_always_true_diagonal_picker();
   const bool oneLSPerPhase = true;
@@ -1078,10 +1100,10 @@ static int get_domain_of_element_if_it_will_be_uncut_after_snapping(ParametricEl
 
   stk::topology elementTopology = mesh.bucket(element).topology();
   const ParametricElement & parametricElement = parametricElemLibrary.get_parametric_element(elementTopology);
-  std::unique_ptr<Element_Cutter> elementCutter = create_element_cutter(oneLSPerPhase, parametricElement, elementParentEdges, areParentEdgesOrientedSameAsElementEdges, diagonalPicker);
+  std::unique_ptr<Element_Cutter> elementCutter = create_element_cutter(domainInfo, oneLSPerPhase, parametricElement, elementParentEdges, areParentEdgesOrientedSameAsElementEdges, diagonalPicker);
 
   const std::vector<stk::math::Vector3d> nodeParamCoordsAfterSnapping = get_node_parametric_coords_after_snapping(parametricElemLibrary, mesh, element, snapNode, snapNodeLocation);
-  if (!will_have_uncaptured_edge_intersection_after_snapping(*elementCutter, elementTopology, nodeParamCoordsAfterSnapping, elementNodeDomains))
+  if (!will_have_uncaptured_edge_intersection_after_snapping(domainInfo, *elementCutter, elementTopology, nodeParamCoordsAfterSnapping, elementNodeDomains))
   {
     const stk::math::Vector3d evaluationPt = find_point_within_deformed_and_undeformed_element(mesh, element, snapNode, nodeParamCoordsAfterSnapping);
     return elementCutter->get_ls_per_interface_phase_at_location(evaluationPt);
@@ -1110,7 +1132,8 @@ static int get_sign_of_uncrossed_edges(const InterfaceID interface, const std::v
   return uncrossedSign;
 }
 
-static int get_sign_of_element_if_it_will_be_uncut_after_snapping(ParametricElementLibrary & parametricElemLibrary,
+static int get_sign_of_element_if_it_will_be_uncut_after_snapping(const DomainInfo & domainInfo,
+    ParametricElementLibrary & parametricElemLibrary,
     const stk::mesh::BulkData & mesh,
     const ParentsToChildMapper & parentsToChildMapper,
     const stk::mesh::Selector & parentElementSelector,
@@ -1139,7 +1162,7 @@ static int get_sign_of_element_if_it_will_be_uncut_after_snapping(ParametricElem
 
   stk::topology elementTopology = mesh.bucket(element).topology();
   const ParametricElement & parametricElement = parametricElemLibrary.get_parametric_element(elementTopology);
-  std::unique_ptr<Element_Cutter> elementCutter = create_element_cutter(oneLSPerPhase, parametricElement, elementParentEdges, areParentEdgesOrientedSameAsElementEdges, diagonalPicker);
+  std::unique_ptr<Element_Cutter> elementCutter = create_element_cutter(domainInfo, oneLSPerPhase, parametricElement, elementParentEdges, areParentEdgesOrientedSameAsElementEdges, diagonalPicker);
 
   const std::vector<stk::math::Vector3d> nodeParamCoordsAfterSnapping = get_node_parametric_coords_after_snapping(parametricElemLibrary, mesh, element, snapNode, snapNodeLocation);
   const stk::math::Vector3d evaluationPt = find_point_within_deformed_and_undeformed_element(mesh, element, snapNode, nodeParamCoordsAfterSnapping);
@@ -1148,13 +1171,14 @@ static int get_sign_of_element_if_it_will_be_uncut_after_snapping(ParametricElem
 
 static void set_domains_for_element_if_it_will_be_uncut_after_snapping(ParametricElementLibrary & parametricElemLibrary,
     const stk::mesh::BulkData & mesh,
+    const DomainInfo & domainInfo,
     const ParentsToChildMapper & parentsToChildMapper,
     const stk::mesh::Selector & parentElementSelector,
     const Phase_Support & phaseSupport,
     const std::vector<LS_Field> & LSFields,
     stk::mesh::Entity element,
     stk::mesh::Entity snapNode,
-    const std::vector<int> & snapNodeDomains,
+    const DomainsOfPoint & snapNodeDomains,
     const stk::math::Vector3d & snapNodeLocation,
     const NodeToCapturedDomainsMap & nodesToCapturedDomains,
     ElementToDomainMap & elementsToDomain )
@@ -1162,9 +1186,9 @@ static void set_domains_for_element_if_it_will_be_uncut_after_snapping(Parametri
   auto iter = elementsToDomain.lower_bound(element);
   if (iter == elementsToDomain.end() || iter->first != element)
   {
-    const std::vector<const std::vector<int>*> nodeDomains = get_node_snap_domains(mesh, element, snapNode, snapNodeDomains, nodesToCapturedDomains);
+    const std::vector<const DomainsOfPoint *> nodeDomains = get_node_snap_domains(mesh, element, snapNode, snapNodeDomains, nodesToCapturedDomains);
 
-    const std::set<int> commonDomains = get_common_domains(nodeDomains);
+    const std::set<int> commonDomains = get_common_surfaces(domainInfo, nodeDomains);
 
     int elementDomain = -1;
     if (commonDomains.size() == 1)
@@ -1173,7 +1197,7 @@ static void set_domains_for_element_if_it_will_be_uncut_after_snapping(Parametri
     }
     else if (commonDomains.size() > 1)
     {
-      elementDomain = get_domain_of_element_if_it_will_be_uncut_after_snapping(parametricElemLibrary, mesh, parentsToChildMapper, parentElementSelector, phaseSupport, LSFields, element, snapNode, snapNodeLocation, nodeDomains);
+      elementDomain = get_domain_of_element_if_it_will_be_uncut_after_snapping(domainInfo, parametricElemLibrary, mesh, parentsToChildMapper, parentElementSelector, phaseSupport, LSFields, element, snapNode, snapNodeLocation, nodeDomains);
     }
 
     if (elementDomain >= 0)
@@ -1183,13 +1207,14 @@ static void set_domains_for_element_if_it_will_be_uncut_after_snapping(Parametri
 
 static void set_sign_for_element_if_it_will_be_uncut_after_snapping(ParametricElementLibrary & parametricElemLibrary,
     const stk::mesh::BulkData & mesh,
+    const DomainInfo & domainInfo,
     const ParentsToChildMapper & parentsToChildMapper,
     const stk::mesh::Selector & parentElementSelector,
     const Phase_Support & phaseSupport,
     const std::vector<LS_Field> & LSFields,
     stk::mesh::Entity element,
     stk::mesh::Entity snapNode,
-    const std::vector<int> & snapNodeDomains,
+    const DomainsOfPoint & snapNodeDomains,
     const stk::math::Vector3d & snapNodeLocation,
     const NodeToCapturedDomainsMap & nodesToCapturedDomains,
     ElementToDomainMap & elementsToDomain )
@@ -1197,16 +1222,16 @@ static void set_sign_for_element_if_it_will_be_uncut_after_snapping(ParametricEl
   auto iter = elementsToDomain.lower_bound(element);
   if (iter == elementsToDomain.end() || iter->first != element)
   {
-    const std::vector<const std::vector<int>*> nodeDomains = get_node_snap_domains(mesh, element, snapNode, snapNodeDomains, nodesToCapturedDomains);
+    const std::vector<const DomainsOfPoint *> nodeDomains = get_node_snap_domains(mesh, element, snapNode, snapNodeDomains, nodesToCapturedDomains);
 
-    const std::set<int> commonDomains = get_common_domains(nodeDomains);
+    const std::set<int> commonDomains = get_common_surfaces(domainInfo, nodeDomains);
 
     int elementSign = 0;
     if (commonDomains.size() == 1)
     {
       const int lsIndex = *commonDomains.begin();
       const InterfaceID interface(lsIndex,lsIndex);
-      elementSign = get_sign_of_element_if_it_will_be_uncut_after_snapping(parametricElemLibrary, mesh, parentsToChildMapper, parentElementSelector, phaseSupport, LSFields, element, snapNode, snapNodeLocation, interface);
+      elementSign = get_sign_of_element_if_it_will_be_uncut_after_snapping(domainInfo, parametricElemLibrary, mesh, parentsToChildMapper, parentElementSelector, phaseSupport, LSFields, element, snapNode, snapNodeLocation, interface);
     }
 
     if (elementSign != 0)
@@ -1223,21 +1248,22 @@ void LevelSetInterfaceGeometry::store_phase_for_elements_that_will_be_uncut_afte
   if (!oneLSPerPhase && myLSFields.size() > 1)
     return; //FIXME: Fix for more than one ls per interface
 
+  const DomainInfo & domainInfo = get_domain_info();
   const NodeToCapturedDomainsMap newSnapnodesToCapturedDomains = store_and_communicate_new_snap_node_domains(mesh, intersectionPoints, snapInfos);
 
   for (auto && snapInfo : snapInfos)
   {
     stk::mesh::Entity snapNode = mesh.get_entity(stk::topology::NODE_RANK, snapInfo.get_node_global_id());
     const stk::math::Vector3d snapLocation = snapInfo.get_snap_location();
-    const auto & newSnapNodeDomains = newSnapnodesToCapturedDomains.at(snapNode);
+    const DomainsOfPoint & newSnapNodeDomains = newSnapnodesToCapturedDomains.at(snapNode);
     for (auto elem : StkMeshEntities{mesh.begin_elements(snapNode), mesh.end_elements(snapNode)})
     {
       if (mesh.bucket(elem).owned() && mesh.bucket(elem).member(myActivePart))
       {
         if (oneLSPerPhase)
-          set_domains_for_element_if_it_will_be_uncut_after_snapping(myParametricElemLib, mesh, myParentsToChildMapper, myParentElementSelector, myPhaseSupport, myLSFields, elem, snapNode, newSnapNodeDomains, snapLocation, nodesToCapturedDomains, myUncutElementPhases);
+          set_domains_for_element_if_it_will_be_uncut_after_snapping(myParametricElemLib, mesh, domainInfo, myParentsToChildMapper, myParentElementSelector, myPhaseSupport, myLSFields, elem, snapNode, newSnapNodeDomains, snapLocation, nodesToCapturedDomains, myUncutElementPhases);
         else
-          set_sign_for_element_if_it_will_be_uncut_after_snapping(myParametricElemLib, mesh, myParentsToChildMapper, myParentElementSelector, myPhaseSupport, myLSFields, elem, snapNode, newSnapNodeDomains, snapLocation, nodesToCapturedDomains, myUncutElementPhases);
+          set_sign_for_element_if_it_will_be_uncut_after_snapping(myParametricElemLib, mesh, domainInfo, myParentsToChildMapper, myParentElementSelector, myPhaseSupport, myLSFields, elem, snapNode, newSnapNodeDomains, snapLocation, nodesToCapturedDomains, myUncutElementPhases);
       }
     }
   }

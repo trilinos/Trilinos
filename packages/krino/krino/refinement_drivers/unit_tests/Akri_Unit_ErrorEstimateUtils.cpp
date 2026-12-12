@@ -9,7 +9,10 @@
 #include <gtest/gtest.h>
 
 #include <Akri_ErrorEstimateUtils.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_ElementMeasures.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_MeshFieldAccess.hpp>
+#include <Akri_SideAttachedElements.hpp>
 #include <Akri_MeshSpecs.hpp>
 #include <Akri_StkMeshFixture.hpp>
 #include <stk_mesh/base/MetaData.hpp>
@@ -18,6 +21,7 @@
 #include <cmath>
 #include <functional>
 #include <vector>
+#include <Akri_FieldRef.hpp>
 
 namespace krino {
 
@@ -39,8 +43,8 @@ protected:
   stk::mesh::Entity elem(const unsigned index) const { return this->get_assigned_element_for_index(index); }
   stk::mesh::Selector all() const { return mMesh.mesh_meta_data().universal_part(); }
 
-  std::vector<stk::math::Vector3d> no_normals() const { return create_vector_indexable_by_entity_offset(mMesh, stk::topology::ELEMENT_RANK, stk::math::Vector3d::ZERO); }
-  std::vector<double> zero_errors() const { return create_vector_indexable_by_entity_offset(mMesh, stk::topology::ELEMENT_RANK, 0.); }
+  std::vector<stk::math::Vector3d> no_normals() const { return create_vector_indexable_by_entity_offset(mMesh, stk::math::Vector3d::ZERO); }
+  std::vector<double> zero_errors() const { return create_vector_indexable_by_entity_offset(mMesh, 0.); }
 
   void set_normal(std::vector<stk::math::Vector3d> & normals, const unsigned index, const stk::math::Vector3d & normal) const
   {

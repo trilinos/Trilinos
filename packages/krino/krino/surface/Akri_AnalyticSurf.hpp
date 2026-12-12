@@ -46,6 +46,7 @@ public:
   virtual bool has_edges() const override { return true; }
 
 private:
+  stk::math::Vector3d outward_closest_point_normal(const stk::math::Vector3d &x) const;
   void set_axis_and_bounding_box();
 
   stk::math::Vector3d myEndPt1;

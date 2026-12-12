@@ -1,7 +1,8 @@
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_StkMeshFixture.hpp>
 #include <Akri_MeshFromFileFixture.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshCommunication.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_MeshSpecs.hpp>
 #include <Akri_Objective_MeanRatioNorm.hpp>
 #include <Akri_Optimize.hpp>
@@ -24,6 +25,7 @@
 #include <Akri_Smoothing_Utils.hpp>
 
 #include <random>
+#include <Akri_FieldRef.hpp>
 
 namespace krino {
 

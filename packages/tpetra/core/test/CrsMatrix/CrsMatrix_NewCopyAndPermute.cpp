@@ -11,6 +11,7 @@
 #include "Tpetra_TestingUtilities.hpp"
 #include "Tpetra_MultiVector.hpp"
 #include "Tpetra_CrsMatrix.hpp"
+#include "Tpetra_Export.hpp"
 #include "Tpetra_Details_getNumDiags.hpp"
 #include <Tpetra_Details_Behavior.hpp>
 #include <Teuchos_EnvVariables.hpp>
@@ -560,14 +561,79 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(CrsMatrix, BadGID, LO, GO, Scalar, Node) {
   }
 }
 
+////
+TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(CrsMatrix, EmptyRowsStaticGraph, LO, GO, Scalar, Node) {
+  // Export into a matrix with a static graph whose trailing rows are empty, or
+  // whose graph has no entries.  The first empty trailing row starts at the end
+  // of the values array, so it must not be indexed (caught by Kokkos bounds checking).
+  typedef ScalarTraits<Scalar> ST;
+  typedef CrsMatrix<Scalar, LO, GO, Node> MAT;
+  typedef CrsGraph<LO, GO, Node> graph_type;
+  typedef Map<LO, GO, Node> map_type;
+  typedef Tpetra::Export<LO, GO, Node> export_type;
+  typedef typename Node::execution_space execution_space;
+
+  const global_size_t INVALID = OrdinalTraits<global_size_t>::invalid();
+  RCP<const Comm<int> > comm  = getDefaultComm();
+  const size_t numLocal       = 4;
+  RCP<const map_type> map(new map_type(INVALID, numLocal, 0, comm));
+  export_type exporter(map, map);
+
+  for (const LO numFilled : {LO(2), LO(0)}) {
+    out << "Rows with entries per process: " << numFilled << endl;
+
+    // Only the first numFilled local rows get a diagonal entry
+    RCP<graph_type> graph = rcp(new graph_type(map, 1));
+    for (LO i = 0; i < numFilled; ++i) {
+      const GO gid = map->getGlobalElement(i);
+      graph->insertGlobalIndices(gid, tuple<GO>(gid));
+    }
+    graph->fillComplete();
+
+    MAT src(graph);
+    for (LO i = 0; i < numFilled; ++i) {
+      const GO gid = map->getGlobalElement(i);
+      src.replaceGlobalValues(gid, tuple<GO>(gid), tuple<Scalar>(ST::one()));
+    }
+    src.fillComplete();
+
+    // Same pattern as an assembly ghost-to-global export into a static graph
+    MAT tgt(graph);
+    tgt.fillComplete();
+    tgt.resumeFill();
+    tgt.setAllToScalar(ST::zero());
+    TEST_NOTHROW(tgt.doExport(src, exporter, Tpetra::ADD));
+    tgt.fillComplete();
+    execution_space().fence();
+
+    TEST_EQUALITY(tgt.getLocalNumEntries(), static_cast<size_t>(numFilled));
+    const auto vals = tgt.getLocalMatrixHost().values;
+    for (size_t k = 0; k < vals.extent(0); ++k) {
+      TEST_EQUALITY(static_cast<Scalar>(vals(k)), ST::one());
+    }
+  }
+
+  using Teuchos::outArg;
+  using Teuchos::REDUCE_MIN;
+  using Teuchos::reduceAll;
+  const int lclSuccess = success ? 1 : 0;
+  int gblSuccess       = 0;  // output argument
+  reduceAll(*comm, REDUCE_MIN, lclSuccess, outArg(gblSuccess));
+  TEST_EQUALITY_CONST(gblSuccess, 1);
+  if (gblSuccess != 1) {
+    out << "EmptyRowsStaticGraph test failed on some process!" << endl;
+  }
+}
+
 //
 // INSTANTIATIONS
 //
 
-#define UNIT_TEST_GROUP(SCALAR, LO, GO, NODE)                                              \
-  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(CrsMatrix, BadGID, LO, GO, SCALAR, NODE)            \
-  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(CrsMatrix, FullMatrixTriDiag, LO, GO, SCALAR, NODE) \
-  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(CrsMatrix, DomainRange, LO, GO, SCALAR, NODE)       \
+#define UNIT_TEST_GROUP(SCALAR, LO, GO, NODE)                                                 \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(CrsMatrix, EmptyRowsStaticGraph, LO, GO, SCALAR, NODE) \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(CrsMatrix, BadGID, LO, GO, SCALAR, NODE)               \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(CrsMatrix, FullMatrixTriDiag, LO, GO, SCALAR, NODE)    \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(CrsMatrix, DomainRange, LO, GO, SCALAR, NODE)          \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(CrsMatrix, NonSquare, LO, GO, SCALAR, NODE)
 
 TPETRA_ETI_MANGLING_TYPEDEFS()

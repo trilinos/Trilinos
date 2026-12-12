@@ -34,7 +34,10 @@ namespace krino {
 //
 // A policy must provide:
 //
-//   using FacetType = ...;   // the stored facet type
+//   using FacetType = ...;          // the stored facet type
+//   using ApproximationType = ...;  // the cluster type of the bottom-up tree:
+//                                   // ClusterApproximation for triangles,
+//                                   // Cluster2dApproximation for segments
 //
 //   stk::math::Vector3d
 //     get_centroid(const FacetType & facet) const;
@@ -50,19 +53,21 @@ namespace krino {
 //       // exact per-facet winding-number contribution
 //
 //   void
+//     compute_facet_approximation(const FacetType & facet,
+//                                 ApproximationType & approx) const;
+//       // build a single-facet cluster (the bottom-up leaf primitive)
+//
+// and, for the top-down tree (triangles only):
+//
+//   void
 //     accumulate_approximation(const FacetType & facet,
 //                              const stk::math::Vector3d & center,
 //                              FacetClusterApproximation & approx) const;
 //       // accumulate this facet's moments into a top-down cluster about center
 //
-//   void
-//     compute_facet_approximation(const FacetType & facet,
-//                                 ClusterApproximation & approx) const;
-//       // build a single-facet cluster (the bottom-up leaf primitive)
-//
 // The child->parent merge accumulate_cluster_approximation(child, parent)
-// operates on ClusterApproximation objects, not facets, so it is NOT part of
-// this policy; the bottom-up build calls it directly.
+// operates on approximation objects, not facets, so it is NOT part of this
+// policy; the bottom-up build calls it directly.
 
 // CRTP mixin that implements the full WindingNumberFacetOps contract for any
 // facet type that can be reduced to three vertices. A derived policy supplies
@@ -93,6 +98,7 @@ template <typename Derived, typename Facet>
 struct WindingNumberVertexFacetOps
 {
   using FacetType = Facet;
+  using ApproximationType = ClusterApproximation;
 
   stk::math::Vector3d get_centroid(const FacetType & facet) const
   {
@@ -132,6 +138,52 @@ private:
   }
 };
 
+// The 2D analog of WindingNumberVertexFacetOps for facets that reduce to the two
+// endpoints of an oriented segment (only x and y are used, as in krino Facet2d).
+// A derived policy supplies only
+//
+//   std::array<stk::math::Vector3d,2>
+//     get_vertices(const FacetType & facet) const;
+//
+// Segments have no top-down cluster type, so this policy serves the bottom-up
+// tree only.
+template <typename Derived, typename Facet>
+struct WindingNumberSegmentFacetOps
+{
+  using FacetType = Facet;
+  using ApproximationType = Cluster2dApproximation;
+
+  stk::math::Vector3d get_centroid(const FacetType & facet) const
+  {
+    const auto & v = derived().get_vertices(facet);
+    return 0.5 * (v[0] + v[1]);
+  }
+
+  void insert_into_bbox(const FacetType & facet, BoundingBox_T<double, 3> & bbox) const
+  {
+    const auto & v = derived().get_vertices(facet);
+    bbox.accommodate(v[0]);
+    bbox.accommodate(v[1]);
+  }
+
+  double compute_exact_winding_number(const FacetType & facet, const stk::math::Vector3d & queryPt) const
+  {
+    const auto & v = derived().get_vertices(facet);
+    return compute_exact_facet2d_winding_number(v[0], v[1], queryPt);
+  }
+
+  void compute_facet_approximation(const FacetType & facet, Cluster2dApproximation & approx) const
+  {
+    krino::compute_facet_approximation(derived().get_vertices(facet), approx);
+  }
+
+private:
+  const Derived & derived() const
+  {
+    return static_cast<const Derived &>(*this);
+  }
+};
+
 // Default policy: facets are already plain vertex triples, so get_vertices is
 // the identity. Behavior on this path is identical to the pre-generalization
 // trees.
@@ -139,6 +191,16 @@ struct WindingNumberArrayFacetOps
     : WindingNumberVertexFacetOps<WindingNumberArrayFacetOps, std::array<stk::math::Vector3d, 3>>
 {
   const std::array<stk::math::Vector3d, 3> & get_vertices(const FacetType & facet) const
+  {
+    return facet;
+  }
+};
+
+// Default 2D policy: segments are plain endpoint pairs.
+struct WindingNumberArraySegmentOps
+    : WindingNumberSegmentFacetOps<WindingNumberArraySegmentOps, std::array<stk::math::Vector3d, 2>>
+{
+  const std::array<stk::math::Vector3d, 2> & get_vertices(const FacetType & facet) const
   {
     return facet;
   }

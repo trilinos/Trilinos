@@ -48,6 +48,7 @@ public:
   virtual bool changes_with_time() const override { return true; }
   virtual bool has_corners() const override { return mySurface->has_corners(); }
   virtual bool has_edges() const override { return mySurface->has_edges(); }
+  virtual bool has_identified_sharp_features() const override { return mySurface->has_identified_sharp_features(); }
   virtual void fill_triangle_intersection_parametric_coordinates(const std::array<stk::math::Vector3d,3> & faceNodes, std::vector<stk::math::Vector3d> & intersectionParamCoords) const override;
   virtual void fill_tetrahedon_intersection_parametric_coordinates(const std::array<stk::math::Vector3d,4> & tetNodes, std::vector<stk::math::Vector3d> & intersectionParamCoords) const override;
 

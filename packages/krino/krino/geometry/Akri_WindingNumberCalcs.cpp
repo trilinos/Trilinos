@@ -8,6 +8,11 @@
 
 #include <Akri_WindingNumberCalcs.hpp>
 
+#include <algorithm>
+#include <array>
+
+#include <stk_util/util/ReportHandler.hpp>
+
 namespace krino {
 
 // There are two cluster-approximation types here, FacetClusterApproximation and
@@ -419,6 +424,58 @@ void compute_cluster_approximation(const std::vector<std::array<stk::math::Vecto
     accumulate_cluster_approximation(segmentCoords[0], segmentCoords[1], approx.center, approx);
 }
 
+namespace {
+void append_values(const stk::math::Vector3d & v, std::vector<double> & values) { values.insert(values.end(), v.data(), v.data() + 3); }
+template <size_t N> void append_values(const std::array<double, N> & a, std::vector<double> & values) { values.insert(values.end(), a.begin(), a.end()); }
+const double * read_values(const double * values, stk::math::Vector3d & v) { v = stk::math::Vector3d(values[0], values[1], values[2]); return values + 3; }
+template <size_t N> const double * read_values(const double * values, std::array<double, N> & a) { std::copy(values, values + N, a.begin()); return values + N; }
 }
 
+void append_approximation_values(const ClusterApproximation & approx, std::vector<double> & values)
+{
+  [[maybe_unused]] const size_t start = values.size();
+  append_values(approx.center, values);
+  append_values(approx.areaN, values);
+  append_values(approx.areaNiXj, values);
+  append_values(approx.areaNDdiag, values);
+  values.insert(values.end(), {approx.areaNDperm, approx.area2NxDxy_NyDxx, approx.area2NxDxz_NzDxx, approx.area2NyDyz_NzDyy,
+      approx.area2NyDyx_NxDyy, approx.area2NzDzx_NxDzz, approx.area2NzDzy_NyDzz});
+  STK_ThrowAssert(values.size() - start == num_approximation_values<ClusterApproximation>());
+}
 
+void append_approximation_values(const Cluster2dApproximation & approx, std::vector<double> & values)
+{
+  [[maybe_unused]] const size_t start = values.size();
+  append_values(approx.center, values);
+  append_values(approx.areaN, values);
+  append_values(approx.areaNiXj, values);
+  append_values(approx.areaNiDjk, values);
+  STK_ThrowAssert(values.size() - start == num_approximation_values<Cluster2dApproximation>());
+}
+
+const double * read_approximation_values(const double * values, ClusterApproximation & approx)
+{
+  values = read_values(values, approx.center);
+  values = read_values(values, approx.areaN);
+  values = read_values(values, approx.areaNiXj);
+  values = read_values(values, approx.areaNDdiag);
+  approx.areaNDperm = *values++;
+  approx.area2NxDxy_NyDxx = *values++;
+  approx.area2NxDxz_NzDxx = *values++;
+  approx.area2NyDyz_NzDyy = *values++;
+  approx.area2NyDyx_NxDyy = *values++;
+  approx.area2NzDzx_NxDzz = *values++;
+  approx.area2NzDzy_NyDzz = *values++;
+  return values;
+}
+
+const double * read_approximation_values(const double * values, Cluster2dApproximation & approx)
+{
+  values = read_values(values, approx.center);
+  values = read_values(values, approx.areaN);
+  values = read_values(values, approx.areaNiXj);
+  values = read_values(values, approx.areaNiDjk);
+  return values;
+}
+
+}

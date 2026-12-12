@@ -9,6 +9,7 @@
 #ifndef KRINO_KRINO_GEOMETRY_AKRI_WINDINGNUMBERCALCS_HPP_
 #define KRINO_KRINO_GEOMETRY_AKRI_WINDINGNUMBERCALCS_HPP_
 
+#include <array>
 #include <vector>
 #include <stk_math/StkVector.hpp>
 
@@ -149,6 +150,16 @@ void compute_facet_approximation(const std::array<stk::math::Vector3d,2> & segme
 void accumulate_cluster_approximation(const Cluster2dApproximation & childApprox, Cluster2dApproximation & approx);
 
 double compute_exact_facet2d_winding_number(const stk::math::Vector3d & x0, const stk::math::Vector3d & x1, const stk::math::Vector3d & queryLoc);
+
+// The values of an approximation in a fixed order (num_approximation_values of them), to send it between
+// processors: appended to values, or read from values (returning the position after them).
+template <class APPROXIMATION> constexpr size_t num_approximation_values();
+template <> constexpr size_t num_approximation_values<ClusterApproximation>() { return 25; }
+template <> constexpr size_t num_approximation_values<Cluster2dApproximation>() { return 15; }
+void append_approximation_values(const ClusterApproximation & approx, std::vector<double> & values);
+void append_approximation_values(const Cluster2dApproximation & approx, std::vector<double> & values);
+const double * read_approximation_values(const double * values, ClusterApproximation & approx);
+const double * read_approximation_values(const double * values, Cluster2dApproximation & approx);
 
 }
 

@@ -25,7 +25,6 @@
 #include <Akri_MeshDiagnostics.hpp>
 #include <Akri_Unit_SurfaceDecomposition.hpp>
 #include <Akri_MeshFacetedSurface.hpp>
-#include <Akri_MeshHelpers.hpp>
 #include <Akri_MeshQuality.hpp>
 #include <Akri_Phase_Support.hpp>
 #include <Akri_QualityMetric.hpp>
@@ -39,7 +38,7 @@ namespace krino
 // A rotated cuboid well inside the domain: with its edges and corners captured, including where
 // mesh edges cross it twice beside its sharp edges, the decomposition's negative phase is exactly
 // the cuboid, so its volume and surface area are exact.
-TEST(RotatedCuboidDecomposition, snapping_volumeAndAreaOfTheCuboid)
+TEST(HeavyRotatedCuboidDecomposition, snapping_volumeAndAreaOfTheCuboid)
 {
   const BoundingBoxMesh::BoundingBoxType domain(
       stk::math::Vector3d(-1., -1., -1.), stk::math::Vector3d(1., 1., 1.));
@@ -92,7 +91,7 @@ decompose_rotated_cuboid(const Edge_Degeneracy_Handling edgeDegeneracyHandling,
 
 // Only cutting, with its sharp features cut before it: the cuboid's corners and edges are captured
 // to within the edge tolerance, so its volume and area are close to exact, and no leaf is a sliver.
-TEST(RotatedCuboidDecomposition, onlyCuttingWithSharpFeaturesFirst_volumeAndAreaNearlyExact)
+TEST(HeavyRotatedCuboidDecomposition, onlyCuttingWithSharpFeaturesFirst_volumeAndAreaNearlyExact)
 {
   const DecompositionMeasures measures = decompose_rotated_cuboid(SNAP_TO_NODE, true);
   EXPECT_NEAR(rotatedCuboidVolume, measures.negativeVolume, 1.e-5 * rotatedCuboidVolume);
@@ -101,7 +100,7 @@ TEST(RotatedCuboidDecomposition, onlyCuttingWithSharpFeaturesFirst_volumeAndArea
 }
 
 // Only cutting, with the sharp features not cut first: the cuboid's edges are cut off.
-TEST(RotatedCuboidDecomposition, onlyCuttingWithoutSharpFeaturesFirst_sharpFeaturesNotCaptured)
+TEST(HeavyRotatedCuboidDecomposition, onlyCuttingWithoutSharpFeaturesFirst_sharpFeaturesNotCaptured)
 {
   const DecompositionMeasures measures = decompose_rotated_cuboid(SNAP_TO_NODE, false);
   EXPECT_LT(1.e-3 * rotatedCuboidVolume, std::abs(rotatedCuboidVolume - measures.negativeVolume));
@@ -109,7 +108,7 @@ TEST(RotatedCuboidDecomposition, onlyCuttingWithoutSharpFeaturesFirst_sharpFeatu
 }
 
 // Snapping, with the sharp features not cut first: it decomposes, but the edges are cut off.
-TEST(RotatedCuboidDecomposition, snappingWithoutSharpFeaturesFirst_sharpFeaturesNotCaptured)
+TEST(HeavyRotatedCuboidDecomposition, snappingWithoutSharpFeaturesFirst_sharpFeaturesNotCaptured)
 {
   const DecompositionMeasures measures =
       decompose_rotated_cuboid(SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE, false);
@@ -119,7 +118,7 @@ TEST(RotatedCuboidDecomposition, snappingWithoutSharpFeaturesFirst_sharpFeatures
 
 // Snapping, with the sharp features captured only by snapping to them (none is cut): it decomposes,
 // near the cuboid, and right after, it does not need updating.
-TEST(RotatedCuboidDecomposition, snappingCapturingSharpFeaturesOnlyDuringSnapping_nearTheCuboidAndNoUpdateNeeded)
+TEST(HeavyRotatedCuboidDecomposition, snappingCapturingSharpFeaturesOnlyDuringSnapping_nearTheCuboidAndNoUpdateNeeded)
 {
   const BoundingBoxMesh::BoundingBoxType domain(
       stk::math::Vector3d(-1., -1., -1.), stk::math::Vector3d(1., 1., 1.));
@@ -138,7 +137,7 @@ TEST(RotatedCuboidDecomposition, snappingCapturingSharpFeaturesOnlyDuringSnappin
 // Nothing has moved since the decomposition, so it does not need updating, although nodes at the
 // cuboid's edges and corners, and where mesh edges cross it twice beside its edges, are on it
 // without a crossing of their edges there.
-TEST(RotatedCuboidDecomposition, unmovedCuboid_decompositionDoesNotNeedUpdate)
+TEST(HeavyRotatedCuboidDecomposition, unmovedCuboid_decompositionDoesNotNeedUpdate)
 {
   const BoundingBoxMesh::BoundingBoxType domain(
       stk::math::Vector3d(-1., -1., -1.), stk::math::Vector3d(1., 1., 1.));
@@ -184,7 +183,7 @@ static std::unique_ptr<MeshFacetedSurface> thin_faceted_slab_normal_to_x(const d
 // A slab without sharp features thinner than the tolerance crosses each mesh edge through it twice
 // within the tolerance: close crossings, which are not cut, so the decomposition is the mesh.
 // Nothing has moved since the decomposition, so it does not need updating.
-TEST(RotatedCuboidDecomposition, unmovedSlabThinnerThanTolerance_decompositionDoesNotNeedUpdate)
+TEST(HeavyRotatedCuboidDecomposition, unmovedSlabThinnerThanTolerance_decompositionDoesNotNeedUpdate)
 {
   const BoundingBoxMesh::BoundingBoxType domain(
       stk::math::Vector3d(-1., -1., -1.), stk::math::Vector3d(1., 1., 1.));
@@ -195,7 +194,7 @@ TEST(RotatedCuboidDecomposition, unmovedSlabThinnerThanTolerance_decompositionDo
   EXPECT_FALSE(decomposition.decomposition_needs_update(*slab));
 }
 
-TEST(RotatedCuboidDecomposition, movedCuboid_decompositionNeedsUpdate)
+TEST(HeavyRotatedCuboidDecomposition, movedCuboid_decompositionNeedsUpdate)
 {
   const BoundingBoxMesh::BoundingBoxType domain(
       stk::math::Vector3d(-1., -1., -1.), stk::math::Vector3d(1., 1., 1.));
@@ -269,7 +268,7 @@ TEST(RotatedRectangleDecomposition, onlyCuttingWithoutSharpFeaturesFirst_corners
 // no slivers, whether snapping or only cutting (with the sharp features cut first).
 constexpr double largeEdgeTol = 0.15;
 
-TEST(RotatedCuboidDecomposition, snappingWithLargeEdgeTolerance_volumeAndAreaNearTheCuboid)
+TEST(HeavyRotatedCuboidDecomposition, snappingWithLargeEdgeTolerance_volumeAndAreaNearTheCuboid)
 {
   const DecompositionMeasures measures = decompose_rotated_cuboid(
       SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE, std::nullopt, largeEdgeTol);
@@ -278,10 +277,29 @@ TEST(RotatedCuboidDecomposition, snappingWithLargeEdgeTolerance_volumeAndAreaNea
   EXPECT_LT(1.e-3, measures.worstQuality);
 }
 
+// A slab thinner than twice the end tolerance of the multiple crossings (0.1 of edges of about 0.2): a mesh node
+// up to that far beside it captures the crossing of its near face, so a leaf between that node and the far face
+// has every node on the slab, though its inside is nearly all in the slab.  It is in the slab, as the points
+// inside it show, not outside, as its node off the slab would have it.
+TEST(HeavyRotatedCuboidDecomposition, onlyCuttingThinSlabWithLargeEdgeTolerance_volumeNearTheSlab)
+{
+  const BoundingBoxMesh::BoundingBoxType domain(
+      stk::math::Vector3d(-1., -1., -1.), stk::math::Vector3d(1., 1., 1.));
+  const double edgeTol = 0.1;
+  SurfaceDecomposition decomposition(domain, 0.2, SNAP_TO_NODE, true, stk::topology::TETRAHEDRON_4, edgeTol);
+  const stk::math::Vector3d slabDimensions(1.0, 0.7, 0.03);
+  const Cuboid slab(stk::math::Vector3d(0.03, -0.02, 0.05), slabDimensions, stk::math::Vector3d(0.3, 0.5, 0.2));
+  const DecompositionMeasures measures = decomposition.decompose_and_measure(slab);
+  const double slabVolume = slabDimensions[0] * slabDimensions[1] * slabDimensions[2];
+  // The nodes that capture the slab's faces from up to the tolerance away still cut off some of it (0.83 of it is
+  // kept), but taking the side of such a leaf from its nodes would lose more (0.71 kept).
+  EXPECT_NEAR(slabVolume, measures.negativeVolume, 0.2 * slabVolume);
+}
+
 // Only cutting, a sharp edge moved within the tolerance leaves the leaf edges that stand for it
 // beside it, crossing the cuboid's faces near it twice within the tolerance: those close crossings
 // are not cut, which would make edges much shorter than the tolerance (worst quality 7e-3).
-TEST(RotatedCuboidDecomposition,
+TEST(HeavyRotatedCuboidDecomposition,
     onlyCuttingWithSharpFeaturesFirstAndLargeEdgeTolerance_volumeAndAreaNearTheCuboid)
 {
   const DecompositionMeasures measures = decompose_rotated_cuboid(SNAP_TO_NODE, true, largeEdgeTol);
@@ -321,19 +339,19 @@ void expect_same_decomposition(const DecompositionMeasures & linear, const Decom
 }
 }
 
-TEST(RotatedCuboidDecomposition, tet10OnlyCuttingWithoutSharpFeaturesFirst_sameAsTet4)
+TEST(HeavyRotatedCuboidDecomposition, tet10OnlyCuttingWithoutSharpFeaturesFirst_sameAsTet4)
 {
   expect_same_decomposition(decompose_rotated_cuboid(SNAP_TO_NODE, false),
       decompose_rotated_cuboid(SNAP_TO_NODE, false, std::nullopt, stk::topology::TETRAHEDRON_10));
 }
 
-TEST(RotatedCuboidDecomposition, tet10OnlyCuttingWithSharpFeaturesFirst_sameAsTet4)
+TEST(HeavyRotatedCuboidDecomposition, tet10OnlyCuttingWithSharpFeaturesFirst_sameAsTet4)
 {
   expect_same_decomposition(decompose_rotated_cuboid(SNAP_TO_NODE, true),
       decompose_rotated_cuboid(SNAP_TO_NODE, true, std::nullopt, stk::topology::TETRAHEDRON_10));
 }
 
-TEST(RotatedCuboidDecomposition, tet10Snapping_sameAsTet4)
+TEST(HeavyRotatedCuboidDecomposition, tet10Snapping_sameAsTet4)
 {
   const Edge_Degeneracy_Handling snapping = SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE;
   expect_same_decomposition(decompose_rotated_cuboid(snapping, std::nullopt),

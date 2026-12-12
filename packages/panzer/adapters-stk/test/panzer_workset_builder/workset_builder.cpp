@@ -30,6 +30,9 @@ using Teuchos::rcp;
 #include "Panzer_PhysicsBlock.hpp"
 #include "Panzer_GlobalData.hpp"
 #include "Panzer_BC.hpp"
+#include "Panzer_CellData.hpp"
+#include "Panzer_IntegrationRule.hpp"
+#include "Panzer_PureBasis.hpp"
 #include "Sacado_Fad_Kokkos_ViewFactory.hpp"
 
 #include "user_app_EquationSetFactory.hpp"
@@ -249,10 +252,8 @@ namespace panzer {
       TEST_EQUALITY((*worksets)[0].cell_local_ids.size(),2);
       TEST_EQUALITY((*worksets)[0].cell_local_ids[0],1);
       TEST_EQUALITY((*worksets)[0].cell_local_ids[1],5);
-      TEST_EQUALITY((*worksets)[0].ir_degrees->size(),1);
-      TEST_EQUALITY((*worksets)[0].int_rules.size(),1);
-      TEST_EQUALITY((*worksets)[0].basis_names->size(),2);
-      TEST_EQUALITY((*worksets)[0].bases.size(),2);
+      TEST_EQUALITY((*worksets)[0].numIntegrationValues(),1);
+      TEST_EQUALITY((*worksets)[0].numBasisValues(),2);
 
       cell_node_coordinates_0_view = (*worksets)[0](0).cell_node_coordinates.get_view();
       cell_node_coordinates_0_h = Kokkos::create_mirror_view(cell_node_coordinates_0_view);
@@ -265,10 +266,8 @@ namespace panzer {
       TEST_EQUALITY((*worksets)[0](0).cell_local_ids.size(),2);
       TEST_EQUALITY((*worksets)[0](0).cell_local_ids[0],1);
       TEST_EQUALITY((*worksets)[0](0).cell_local_ids[1],5);
-      TEST_EQUALITY((*worksets)[0](0).ir_degrees->size(),1);
-      TEST_EQUALITY((*worksets)[0](0).int_rules.size(),1);
-      TEST_EQUALITY((*worksets)[0](0).basis_names->size(),2);
-      TEST_EQUALITY((*worksets)[0](0).bases.size(),2);
+      TEST_EQUALITY((*worksets)[0](0).numIntegrationValues(),1);
+      TEST_EQUALITY((*worksets)[0](0).numBasisValues(),2);
 
       auto cell_node_coordinates_1_view = (*worksets)[0](1).cell_node_coordinates.get_view();
       auto cell_node_coordinates_1_h = Kokkos::create_mirror_view(cell_node_coordinates_1_view);
@@ -283,12 +282,88 @@ namespace panzer {
       TEST_EQUALITY((*worksets)[0](1).block_id, "eblock-1_0");
       TEST_EQUALITY((*worksets)[0](1).cell_local_ids[0],2);
       TEST_EQUALITY((*worksets)[0](1).cell_local_ids[1],6);
-      TEST_EQUALITY((*worksets)[0](1).ir_degrees->size(),1);
-      TEST_EQUALITY((*worksets)[0](1).int_rules.size(),1);
-      TEST_EQUALITY((*worksets)[0](1).basis_names->size(),2);
-      TEST_EQUALITY((*worksets)[0](1).bases.size(),2);
+      TEST_EQUALITY((*worksets)[0](1).numIntegrationValues(),1);
+      TEST_EQUALITY((*worksets)[0](1).numBasisValues(),2);
     }
 
+  }
+
+  TEUCHOS_UNIT_TEST(workset_builder, lazy_bc_workset_legacy_cv_boundary_descriptor)
+  {
+    RCP<Teuchos::ParameterList> pl = rcp(new Teuchos::ParameterList);
+    pl->set("X Blocks",1);
+    pl->set("Y Blocks",1);
+    pl->set("X Elements",2);
+    pl->set("Y Elements",1);
+
+    panzer_stk::SquareQuadMeshFactory factory;
+    factory.setParameterList(pl);
+    RCP<panzer_stk::STK_Interface> mesh = factory.buildMesh(MPI_COMM_WORLD);
+
+    const std::string element_block = "eblock-0_0";
+    const std::string sideset = "top";
+    const auto cell_topology = mesh->getCellTopology(element_block);
+
+    const panzer::BasisDescriptor basis(1, "HDiv");
+
+    panzer::WorksetNeeds needs;
+    needs.cellData = panzer::CellData(2, cell_topology);
+    needs.bases.push_back(rcp(new panzer::PureBasis(basis.getType(), basis.getOrder(), needs.cellData)));
+
+    const panzer::CellData boundary_cell_data(2, 2, cell_topology);
+    needs.int_rules.push_back(rcp(new panzer::IntegrationRule(boundary_cell_data, "boundary")));
+
+    auto worksets = panzer_stk::buildBCWorksets(*mesh, needs, element_block, sideset, true);
+    TEST_ASSERT(worksets != Teuchos::null);
+    TEST_EQUALITY(worksets->size(), 1);
+
+    for(const auto & side_workset : *worksets) {
+      const auto & workset = side_workset.second;
+      TEST_EQUALITY(workset.numIntegrationValues(), 0);
+      TEST_EQUALITY(workset.numBasisValues(), 0);
+
+      const panzer::IntegrationDescriptor boundary_integrator(95,
+                                                              panzer::IntegrationDescriptor::CV_BOUNDARY,
+                                                              side_workset.first);
+
+      const auto & integration_values = workset.getIntegrationValues(boundary_integrator, true);
+      TEST_ASSERT(integration_values.getIntegrationRule() != Teuchos::null);
+      TEST_EQUALITY(workset.numIntegrationValues(), 1);
+
+      const auto & basis_values = workset.getBasisValues(basis, boundary_integrator, true);
+      TEST_ASSERT(basis_values.getBasisIRLayout() != Teuchos::null);
+      TEST_EQUALITY(workset.numBasisValues(), 1);
+    }
+  }
+
+  TEUCHOS_UNIT_TEST(workset_builder, zero_workset_size_throws)
+  {
+    RCP<Teuchos::ParameterList> pl = rcp(new Teuchos::ParameterList);
+    pl->set("X Blocks",2);
+    pl->set("Y Blocks",1);
+    pl->set("X Elements",2);
+    pl->set("Y Elements",1);
+
+    panzer_stk::SquareQuadMeshFactory factory;
+    factory.setParameterList(pl);
+    RCP<panzer_stk::STK_Interface> mesh = factory.buildMesh(MPI_COMM_WORLD);
+
+    panzer::WorksetNeeds needs;
+    needs.cellData = panzer::CellData(0, mesh->getCellTopology("eblock-0_0"));
+
+    TEST_THROW(panzer_stk::buildWorksets(*mesh, "eblock-0_0", needs, false), std::logic_error);
+    TEST_THROW(panzer_stk::buildWorksets(*mesh, "eblock-0_0", needs, true), std::logic_error);
+
+    // Cells 1 and 2 share the vertical face between the two blocks
+    const std::vector<std::size_t> local_cell_ids_a(1,1), local_cell_ids_b(1,2);
+    const std::vector<std::size_t> local_side_ids_a(1,1), local_side_ids_b(1,3);
+    Kokkos::DynRankView<double,PHX::Device> cell_node_coordinates_a, cell_node_coordinates_b;
+    mesh->getElementNodes(local_cell_ids_a,cell_node_coordinates_a);
+    mesh->getElementNodes(local_cell_ids_b,cell_node_coordinates_b);
+
+    TEST_THROW(panzer::buildEdgeWorksets(needs, "eblock-0_0", local_cell_ids_a, local_side_ids_a, cell_node_coordinates_a,
+                                         needs, "eblock-1_0", local_cell_ids_b, local_side_ids_b, cell_node_coordinates_b),
+               std::logic_error);
   }
 
   TEUCHOS_UNIT_TEST(workset_builder, stk_edge)
@@ -393,10 +468,8 @@ namespace panzer {
       TEST_EQUALITY(workset.cell_local_ids.size(),2);
       TEST_EQUALITY(workset.cell_local_ids[0],1);
       TEST_EQUALITY(workset.cell_local_ids[1],5);
-      TEST_EQUALITY(workset.ir_degrees->size(),1);
-      TEST_EQUALITY(workset.int_rules.size(),1);
-      TEST_EQUALITY(workset.basis_names->size(),2);
-      TEST_EQUALITY(workset.bases.size(),2);
+      TEST_EQUALITY(workset.numIntegrationValues(),1);
+      TEST_EQUALITY(workset.numBasisValues(),2);
 
       cell_node_coordinates_0_view = workset(0).cell_node_coordinates.get_view();
       cell_node_coordinates_0_h = Kokkos::create_mirror_view(cell_node_coordinates_0_view);
@@ -409,10 +482,8 @@ namespace panzer {
       TEST_EQUALITY(workset(0).cell_local_ids.size(),2);
       TEST_EQUALITY(workset(0).cell_local_ids[0],1);
       TEST_EQUALITY(workset(0).cell_local_ids[1],5);
-      TEST_EQUALITY(workset(0).ir_degrees->size(),1);
-      TEST_EQUALITY(workset(0).int_rules.size(),1);
-      TEST_EQUALITY(workset(0).basis_names->size(),2);
-      TEST_EQUALITY(workset(0).bases.size(),2);
+      TEST_EQUALITY(workset(0).numIntegrationValues(),1);
+      TEST_EQUALITY(workset(0).numBasisValues(),2);
 
       auto cell_node_coordinates_1_view = workset(1).cell_node_coordinates.get_view();
       auto cell_node_coordinates_1_h = Kokkos::create_mirror_view(cell_node_coordinates_1_view);
@@ -427,10 +498,8 @@ namespace panzer {
       TEST_EQUALITY(workset(1).block_id, "eblock-1_0");
       TEST_EQUALITY(workset(1).cell_local_ids[0],2);
       TEST_EQUALITY(workset(1).cell_local_ids[1],6);
-      TEST_EQUALITY(workset(1).ir_degrees->size(),1);
-      TEST_EQUALITY(workset(1).int_rules.size(),1);
-      TEST_EQUALITY(workset(1).basis_names->size(),2);
-      TEST_EQUALITY(workset(1).bases.size(),2);
+      TEST_EQUALITY(workset(1).numIntegrationValues(),1);
+      TEST_EQUALITY(workset(1).numBasisValues(),2);
     }
 
   }

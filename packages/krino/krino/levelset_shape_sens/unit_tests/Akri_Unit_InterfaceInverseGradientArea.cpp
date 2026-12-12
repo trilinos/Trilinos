@@ -8,7 +8,7 @@
 #include <Akri_InterfaceInverseGradientArea.hpp>
 #include <Akri_LevelSetPolicy.hpp>
 #include <Akri_LevelSetShapeSensitivities.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_Phase_Support.hpp>
 #include <Akri_SurfaceNodalNormal.hpp>
 #include <Akri_UnitMeshUtils.hpp>

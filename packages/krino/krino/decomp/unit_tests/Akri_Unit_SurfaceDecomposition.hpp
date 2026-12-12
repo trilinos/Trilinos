@@ -22,7 +22,7 @@
 #include <Akri_CDMesh.hpp>
 #include <Akri_LevelSetPolicy.hpp>
 #include <Akri_MeshDiagnostics.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_MeshQuality.hpp>
 #include <Akri_OutputUtils.hpp>
 #include <Akri_Phase_Support.hpp>
@@ -31,6 +31,7 @@
 #include <Akri_UnitMeshUtils.hpp>
 #include <stk_mesh/base/Comm.hpp>
 #include <stk_mesh/base/MetaData.hpp>
+#include <Akri_FieldRef.hpp>
 
 namespace krino
 {
@@ -94,7 +95,7 @@ public:
     cdfemSupport.set_cdfem_edge_degeneracy_handling(edgeDegeneracyHandling);
     if (cutSharpFeaturesBeforeSurfaces)
       cdfemSupport.set_cut_sharp_features_before_surfaces(*cutSharpFeaturesBeforeSurfaces);
-    if (edgeTol) cdfemSupport.set_cdfem_edge_tol(*edgeTol);
+    if (edgeTol) cdfemSupport.set_capture_tolerance(CaptureTolerance::relative(*edgeTol));
     cdfemSupport.register_cdfem_snap_displacements_field();
     cdfemSupport.register_parent_node_ids_field();
     cdfemSupport.finalize_fields();

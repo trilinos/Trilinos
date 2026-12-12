@@ -192,8 +192,9 @@ private:
    std::size_t worksetSize_;
 
    Teuchos::RCP<const panzer::GlobalIndexer> globalIndexer_;
+   Teuchos::RCP<const OrientationsInterface> orientations_interface_;
 
-   Teuchos::RCP<std::vector<Intrepid2::Orientation> >  orientations_;
+   Teuchos::RCP<const std::vector<Intrepid2::Orientation> > orientations_;
 };
 
 /** Build a map of volume worksets from a list of element blocks. Note that this

@@ -12,6 +12,8 @@
 #include <utility>
 #include <vector>
 
+#include <Akri_CaptureTolerance.hpp>
+#include <Akri_DomainInfo.hpp>
 #include <Akri_FieldRef.hpp>
 #include <stk_math/StkVector.hpp>
 #include <stk_mesh/base/BulkData.hpp>
@@ -28,25 +30,22 @@ typedef std::map<stk::mesh::Entity, std::vector<std::pair<size_t,bool>>> mapFrom
 
 stk::math::Vector3d compute_intersection_point_location(const int dim, const FieldRef coordsField, const IntersectionPoint & intersectionPoint);
 
-// Raises the weights below tol to tol, scaling the others down so that the sum is unchanged, so
-// that an estimated cut is not closer to a node than tol.
-void clip_intersection_point_weights(std::vector<double> & intPtWeights, const double tol);
-
 // Estimates the quality of the elements made by cutting the mesh at intersection points, without
 // cutting it: what snapping a node to an intersection point is compared against.
 class CutQualityEstimator
 {
 public:
   CutQualityEstimator(const stk::mesh::BulkData & mesh,
+      const DomainInfo & domainInfo,
       const stk::mesh::Selector & elementSelector,
       const FieldRef coordsField,
       const QualityMetric & qualityMetric,
-      const double minIntPtWeightForEstimatingCutQuality,
+      const CaptureTolerance & captureTolerance,
       const bool globalIDsAreParallelConsistent);
 
   // For each set of domains of the intersection points of each node, the worst estimated quality of
   // cutting the elements those points intersect.
-  std::map<std::vector<int>, std::map<stk::mesh::EntityId,double>> estimate_quality_per_node_per_domain(
+  std::map<DomainsOfPoint, std::map<stk::mesh::EntityId,double>> estimate_quality_per_node_per_domain(
       const std::vector<IntersectionPoint> & intersectionPoints,
       const mapFromEntityToIntPtIndexAndSnapAllowed & nodeToIntPtIndicesAndWhichSnapsAllowed) const;
 
@@ -73,14 +72,17 @@ public:
       const std::vector<IntersectionPoint> & intersectionPoints,
       const std::vector<std::pair<size_t,bool>> & nodeIntersectionPointIndicesAndWhichSnapsAllowed,
       const stk::mesh::Entity node,
-      const std::vector<int> & domains) const;
+      const DomainsOfPoint & domains) const;
 
 private:
   const stk::mesh::BulkData & myMesh;
+  const DomainInfo & myDomainInfo;
   stk::mesh::Selector myElementSelector;
   FieldRef myCoordsField;
   const QualityMetric & myQualityMetric;
-  double myMinIntPtWeightForEstimatingCutQuality;
+  // An estimated cut is kept the tolerance off the facets of the entity of its point (weights_kept_off_near_facets),
+  // as no cut is nearer.
+  CaptureTolerance myCaptureTolerance;
   bool myGlobalIDsAreParallelConsistent;
 };
 

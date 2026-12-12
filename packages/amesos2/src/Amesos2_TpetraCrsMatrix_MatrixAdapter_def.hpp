@@ -184,7 +184,7 @@ namespace Amesos2 {
                    host_ordinal_type_array &transpose_map, host_scalar_type_array &nzvals_t,
                    bool column_major, EPhase current_phase) const
     {
-      LocalOrdinal ret = -1;
+      LocalOrdinal ret = 0;
       {
 #ifdef HAVE_AMESOS2_TIMERS
         Teuchos::RCP< Teuchos::Time > gatherTime = Teuchos::TimeMonitor::getNewCounter ("Amesos2::gather");
@@ -237,15 +237,18 @@ namespace Amesos2 {
               for (int p = 1; p <= nRanks; p++) {
                 recvDispls(p) = recvDispls(p-1) + recvCounts(p-1);
               }
-              if (recvDispls(nRanks) != nRows) {
-                TEUCHOS_TEST_FOR_EXCEPTION(true, std::runtime_error, "Amesos2_TpetraCrsMatrix_MatrixAdapter::gather_impl : mismatch between gathered(local nrows) and global nrows.");
-              }
+              // check for mismatch
+              if (recvDispls(nRanks) != nRows) ret = -1;
             } else {
               for (int p = 0; p < nRanks; p++) {
                 recvCounts(p) = 0;
                 recvDispls(p) = 0;
               }
               recvDispls(nRanks) = 0;
+            }
+            Teuchos::broadcast<int, LocalOrdinal>(*comm, 0, 1, &ret);
+            if (ret != 0) {
+              TEUCHOS_TEST_FOR_EXCEPTION(true, std::runtime_error, "Amesos2_TpetraCrsMatrix_MatrixAdapter::gather_impl : mismatch between gathered(local nrows) and global nrows.");
             }
             // gether g2l perm (convert to 0-base)
             {
@@ -266,11 +269,21 @@ namespace Amesos2 {
               if (myRank == 0) {
                 for (int i=0; i < nRows; i++) {
                   perm_g2l(i) -= rowIndexBase; // map to GIDs
+                  // check for out-of-bound access (should be = 0...n-1 since shifted by base)
+                  if (perm_g2l(i) < 0 || perm_g2l(i) > nRows-1) {
+                    ret = -(1+perm_g2l(i));
+                    break;
+                  }
                   perm_l2g(perm_g2l(i)) = i;   // map from GIDs
                   if (i != perm_g2l(i)) need_to_perm = true;
                 }
               }
             }
+            Teuchos::broadcast<int, LocalOrdinal>(*comm, 0, 1, &ret);
+            if (ret != 0) {
+              TEUCHOS_TEST_FOR_EXCEPTION(true, std::runtime_error, "Amesos2_TpetraCrsMatrix_MatrixAdapter::gather_impl : out of bound access of contig row IDs.");
+            }
+            ret = -1;
             // gether rowptr
             // - making sure same ordinal type
             KV_GS lclRowptr_ ("localRowptr_", lclRowptr.extent(0));

@@ -16,6 +16,7 @@
 namespace krino {
 
 void mark_nodes_near_edge_intersections(const stk::mesh::BulkData& mesh,
+    const DomainInfo & domainInfo,
     const std::vector<IntersectionPoint> & edgeIntersections,
     FieldRef node_marker_field)
 {
@@ -27,7 +28,7 @@ void mark_nodes_near_edge_intersections(const stk::mesh::BulkData& mesh,
 
   for (auto && edgeIntersection : edgeIntersections)
   {
-    const EdgeIntersection edge(edgeIntersection);
+    const EdgeIntersection edge(domainInfo, edgeIntersection);
 
     if (edge.crossingLocation < 0.5+overlap)
       nodeMarkerData.entity_values(edge.nodes[0])() = 1;

@@ -70,12 +70,12 @@ TEST(Sphere, closestPointNormal_pointsRadiallyOutward)
   expect_eq(diagonal.unit_vector(), sphere.closest_point_normal(center + diagonal));
 }
 
-TEST(Sphere, negativeSign_closestPointNormalStillOutward)
+TEST(Sphere, negativeSign_closestPointNormalPointsInwardTowardPositive)
 {
-  // The sign flag flips the distance, not the normal direction.
+  // The sign flag flips the distance and so the normal, which points toward the positive side.
   const stk::math::Vector3d center = stk::math::Vector3d::ZERO;
   Sphere sphere(center, 2., -1);
-  expect_eq(stk::math::Vector3d(1,0,0), sphere.closest_point_normal(stk::math::Vector3d(5,0,0)));
+  expect_eq(stk::math::Vector3d(-1,0,0), sphere.closest_point_normal(stk::math::Vector3d(5,0,0)));
 }
 
 TEST(Sphere, doesIntersect_trueWhenBoxOverlapsSphereBoxElseFalse)

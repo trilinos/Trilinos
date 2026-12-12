@@ -18,7 +18,6 @@
 
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_DiagWriter.hpp>
-#include <Akri_MeshHelpers.hpp>
 #include <Akri_TopologyData.hpp>
 #include <stk_util/util/ReportHandler.hpp>
 

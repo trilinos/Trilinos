@@ -10,6 +10,7 @@
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_CDFEM_Support.hpp>
 #include <Akri_CDMesh.hpp>
+#include <Akri_AutomaticAura.hpp>
 #include <Akri_DiagWriter.hpp>
 #include <Akri_FieldRef.hpp>
 #include <Akri_RefinementDrivers.hpp>
@@ -21,7 +22,7 @@
 #include <stk_mesh/base/Selector.hpp>
 #include <Akri_LevelSet.hpp>
 #include <Akri_CreateInterfaceGeometry.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshParts.hpp>
 #include <Akri_MeshInterface.hpp>
 #include <Akri_Phase_Support.hpp>
 #include <Akri_ResultsOutputOptions.hpp>
@@ -117,23 +118,15 @@ void Region::commit()
   }
 
   auto & active_part = auxMeta.active_part();
-  stk::mesh::BulkData::AutomaticAuraOption auto_aura_option = stk::mesh::BulkData::NO_AUTO_AURA;
+  const stk::mesh::BulkData::AutomaticAuraOption auto_aura_option =
+      does_region_need_automatic_aura(cdfem_support, myInitialMeshSmoothing, refinementSupport) ?
+      stk::mesh::BulkData::AUTO_AURA : stk::mesh::BulkData::NO_AUTO_AURA;
 
-  if (cdfem_support.get_cdfem_edge_degeneracy_handling() == SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE)
-  {
-    auto_aura_option = stk::mesh::BulkData::AUTO_AURA;
+  // The smoothing's displacements are kept with the snap displacements, so that the first step of a transient
+  // simulation undoes them before decomposing again (see smooth_initial_mesh).
+  if (cdfem_support.get_cdfem_edge_degeneracy_handling() == SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE ||
+      (myInitialMeshSmoothing.smooth && krino::CDFEM_Support::is_active(meta)))
     cdfem_support.register_cdfem_snap_displacements_field();
-  }
-  else if (myInitialMeshSmoothing.smooth && krino::CDFEM_Support::is_active(meta))
-  {
-    // The smoothing's displacements are kept with the snap displacements, so that the first step of a
-    // transient simulation undoes them before decomposing again (see smooth_initial_mesh).
-    cdfem_support.register_cdfem_snap_displacements_field();
-  }
-
-  // Smoothing respecting the mesh-based geometry needs the sides of the shared nodes.
-  if (myInitialMeshSmoothing.smooth)
-    auto_aura_option = stk::mesh::BulkData::AUTO_AURA;
 
   if (refinementSupport.get_initial_refinement_levels() > 0 || refinementSupport.get_interface_maximum_refinement_level() > 0 ||
       (krino::CDFEM_Support::is_active(meta) && cdfem_support.get_post_cdfem_refinement_levels() > 0))

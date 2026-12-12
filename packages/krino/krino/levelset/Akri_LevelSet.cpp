@@ -27,7 +27,9 @@
 #include <Akri_IC_Alg.hpp>
 #include <Akri_Fast_Marching.hpp>
 #include <Akri_MathUtil.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_ElementMeasures.hpp>
+#include <Akri_MeshParts.hpp>
+#include <Akri_StkMeshEntities.hpp>
 #include <Akri_ParallelErrorMessage.hpp>
 #include <Akri_Phase_Support.hpp>
 

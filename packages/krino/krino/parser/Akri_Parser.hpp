@@ -11,6 +11,7 @@
 
 #include <Akri_YAML.hpp>
 #include <stk_util/util/ReportHandler.hpp>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -180,6 +181,10 @@ public:
 inline Node ConstNodeIterator::operator*() const { return Node(); }
 
 #endif
+
+// The boolean a value spells (true, yes, on or 1; false, no, off or 0, in any case), if it spells one.  Plain string
+// parsing, so also in builds without YAML.
+std::optional<bool> parse_boolean(std::string value);
 
 void parse(Simulation & simulation);
 

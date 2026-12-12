@@ -20,7 +20,6 @@
 #include <Akri_FacetsFromSides.hpp>
 #include <Akri_FieldRef.hpp>
 #include <Akri_MeshFacetedSurface.hpp>
-#include <Akri_MeshHelpers.hpp>
 #include <Akri_MeshSpecs.hpp>
 #include <Akri_StkMeshFixture.hpp>
 #include <stk_mesh/base/Field.hpp>

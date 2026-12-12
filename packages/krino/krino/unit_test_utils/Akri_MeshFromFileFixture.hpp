@@ -6,7 +6,7 @@
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_FieldRef.hpp>
 #include <Akri_MeshFromFile.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshParts.hpp>
 #include <Akri_OutputUtils.hpp>
 
 namespace krino {

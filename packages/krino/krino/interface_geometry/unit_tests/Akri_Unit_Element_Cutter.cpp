@@ -12,11 +12,10 @@
 
 #include <Akri_CDFEM_Parent_Edge.hpp>
 #include <Akri_CDFEM_Parent_Edges.hpp>
-#include <Akri_CDFEM_Snapper.hpp>
 #include <Akri_Cutting_Surface.hpp>
 #include <Akri_Element_Cutter.hpp>
 #include <Akri_Element_Intersections.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_TopologyData.hpp>
 #include <Akri_ParametricElement.hpp>
 #include <Akri_ParametricElementLibrary.hpp>
 #include <Akri_Phase_Support.hpp>
@@ -51,7 +50,7 @@ static void build_simple_parent_edges(const bool oneLSPerPhase,
   elementParentEdges.clear();
   for(unsigned i=0; i < numEdges; ++i)
   {
-    const unsigned * edgeLNN = get_edge_node_ordinals(topology, i);
+    const NodeOrdinals edgeLNN = get_edge_node_ordinals(topology, i);
     const unsigned i0 = edgeLNN[0];
     const unsigned i1 = edgeLNN[1];
     const ParentEdgeKey edge_key(nodeIds[i0], nodeIds[i1]);
@@ -65,6 +64,23 @@ static void build_simple_parent_edges(const bool oneLSPerPhase,
 
   areParentEdgesAreOrientedSameAsElementEdges.clear();
   areParentEdgesAreOrientedSameAsElementEdges.resize(numEdges, true);
+}
+
+// The domains of the phases of the tests (up to 8), as cutters make them.
+static const DomainInfo & test_domain_info()
+{
+  static const DomainInfo info = DomainInfo::one_domain_of_each_dimension_per_surface(3, 8);
+  return info;
+}
+
+static DomainsOfPoint test_domains(const std::vector<int> & sortedPhases)
+{
+  return domains_of_point_from_sorted_surfaces_with_repeats(test_domain_info(), sortedPhases);
+}
+
+static std::vector<int> sorted_phases_of(const ElementIntersection & intersection)
+{
+  return sorted_surfaces_with_repeats_from_domains_of_point(test_domain_info(), intersection.domains);
 }
 
 struct ElementWithCutter : public ::testing::Test
@@ -85,12 +101,11 @@ struct ElementWithCutter : public ::testing::Test
 
     build_simple_parent_edges(oneLSPerPhase, topology, nodeIds, nodalIsovars, parentEdges, elementParentEdges, areParentEdgesAreOrientedSameAsElementEdges);
 
-    cutter.reset( new One_LS_Per_Phase_Cutter(parametricElem, elementParentEdges, areParentEdgesAreOrientedSameAsElementEdges, diagonalPicker) );
+    cutter.reset( new One_LS_Per_Phase_Cutter(test_domain_info(), parametricElem, elementParentEdges, areParentEdgesAreOrientedSameAsElementEdges, diagonalPicker) );
   }
 
   ParametricElementLibrary parametricElemLib;
   ParentEdgeMap parentEdges;
-  CDFEM_Snapper snapper;
   std::unique_ptr<Element_Cutter> cutter;
 };
 
@@ -140,7 +155,7 @@ void expect_to_find_all_first_in_second(const std::vector<ElementIntersection> &
     bool found = false;
     for (auto && val1 : vec1)
     {
-      if (is_nearly_eq(val0.parametricCoords, val1.parametricCoords) && val0.sortedDomains == val1.sortedDomains)
+      if (is_nearly_eq(val0.parametricCoords, val1.parametricCoords) && val0.domains == val1.domains)
       {
         found = true;
         break;
@@ -171,7 +186,7 @@ TEST_F(TriangleWithTriplePoint, whenFindingIntersectionPoints_findPointAtCentroi
   std::vector<ElementIntersection> triangleIntersections;
   cutter->fill_interior_intersections(triangleIntersections);
 
-  const std::vector<ElementIntersection> goldIntersections{ {stk::math::Vector3d{1./3.,1./3.,0.}, std::vector<int>{0,1,2}} };
+  const std::vector<ElementIntersection> goldIntersections{ {stk::math::Vector3d{1./3.,1./3.,0.}, test_domains({0,1,2})} };
   expect_intersections(goldIntersections, triangleIntersections);
 }
 
@@ -184,7 +199,7 @@ TEST_F(TriangleWithFakeTriplePoint, whenFindingIntersectionPoints_findCorrectPoi
 
   expect_num_interfaces_with_cutting_surface(4u, *cutter);
 
-  const std::vector<ElementIntersection> goldIntersections{ {stk::math::Vector3d{4./9., 4./9., 0.}, std::vector<int>{0,1,3}} };
+  const std::vector<ElementIntersection> goldIntersections{ {stk::math::Vector3d{4./9., 4./9., 0.}, test_domains({0,1,3})} };
   expect_intersections(goldIntersections, triangleIntersections);
 }
 
@@ -205,7 +220,7 @@ struct TetWithSharpEdgeInPlaneOfInterface : public ElementWithCutter
     build_parent_edges_and_cutter(topology, nodeIds, nodalIsovars);
     std::vector<InterfaceID> interfaces;
     cutter->fill_interfaces_with_cutting_surface(interfaces);
-    const ElementIntersectionPointFilter keepAll = [](const std::vector<int> &) { return true; };
+    const ElementIntersectionPointFilter keepAll = [](const DomainsOfPoint &) { return true; };
     std::vector<ElementIntersection> crossings;
     for (size_t i1 = 0; i1 < interfaces.size(); ++i1)
       for (size_t i2 = i1 + 1; i2 < interfaces.size(); ++i2)
@@ -220,7 +235,7 @@ static bool has_crossing(const std::vector<ElementIntersection> & crossings,
     const std::vector<int> & sortedDomains)
 {
   for (auto && crossing : crossings)
-    if (crossing.sortedDomains == sortedDomains &&
+    if (sorted_phases_of(crossing) == sortedDomains &&
         (crossing.parametricCoords - faceCoords).length() < 1.e-12)
       return true;
   return false;
@@ -263,7 +278,7 @@ TEST_F(TetWithSharpEdgeInPlaneOfInterface, faceWithTwoNodesOnSharpEdge_crossings
   EXPECT_TRUE(has_crossing(crossings, stk::math::Vector3d{1., 0., 0.}, {1, 2, 3}));
   for (auto && crossing : crossings)
   {
-    if (crossing.sortedDomains == std::vector<int>{1, 2, 3})
+    if (sorted_phases_of(crossing) == std::vector<int>{1, 2, 3})
     {
       const double distanceToNode0 =
           (crossing.parametricCoords - stk::math::Vector3d{0., 0., 0.}).length();
@@ -299,7 +314,7 @@ TEST_F(TetWithSharpEdgeInPlaneOfInterface,
     const std::vector<ElementIntersection> crossings = sharp_edge_crossings_of_face(faceNodes);
     for (auto && crossing : crossings)
     {
-      if (crossing.sortedDomains == std::vector<int>{1, 2, 3})
+      if (sorted_phases_of(crossing) == std::vector<int>{1, 2, 3})
       {
         const double distanceToNode0 =
             (crossing.parametricCoords - stk::math::Vector3d{0., 0., 0.}).length();
@@ -322,7 +337,7 @@ TEST_F(TetWithSharpEdgeInPlaneOfInterface, faceParallelToSharpEdge_noCrossing)
   const std::vector<ElementIntersection> crossings = sharp_edge_crossings_of_face(faceNodes);
   for (auto && crossing : crossings)
   {
-    EXPECT_NE((std::vector<int>{1, 2, 3}), crossing.sortedDomains) << crossing.parametricCoords;
+    EXPECT_NE((std::vector<int>{1, 2, 3}), sorted_phases_of(crossing)) << crossing.parametricCoords;
   }
 }
 
@@ -342,7 +357,7 @@ TEST_F(TetWithCoincidentInterfacePlanes, faceCrossedByThePlane_noSharpEdgeCrossi
   build_parent_edges_and_cutter(topology, nodeIds, nodalIsovars);
   std::vector<InterfaceID> interfaces;
   cutter->fill_interfaces_with_cutting_surface(interfaces);
-  const ElementIntersectionPointFilter keepAll = [](const std::vector<int> &) { return true; };
+  const ElementIntersectionPointFilter keepAll = [](const DomainsOfPoint &) { return true; };
   // The face z=0 of the tet, (-1,0,0), (0,1.5,0) and (1,0,0), crossed by the plane x=0.
   const std::array<stk::math::Vector3d, 3> faceNodes{{stk::math::Vector3d{0., 0., 0.},
       stk::math::Vector3d{1., 0., 0.},

@@ -8,6 +8,7 @@
 
 #ifndef KRINO_INCLUDE_AKRI_SNAP_H_
 #define KRINO_INCLUDE_AKRI_SNAP_H_
+#include <Akri_CaptureTolerance.hpp>
 #include <Akri_CDFEM_Support.hpp>
 #include <Akri_CutQualityEstimator.hpp>
 #include <Akri_FieldRef.hpp>
@@ -32,9 +33,9 @@ snap_as_much_as_possible_while_maintaining_quality(const stk::mesh::BulkData & m
     const InterfaceGeometry & geometry,
     const bool globalIDsAreParallelConsistent,
     const double snappingSharpFeatureAngleInDegrees,
-    const double minIntPtWeightForEstimatingCutQuality,
+    const CaptureTolerance & cutQualityTolerance,
     const double maxEdgeSnap,
-    const double minWeightAtNode,
+    const CaptureTolerance & captureTolerance,
     const Snap_Selection snapSelection);
 
 void undo_previous_snaps_using_interpolation(const stk::mesh::BulkData & mesh, const stk::mesh::Part & activePart, const FieldRef coordsField, FieldRef cdfemSnapField, const FieldSet & snapFields);
@@ -43,7 +44,7 @@ void snap_fields_using_interpolation(const stk::mesh::BulkData & mesh, const stk
 mapFromEntityToIntPtIndexAndSnapAllowed get_node_to_intersection_point_indices_and_which_snaps_allowed(const stk::mesh::BulkData & mesh,
     const SharpFeatureInfo * sharpFeatureInfo,
     const double maxEdgeSnap,
-    const double minWeightAtNode,
+    const CaptureTolerance & captureTolerance,
     const std::vector<IntersectionPoint> & intersectionPoints);
 
 }

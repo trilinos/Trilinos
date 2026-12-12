@@ -29,6 +29,16 @@
 namespace krino {
 namespace Parser {
 
+std::optional<bool> parse_boolean(std::string value)
+{
+  std::transform(value.begin(), value.end(), value.begin(), ::toupper);
+  if (value == "TRUE" || value == "YES" || value == "ON" || value == "1")
+    return true;
+  if (value == "FALSE" || value == "NO" || value == "OFF" || value == "0")
+    return false;
+  return std::nullopt;
+}
+
 #ifdef KRINO_HAVE_YAML
 
 static const std::string node_type_name(YAML::NodeType::value type)
@@ -358,13 +368,8 @@ Node Node::get_options_if_present(const std::string& key) const
 template<>
 bool Node::as<bool>() const
 {
-  std::string resultString = as<std::string>();
-  std::transform(resultString.begin(), resultString.end(), resultString.begin(), ::toupper);
-
-  if (resultString == "TRUE" || resultString == "YES" || resultString == "1")
-    return true;
-  else if (resultString == "FALSE" || resultString == "NO" || resultString == "0")
-    return false;
+  if (const std::optional<bool> result = parse_boolean(as<std::string>()))
+    return *result;
 
   std::ostringstream err_msg;
   emit_to_stream(err_msg, mNode);

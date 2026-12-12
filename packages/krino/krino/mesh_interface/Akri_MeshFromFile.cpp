@@ -1,6 +1,7 @@
 #include <Akri_AllReduce.hpp>
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_DiagWriter.hpp>
+#include <Akri_ExodusNameLength.hpp>
 #include <Akri_MeshFromFile.hpp>
 #include <Ioss_IOFactory.h>
 #include <Ioss_Utils.h>
@@ -17,7 +18,7 @@ MeshFromFile::MeshFromFile(const std::string & fileName, stk::ParallelMachine co
 {
   myIOBroker = std::make_unique<stk::io::StkMeshIoBroker>(comm);
 
-  myIOBroker->property_add(Ioss::Property("MAXIMUM_NAME_LENGTH", 180));
+  myIOBroker->property_add(Ioss::Property("MAXIMUM_NAME_LENGTH", MAXIMUM_EXODUS_NAME_LENGTH));
 
   if (!decompMethod.empty())
     myIOBroker->property_add(Ioss::Property("DECOMPOSITION_METHOD", Ioss::Utils::uppercase(decompMethod)));

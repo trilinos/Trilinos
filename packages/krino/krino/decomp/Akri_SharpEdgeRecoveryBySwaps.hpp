@@ -15,6 +15,8 @@
 #include <vector>
 
 #include <stk_math/StkVector.hpp>
+#include <Akri_DomainInfo.hpp>
+#include <Akri_SharpFeatureLeafUtils.hpp>
 
 namespace krino {
 
@@ -50,7 +52,8 @@ public:
   struct FaceCrossing
   {
     stk::math::Vector3d faceCoords;
-    std::vector<int> sortedDomains;
+    DomainsOfPoint domains;
+    LocationOnTetFace location; // on the face, within the capture tolerance (locate_crossing_on_tet_face)
   };
 
   // A swap: the tets replaced, by index, and the tets that replace them, positively oriented.
@@ -61,16 +64,17 @@ public:
   };
 
   // coordinates: a node's location, for the tets' orientation and quality and for the order in which
-  // crossed faces and edges are tried.  ownerCoordinates: its parametric coordinates in the element.
-  // nodeHasDomains: whether the node's domains capture a crossing's (node_domains_capture_point_domains).
+  // crossed faces and edges are tried.
+  // nodeHasDomains: whether the node's domains capture a crossing's (do_node_domains_capture_point_domains).
   // canonicalFace: a face's nodes in an order that does not depend on the tet it is in, so that its
   // crossings do not depend on it, even to roundoff.  uncapturedFaceCrossings: the sharp-edge
   // crossings of a face (with its nodes in canonical order) that it does not capture
-  // (tet_face_point_is_captured).
-  SharpEdgeRecoveryBySwaps(const double edgeTol,
+  // (tet_face_point_is_captured), each with where on the face it is.  isCrossingNearSegment: whether a
+  // crossing of a face, at these face coordinates, is within the capture tolerance of the line through
+  // two nodes, the segment a face swap would make.
+  SharpEdgeRecoveryBySwaps(std::function<bool(NODE, NODE, const Face &, const stk::math::Vector3d &)> isCrossingNearSegment,
       std::function<stk::math::Vector3d(NODE)> coordinates,
-      std::function<stk::math::Vector3d(NODE)> ownerCoordinates,
-      std::function<bool(NODE, const std::vector<int> &)> nodeHasDomains,
+      std::function<bool(NODE, const DomainsOfPoint &)> nodeHasDomains,
       std::function<Face(NODE, NODE, NODE)> canonicalFace,
       std::function<std::vector<FaceCrossing>(const Face &)> uncapturedFaceCrossings);
 
@@ -99,10 +103,9 @@ private:
   Edge edge_in_coordinate_order(const NODE a, const NODE b) const;
   std::vector<stk::math::Vector3d> coordinates_in_coordinate_order(const std::vector<NODE> & nodes) const;
 
-  double myEdgeTol;
+  std::function<bool(NODE, NODE, const Face &, const stk::math::Vector3d &)> myIsCrossingNearSegment;
   std::function<stk::math::Vector3d(NODE)> myCoordinates;
-  std::function<stk::math::Vector3d(NODE)> myOwnerCoordinates;
-  std::function<bool(NODE, const std::vector<int> &)> myNodeHasDomains;
+  std::function<bool(NODE, const DomainsOfPoint &)> myNodeHasDomains;
   std::function<Face(NODE, NODE, NODE)> myCanonicalFace;
   std::function<std::vector<FaceCrossing>(const Face &)> myUncapturedFaceCrossings;
 };

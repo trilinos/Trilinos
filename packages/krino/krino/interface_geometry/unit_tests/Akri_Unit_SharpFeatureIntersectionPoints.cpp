@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <Akri_Unit_DomainsOfPoint.hpp>
 
 #include <Akri_AnalyticSurf.hpp>
 #include <Akri_AnalyticSurfaceInterfaceGeometry.hpp>
@@ -157,23 +158,23 @@ TEST_F(RightTetSharpFeaturePoints, reducedPointsOfCodimension_onlyThatRankReduce
     const stk::mesh::Entity n2 = get_assigned_node_for_index(2);
     const stk::mesh::Entity n3 = get_assigned_node_for_index(3);
     const std::vector<IntersectionPoint> points{
-        IntersectionPoint(true, {n1, n2, n3}, {0.3, 0.3, 0.4}, {0}),
-        IntersectionPoint(true, {n2, n1, n3}, {0.4995, 0.5, 0.0005}, {0, 0}),
-        IntersectionPoint(true, {n0, n1, n2, n3}, {0.0002, 0.3, 0.3, 0.3998}, {0, 0, 0}),
-        IntersectionPoint(true, {n0, n1, n2}, {0.2, 0.3, 0.5}, {0, 0, 0}),
-        IntersectionPoint(true, {n0, n1, n2}, {0.2, 0.3, 0.5}, {0, 1, 2}),
-        IntersectionPoint(true, {n0, n1, n2}, {0.2, 0.3, 0.5}, {0, 0}),
-        IntersectionPoint(true, {n0, n2, n1}, {0.2, 0.5, 0.3}, {0, 0}),
-        IntersectionPoint(true, {n0, n2, n1}, {0.2003, 0.4997, 0.3}, {0, 0})};
+        test_intersection_point(true, {n1, n2, n3}, {0.3, 0.3, 0.4}, {0}),
+        test_intersection_point(true, {n2, n1, n3}, {0.4995, 0.5, 0.0005}, {0, 0}),
+        test_intersection_point(true, {n0, n1, n2, n3}, {0.0002, 0.3, 0.3, 0.3998}, {0, 0, 0}),
+        test_intersection_point(true, {n0, n1, n2}, {0.2, 0.3, 0.5}, {0, 0, 0}),
+        test_intersection_point(true, {n0, n1, n2}, {0.2, 0.3, 0.5}, {0, 1, 2}),
+        test_intersection_point(true, {n0, n1, n2}, {0.2, 0.3, 0.5}, {0, 0}),
+        test_intersection_point(true, {n0, n2, n1}, {0.2, 0.5, 0.3}, {0, 0}),
+        test_intersection_point(true, {n0, n2, n1}, {0.2003, 0.4997, 0.3}, {0, 0})};
 
     const std::vector<IntersectionPoint> edgeCrossings =
-        reduced_intersection_points_of_codimension(mMesh, points, sharpEdgeCodimension, edgeTol);
+        reduced_intersection_points_of_codimension(mMesh, test_domain_info_3d(), points, sharpEdgeCodimension, CaptureTolerance::relative(edgeTol));
     ASSERT_EQ(4u, edgeCrossings.size());
-    EXPECT_EQ(std::vector<int>({0, 1, 2}), edgeCrossings[0].get_sorted_domains());
+    EXPECT_EQ(std::vector<int>({0, 1, 2}), test_sorted_surfaces(edgeCrossings[0]));
     for (size_t i : {1u, 2u})
     {
       EXPECT_EQ(3u, edgeCrossings[i].get_nodes().size());
-      EXPECT_EQ(std::vector<int>({0, 0}), edgeCrossings[i].get_sorted_domains());
+      EXPECT_EQ(std::vector<int>({0, 0}), test_sorted_surfaces(edgeCrossings[i]));
     }
     EXPECT_NEAR(0.2, weight_of_node(edgeCrossings[1], 0), 1.e-12);
     EXPECT_NEAR(0.2003, weight_of_node(edgeCrossings[2], 0), 1.e-12);
@@ -181,7 +182,7 @@ TEST_F(RightTetSharpFeaturePoints, reducedPointsOfCodimension_onlyThatRankReduce
     EXPECT_NEAR(0.5, weight_of_node(edgeCrossings[3], 1), 1.e-3);
 
     const std::vector<IntersectionPoint> corners =
-        reduced_intersection_points_of_codimension(mMesh, points, cornerCodimension, edgeTol);
+        reduced_intersection_points_of_codimension(mMesh, test_domain_info_3d(), points, cornerCodimension, CaptureTolerance::relative(edgeTol));
     ASSERT_EQ(2u, corners.size());
     EXPECT_EQ(1u, points_on(corners, {1, 2, 3}).size());
     EXPECT_EQ(1u, points_on(corners, {0, 1, 2}).size());

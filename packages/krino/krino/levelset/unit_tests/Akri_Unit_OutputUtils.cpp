@@ -7,7 +7,6 @@
 #include <Akri_FacetMesh.hpp>
 #include <stk_util/util/ReportHandler.hpp>
 #include <Akri_MeshFromFile.hpp>
-#include <Akri_MeshHelpers.hpp>
 #include <Akri_OutputUtils.hpp>
 #include <Akri_ScopedTestFile.hpp>
 #include <Akri_UnitMeshUtils.hpp>
@@ -122,6 +121,37 @@ TEST(OutputUtils, decompWithProcBoundarySuchThatOwnedNodeHasNoOwnedElementsSelec
     stk::mesh::Selector outputSelector = block_2;
     const krino::ScopedTestFile outputFile("output.e");
     EXPECT_NO_THROW(krino::fix_ownership_and_output_composed_mesh_with_fields(mesh, outputSelector, outputFile.name(), 1, 0.));
+  }
+}
+
+// stk_io sizes the names in an output file by the longest part or field name, without the component suffixes Ioss
+// adds to the variable names (here "_x"), so those were cut; the output keeps the reader's longer limit instead.
+TEST(OutputUtils, vectorFieldNameNearTheDefaultLength_writtenWhole)
+{
+  const stk::ParallelMachine comm{MPI_COMM_WORLD};
+  if (!krino::is_parallel_io_enabled() && stk::parallel_machine_size(comm) > 1) return;
+
+  krino::BoundingBoxMesh bboxMesh(stk::topology::HEXAHEDRON_8, comm);
+  const std::string longName = "vector_field_with_31_characters";
+  auto & longField = bboxMesh.meta_data().declare_field<double>(stk::topology::NODE_RANK, longName);
+  stk::mesh::put_field_on_mesh(longField, bboxMesh.meta_data().universal_part(), 3, nullptr);
+  stk::io::set_field_output_type(longField, stk::io::FieldOutputType::VECTOR_3D);
+  bboxMesh.set_domain(krino::BoundingBoxMesh::BoundingBoxType(stk::math::Vector3d{0.,0.,0.}, stk::math::Vector3d{1.,1.,1.}), 0.5);
+  bboxMesh.populate_mesh();
+
+  const krino::ScopedTestFile outputFile("longNameOutput.e");
+  krino::output_composed_mesh_with_fields(
+      bboxMesh.bulk_data(), *bboxMesh.meta_data().get_part("block_1"), outputFile.name(), 1, 0.);
+
+  if (0 == stk::parallel_machine_rank(comm))
+  {
+    Ioss::PropertyManager properties;
+    properties.add(Ioss::Property("MAXIMUM_NAME_LENGTH", 180));
+    Ioss::DatabaseIO * db = Ioss::IOFactory::create(
+        "exodusII", outputFile.name(), Ioss::READ_MODEL, MPI_COMM_SELF, properties);
+    ASSERT_TRUE(db != nullptr && db->ok());
+    Ioss::Region io(db, "LongNameRegion");
+    EXPECT_TRUE(io.get_node_blocks()[0]->field_exists(longName));
   }
 }
 

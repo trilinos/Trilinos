@@ -12,9 +12,12 @@
 
 namespace krino {
 
+class DomainInfo;
+
 class IntersectionPoint;
 
 void mark_nodes_near_edge_intersections(const stk::mesh::BulkData& mesh,
+    const DomainInfo & domainInfo,
     const std::vector<IntersectionPoint> & edgeIntersections,
     FieldRef node_marker_field);
 

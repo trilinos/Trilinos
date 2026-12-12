@@ -10,10 +10,11 @@
 #include <Akri_EntityOrder.hpp>
 
 #include <algorithm>
+#include <optional>
 #include <set>
 
 #include <Akri_Intersection_Points.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_QualityMetric.hpp>
 #include <stk_mesh/base/MetaData.hpp>
 #include <stk_mesh/base/Relation.hpp>
@@ -40,31 +41,6 @@ static stk::math::Vector3d compute_intersection_point_location(
 stk::math::Vector3d compute_intersection_point_location(const int dim, const FieldRef coordsField, const IntersectionPoint & intersectionPoint)
 {
   return compute_intersection_point_location(dim, coordsField, intersectionPoint.get_nodes(), intersectionPoint.get_weights());
-}
-
-void clip_intersection_point_weights(std::vector<double> & intPtWeights, const double tol)
-{
-  double adjustment = 0.;
-  double sumGood = 0.;
-  for (auto && intPtWeight : intPtWeights)
-  {
-    if (intPtWeight < tol)
-      adjustment += tol - intPtWeight;
-    else
-      sumGood += intPtWeight;
-  }
-
-  if (adjustment > 0.)
-  {
-    adjustment = adjustment/sumGood;
-    for (auto && intPtWeight : intPtWeights)
-    {
-      if (intPtWeight < tol)
-        intPtWeight = tol;
-      else
-        intPtWeight -= intPtWeight*adjustment;
-    }
-  }
 }
 
 static bool element_has_all_nodes(const std::vector<stk::mesh::Entity> & elemNodes, const std::vector<stk::mesh::Entity> & nodesToFind)
@@ -106,6 +82,7 @@ static std::vector<stk::mesh::EntityId> get_sorted_node_ids(const stk::mesh::Bul
 }
 
 static void sort_intersection_points_for_cutting(const stk::mesh::BulkData & mesh,
+    const DomainInfo & domainInfo,
     const FieldRef coordsField,
     const std::vector<IntersectionPoint> & intersectionPoints,
     const stk::mesh::Entity node,
@@ -113,14 +90,14 @@ static void sort_intersection_points_for_cutting(const stk::mesh::BulkData & mes
     std::vector<size_t> & sortedIntersectionPointIndices)
 {
   // This sorter is designed to match the priority used by the cutting algorithm with CUT_QUADS_BY_MINIMIZING_ANGLES, especially in 3D
-  auto sorter = [&intersectionPoints, &mesh, &coordsField, node, globalIDsAreParallelConsistent](const size_t intPtIndex0, const size_t intPtIndex1)
+  auto sorter = [&intersectionPoints, &mesh, &domainInfo, &coordsField, node, globalIDsAreParallelConsistent](const size_t intPtIndex0, const size_t intPtIndex1)
     {
       const IntersectionPoint & intPt0 = intersectionPoints[intPtIndex0];
       const IntersectionPoint & intPt1 = intersectionPoints[intPtIndex1];
-      const size_t numDomains0 = intPt0.get_sorted_domains().size();
-      const size_t numDomains1 = intPt1.get_sorted_domains().size();
-      if (numDomains0 != numDomains1)
-        return numDomains0 > numDomains1;
+      const int numConstraints0 = sum_of_codimensions_of_domains(domainInfo, intPt0.get_domains());
+      const int numConstraints1 = sum_of_codimensions_of_domains(domainInfo, intPt1.get_domains());
+      if (numConstraints0 != numConstraints1)
+        return numConstraints0 > numConstraints1;
       // reduce precision to float to handle "ties"
       const float wt0 = get_node_intersection_point_weight(intPt0, node);
       const float wt1 = get_node_intersection_point_weight(intPt1, node);
@@ -167,16 +144,18 @@ static void assign_is_elem_node_original_node(const std::vector<stk::mesh::Entit
 }
 
 CutQualityEstimator::CutQualityEstimator(const stk::mesh::BulkData & mesh,
+    const DomainInfo & domainInfo,
     const stk::mesh::Selector & elementSelector,
     const FieldRef coordsField,
     const QualityMetric & qualityMetric,
-    const double minIntPtWeightForEstimatingCutQuality,
+    const CaptureTolerance & captureTolerance,
     const bool globalIDsAreParallelConsistent)
   : myMesh(mesh),
+    myDomainInfo(domainInfo),
     myElementSelector(elementSelector),
     myCoordsField(coordsField),
     myQualityMetric(qualityMetric),
-    myMinIntPtWeightForEstimatingCutQuality(minIntPtWeightForEstimatingCutQuality),
+    myCaptureTolerance(captureTolerance),
     myGlobalIDsAreParallelConsistent(globalIDsAreParallelConsistent)
 {
 }
@@ -199,8 +178,14 @@ double CutQualityEstimator::estimate_quality_of_cutting_element(const std::vecto
   const std::vector<size_t> remainingIntersectionPointIndices(intersectionPointIndices.begin()+1, intersectionPointIndices.end());
 
   const auto & intPtNodes = intPtToApply.get_nodes();
-  std::vector<double> intPtWts = intPtToApply.get_weights();
-  clip_intersection_point_weights(intPtWts, myMinIntPtWeightForEstimatingCutQuality);
+  // The point's stencil is the mesh entity it is on, its own reference.
+  const unsigned dim = myMesh.mesh_meta_data().spatial_dimension();
+  std::vector<stk::math::Vector3d> intPtNodeCoords;
+  intPtNodeCoords.reserve(intPtNodes.size());
+  for (auto intPtNode : intPtNodes)
+    intPtNodeCoords.push_back(get_vector_field(myMesh, myCoordsField, intPtNode, dim));
+  const std::vector<double> intPtWts =
+      myCaptureTolerance.weights_kept_off_near_facets(intPtNodeCoords, intPtToApply.get_weights(), std::nullopt);
 
   const stk::math::Vector3d intPtLocation = compute_intersection_point_location(myMesh.mesh_meta_data().spatial_dimension(), myCoordsField, intPtNodes, intPtWts);
 
@@ -249,17 +234,17 @@ std::vector<size_t> CutQualityEstimator::sorted_intersection_point_indices_for_n
     const std::vector<IntersectionPoint> & intersectionPoints,
     const std::vector<std::pair<size_t,bool>> & nodeIntersectionPointIndicesAndWhichSnapsAllowed,
     const stk::mesh::Entity node,
-    const std::vector<int> & domains) const
+    const DomainsOfPoint & domains) const
 {
   std::vector<size_t> sortedIntersectionPointIndices;
   for (auto && intPtIndexAndIsSnapAllowed : nodeIntersectionPointIndicesAndWhichSnapsAllowed)
   {
     const size_t intPtIndex = intPtIndexAndIsSnapAllowed.first;
-    if (first_sorted_vector_of_domains_contains_all_domains_in_second_vector(domains, intersectionPoints[intPtIndex].get_sorted_domains()))
+    if (is_on_every_surface_of(myDomainInfo, domains, intersectionPoints[intPtIndex].get_domains()))
       sortedIntersectionPointIndices.push_back(intPtIndex);
   }
 
-  sort_intersection_points_for_cutting(myMesh, myCoordsField, intersectionPoints, node, myGlobalIDsAreParallelConsistent, sortedIntersectionPointIndices);
+  sort_intersection_points_for_cutting(myMesh, myDomainInfo, myCoordsField, intersectionPoints, node, myGlobalIDsAreParallelConsistent, sortedIntersectionPointIndices);
   return sortedIntersectionPointIndices;
 }
 
@@ -288,19 +273,19 @@ double CutQualityEstimator::estimate_quality_of_cutting_node_elements(const stk:
   return qualityAfterCut;
 }
 
-std::map<std::vector<int>, std::map<stk::mesh::EntityId,double>> CutQualityEstimator::estimate_quality_per_node_per_domain(
+std::map<DomainsOfPoint, std::map<stk::mesh::EntityId,double>> CutQualityEstimator::estimate_quality_per_node_per_domain(
     const std::vector<IntersectionPoint> & intersectionPoints,
     const mapFromEntityToIntPtIndexAndSnapAllowed & nodeToIntPtIndicesAndWhichSnapsAllowed) const
 {
-  std::map<std::vector<int>, std::map<stk::mesh::EntityId,double>> domainsToNodesToQuality;
+  std::map<DomainsOfPoint, std::map<stk::mesh::EntityId,double>> domainsToNodesToQuality;
   for (auto entry : nodeToIntPtIndicesAndWhichSnapsAllowed)
   {
     stk::mesh::Entity node = entry.first;
     const auto nodeIntersectionPointIndicesAndWhichSnapsAllowed = entry.second;
 
-    std::set<std::vector<int>> nodeIntPtDomains;
+    std::set<DomainsOfPoint> nodeIntPtDomains;
     for (auto && intPtIndexAndIsSnapAllowed : nodeIntersectionPointIndicesAndWhichSnapsAllowed)
-      nodeIntPtDomains.insert(intersectionPoints[intPtIndexAndIsSnapAllowed.first].get_sorted_domains());
+      nodeIntPtDomains.insert(intersectionPoints[intPtIndexAndIsSnapAllowed.first].get_domains());
 
     for (auto && intPtDomains : nodeIntPtDomains)
     {

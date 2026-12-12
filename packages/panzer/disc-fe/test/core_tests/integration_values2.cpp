@@ -13,6 +13,8 @@
 #include <Teuchos_RCP.hpp>
 #include <Teuchos_TimeMonitor.hpp>
 
+#include <sstream>
+
 #include "Panzer_CellData.hpp"
 #include "Panzer_IntegrationRule.hpp"
 #include "Panzer_IntegrationValues2.hpp"
@@ -27,23 +29,101 @@ using panzer::IntegrationRule;
 
 namespace panzer {
 
+  static PHX::MDField<double,Cell,NODE,Dim>
+  buildUnitQuadNodeCoordinates(const int num_cells,
+                               const int num_nodes)
+  {
+    const int base_cell_dimension = 2;
+    panzer::MDFieldArrayFactory af("prefix_",true);
+    auto node_coordinates = af.buildStaticArray<double,Cell,NODE,Dim>("nc",num_cells,num_nodes,base_cell_dimension);
+
+    typedef panzer::ArrayTraits<double,PHX::MDField<double> >::size_type size_type;
+    const size_type x = 0;
+    const size_type y = 1;
+    auto node_coordinates_k = node_coordinates.get_view();
+    Kokkos::parallel_for("initialize unit quad node coords",node_coordinates.extent(0),
+                         KOKKOS_LAMBDA (const int cell) {
+      node_coordinates_k(cell,0,x) = 0.0;
+      node_coordinates_k(cell,0,y) = 0.0;
+      node_coordinates_k(cell,1,x) = 1.0;
+      node_coordinates_k(cell,1,y) = 0.0;
+      node_coordinates_k(cell,2,x) = 1.0;
+      node_coordinates_k(cell,2,y) = 1.0;
+      node_coordinates_k(cell,3,x) = 0.0;
+      node_coordinates_k(cell,3,y) = 1.0;
+    });
+
+    return node_coordinates;
+  }
+
+  template <typename ViewA, typename ViewB>
+  static void
+  testFloatingEqualityRank2(const ViewA& expected,
+                            const ViewB& actual,
+                            const double tolerance,
+                            Teuchos::FancyOStream& out,
+                            bool& success)
+  {
+    TEST_EQUALITY(expected.extent_int(0), actual.extent_int(0));
+    TEST_EQUALITY(expected.extent_int(1), actual.extent_int(1));
+    for(int i=0; i<expected.extent_int(0); ++i)
+      for(int j=0; j<expected.extent_int(1); ++j)
+        TEST_FLOATING_EQUALITY(expected(i,j), actual(i,j), tolerance);
+  }
+
+  template <typename ViewA, typename ViewB>
+  static void
+  testFloatingEqualityRank3(const ViewA& expected,
+                            const ViewB& actual,
+                            const double tolerance,
+                            Teuchos::FancyOStream& out,
+                            bool& success)
+  {
+    TEST_EQUALITY(expected.extent_int(0), actual.extent_int(0));
+    TEST_EQUALITY(expected.extent_int(1), actual.extent_int(1));
+    TEST_EQUALITY(expected.extent_int(2), actual.extent_int(2));
+    for(int i=0; i<expected.extent_int(0); ++i)
+      for(int j=0; j<expected.extent_int(1); ++j)
+        for(int k=0; k<expected.extent_int(2); ++k)
+          TEST_FLOATING_EQUALITY(expected(i,j,k), actual(i,j,k), tolerance);
+  }
+
+  template <typename ViewA, typename ViewB>
+  static void
+  testFloatingEqualityRank4(const ViewA& expected,
+                            const ViewB& actual,
+                            const double tolerance,
+                            Teuchos::FancyOStream& out,
+                            bool& success)
+  {
+    TEST_EQUALITY(expected.extent_int(0), actual.extent_int(0));
+    TEST_EQUALITY(expected.extent_int(1), actual.extent_int(1));
+    TEST_EQUALITY(expected.extent_int(2), actual.extent_int(2));
+    TEST_EQUALITY(expected.extent_int(3), actual.extent_int(3));
+    for(int i=0; i<expected.extent_int(0); ++i)
+      for(int j=0; j<expected.extent_int(1); ++j)
+        for(int k=0; k<expected.extent_int(2); ++k)
+          for(int l=0; l<expected.extent_int(3); ++l)
+            TEST_FLOATING_EQUALITY(expected(i,j,k,l), actual(i,j,k,l), tolerance);
+  }
+
   TEUCHOS_UNIT_TEST(integration_values, volume)
-  {    
-    Teuchos::RCP<shards::CellTopology> topo = 
+  {
+    Teuchos::RCP<shards::CellTopology> topo =
        Teuchos::rcp(new shards::CellTopology(shards::getCellTopologyData< shards::Quadrilateral<4> >()));
 
     const int num_cells = 20;
     const int base_cell_dimension = 2;
     const panzer::CellData cell_data(num_cells,topo);
 
-    const int cubature_degree = 2;    
-    RCP<IntegrationRule> int_rule = 
+    const int cubature_degree = 2;
+    RCP<IntegrationRule> int_rule =
       rcp(new IntegrationRule(cubature_degree, cell_data));
-    
+
     panzer::MDFieldArrayFactory af("prefix_",true);
 
     const int num_nodes = int_rule->topology->getNodeCount();
-    PHX::MDField<double,Cell,NODE,Dim> node_coordinates 
+    PHX::MDField<double,Cell,NODE,Dim> node_coordinates
         = af.buildStaticArray<double,Cell,NODE,Dim>("nc",num_cells, num_nodes, base_cell_dimension);
 
     // Set up node coordinates.  Here we assume the following
@@ -73,16 +153,384 @@ namespace panzer {
 
     panzer::IntegrationValues2<double> int_values("prefix_");
     int_values.setup(int_rule, node_coordinates);
-    
+
     TEST_EQUALITY(int_values.getCubaturePoints().extent(1), 4);
     double realspace_x_coord = (1.0/std::sqrt(3.0) + 1.0) / 2.0;
     double realspace_y_coord = (1.0/std::sqrt(3.0) + 1.0) / 2.0;
     auto tmp_coords = int_values.getCubaturePoints();
     auto tmp_coords_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),tmp_coords.get_view());
-    TEST_FLOATING_EQUALITY(tmp_coords_host(0,0,0), 
+    TEST_FLOATING_EQUALITY(tmp_coords_host(0,0,0),
                            realspace_x_coord, 1.0e-8);
-    TEST_FLOATING_EQUALITY(tmp_coords_host(0,0,1), 
+    TEST_FLOATING_EQUALITY(tmp_coords_host(0,0,1),
                            realspace_y_coord, 1.0e-8);
+  }
+
+  // Mirrors the placeholder values buildWorksets() creates for an element
+  // block with no local cells: arrays are allocated but never evaluated.
+  static void
+  testEmptyWorksetGetters(const RCP<IntegrationRule> & int_rule,
+                          Teuchos::FancyOStream& out,
+                          bool& success)
+  {
+    using ID = panzer::IntegrationDescriptor;
+    const bool is_cv = (int_rule->getType() == ID::CV_VOLUME) or
+                       (int_rule->getType() == ID::CV_SIDE) or
+                       (int_rule->getType() == ID::CV_BOUNDARY);
+
+    panzer::IntegrationValues2<double> int_values("",true);
+    int_values.setupArrays(int_rule);
+
+    TEST_NOTHROW(int_values.getCubaturePointsRef());
+    TEST_NOTHROW(int_values.getCubaturePoints());
+    TEST_NOTHROW(int_values.getJacobian());
+    TEST_NOTHROW(int_values.getJacobianDeterminant());
+    TEST_NOTHROW(int_values.getJacobianInverse());
+
+    if(int_rule->cv_type == "side") {
+      TEST_NOTHROW(int_values.getWeightedNormals());
+    }
+    else {
+      TEST_NOTHROW(int_values.getWeightedMeasure());
+      TEST_EQUALITY(int_values.getWeightedMeasure().extent_int(1), int_rule->num_points);
+    }
+
+    if(not is_cv) {
+      TEST_NOTHROW(int_values.getCovarientMatrix());
+      TEST_NOTHROW(int_values.getContravarientMatrix());
+      TEST_NOTHROW(int_values.getNormContravarientMatrix());
+    }
+  }
+
+  TEUCHOS_UNIT_TEST(integration_values, empty_workset_lazy_getters)
+  {
+    Teuchos::RCP<shards::CellTopology> topo =
+       Teuchos::rcp(new shards::CellTopology(shards::getCellTopologyData< shards::Quadrilateral<4> >()));
+
+    const int workset_size = 10;
+    const panzer::CellData cell_data(workset_size,topo);
+    const panzer::CellData side_cell_data(workset_size,1,topo);
+
+    out << "volume" << std::endl;
+    testEmptyWorksetGetters(rcp(new IntegrationRule(2, cell_data)), out, success);
+    out << "side" << std::endl;
+    testEmptyWorksetGetters(rcp(new IntegrationRule(2, side_cell_data)), out, success);
+    out << "cv volume" << std::endl;
+    testEmptyWorksetGetters(rcp(new IntegrationRule(cell_data, "volume")), out, success);
+    out << "cv side" << std::endl;
+    testEmptyWorksetGetters(rcp(new IntegrationRule(cell_data, "side")), out, success);
+    out << "cv boundary" << std::endl;
+    testEmptyWorksetGetters(rcp(new IntegrationRule(side_cell_data, "boundary")), out, success);
+  }
+
+  TEUCHOS_UNIT_TEST(integration_values, print_does_not_evaluate)
+  {
+    Teuchos::RCP<shards::CellTopology> topo =
+       Teuchos::rcp(new shards::CellTopology(shards::getCellTopologyData< shards::Quadrilateral<4> >()));
+
+    const int num_cells = 2;
+    const panzer::CellData cell_data(num_cells,topo);
+    RCP<IntegrationRule> int_rule = rcp(new IntegrationRule(2, cell_data));
+    const auto node_coordinates = buildUnitQuadNodeCoordinates(num_cells,int_rule->topology->getNodeCount());
+
+    panzer::IntegrationValues2<double> int_values("prefix_");
+    int_values.setup(int_rule, node_coordinates);
+
+    // Printing twice checks that the first print did not cache anything
+    std::ostringstream before, before_again;
+    int_values.print(before);
+    int_values.print(before_again);
+    TEST_EQUALITY(before.str(), before_again.str());
+    TEST_ASSERT(before.str().find("    jac:\n") == std::string::npos);
+    TEST_ASSERT(before.str().find("    weighted_measure:\n") == std::string::npos);
+
+    int_values.getJacobian();
+
+    std::ostringstream after;
+    int_values.print(after);
+    TEST_ASSERT(after.str().find("    jac:\n") != std::string::npos);
+    TEST_ASSERT(after.str().find("    jac_det:\n") == std::string::npos);
+    TEST_ASSERT(after.str().find("    weighted_measure:\n") == std::string::npos);
+  }
+
+  TEUCHOS_UNIT_TEST(integration_values, lazy_getter_cache_control)
+  {
+    Teuchos::RCP<shards::CellTopology> topo =
+       Teuchos::rcp(new shards::CellTopology(shards::getCellTopologyData< shards::Quadrilateral<4> >()));
+
+    const int num_cells = 2;
+    const int base_cell_dimension = 2;
+    const panzer::CellData cell_data(num_cells,topo);
+
+    const int cubature_degree = 2;
+    RCP<IntegrationRule> int_rule =
+      rcp(new IntegrationRule(cubature_degree, cell_data));
+
+    const int num_nodes = int_rule->topology->getNodeCount();
+    PHX::MDField<double,Cell,NODE,Dim> node_coordinates("nc","nc",num_cells,num_nodes,base_cell_dimension);
+
+    typedef panzer::ArrayTraits<double,PHX::MDField<double> >::size_type size_type;
+    const size_type x = 0;
+    const size_type y = 1;
+    auto node_coordinates_k = node_coordinates.get_view();
+    Kokkos::parallel_for("initialize node coords for lazy cache test",node_coordinates.extent(0),
+                         KOKKOS_LAMBDA (const int cell) {
+      node_coordinates_k(cell,0,x) = 0.0;
+      node_coordinates_k(cell,0,y) = 0.0;
+      node_coordinates_k(cell,1,x) = 1.0;
+      node_coordinates_k(cell,1,y) = 0.0;
+      node_coordinates_k(cell,2,x) = 1.0;
+      node_coordinates_k(cell,2,y) = 1.0;
+      node_coordinates_k(cell,3,x) = 0.0;
+      node_coordinates_k(cell,3,y) = 1.0;
+    });
+
+    panzer::IntegrationValues2<double> int_values("prefix_");
+    int_values.setup(int_rule, node_coordinates);
+
+    auto uncached_jac = int_values.getJacobian(CacheValues::No);
+    TEST_EQUALITY(uncached_jac.extent(0), num_cells);
+
+    auto cached_jac = int_values.getJacobian(CacheValues::Yes);
+    TEST_EQUALITY(cached_jac.extent(0), num_cells);
+
+    auto cached_jac_again = int_values.getJacobian(CacheValues::Yes);
+    TEST_EQUALITY(cached_jac_again.get_view().data(), cached_jac.get_view().data());
+
+    auto cached_ref_points =
+      int_values.getUniformCubaturePointsRef(CacheValues::Yes,
+                                             ForceRecompute::No,
+                                             ApplyPermutation::No);
+    auto cached_weights =
+      int_values.getUniformCubatureWeightsRef(CacheValues::Yes,
+                                              ForceRecompute::No,
+                                              ApplyPermutation::No);
+    TEST_EQUALITY(cached_ref_points.extent_int(0), int_rule->num_points);
+    TEST_EQUALITY(cached_weights.extent_int(0), int_rule->num_points);
+
+    int_values.releaseCachedData();
+
+    auto rebuilt_cached_jac = int_values.getJacobian(CacheValues::Yes);
+    TEST_EQUALITY(rebuilt_cached_jac.extent(0), num_cells);
+
+    // Without an explicit CacheDependencies, dependencies are not cached
+    panzer::IntegrationValues2<double> default_values("prefix_");
+    default_values.setup(int_rule, node_coordinates);
+    default_values.getJacobianInverse(CacheValues::Yes);
+    {
+      std::ostringstream os;
+      default_values.print(os);
+      TEST_ASSERT(os.str().find("    jac_inv:\n") != std::string::npos);
+      TEST_ASSERT(os.str().find("    jac:\n") == std::string::npos);
+    }
+
+    panzer::IntegrationValues2<double> dependency_values("prefix_");
+    dependency_values.setup(int_rule, node_coordinates);
+    dependency_values.getJacobianInverse(CacheValues::Yes, ForceRecompute::No, CacheDependencies::Yes);
+    {
+      std::ostringstream os;
+      dependency_values.print(os);
+      TEST_ASSERT(os.str().find("    jac_inv:\n") != std::string::npos);
+      TEST_ASSERT(os.str().find("    jac:\n") != std::string::npos);
+    }
+
+    // The runtime default applies to getters that do not take CacheDependencies
+    TEST_ASSERT(getDefaultCacheDependencies() == CacheDependencies::No);
+    setDefaultCacheDependencies(CacheDependencies::Yes);
+    {
+      panzer::IntegrationValues2<double> toggled_values("prefix_");
+      toggled_values.setup(int_rule, node_coordinates);
+      toggled_values.getJacobianInverse(CacheValues::Yes);
+      std::ostringstream os;
+      toggled_values.print(os);
+      TEST_ASSERT(os.str().find("    jac:\n") != std::string::npos);
+    }
+    setDefaultCacheDependencies(CacheDependencies::No);
+
+    // Control volume Jacobians depend on the reference points
+    RCP<IntegrationRule> cv_rule = rcp(new IntegrationRule(cell_data, "volume"));
+    for(const auto cache_dependencies : {CacheDependencies::No, CacheDependencies::Yes}) {
+      panzer::IntegrationValues2<double> cv_values("prefix_");
+      cv_values.setup(cv_rule, node_coordinates);
+      cv_values.getJacobian(CacheValues::Yes, ForceRecompute::No, cache_dependencies);
+      std::ostringstream os;
+      cv_values.print(os);
+      TEST_ASSERT(os.str().find("    jac:\n") != std::string::npos);
+      const bool ref_points_cached = os.str().find("    ref_ip_coordinates:\n") != std::string::npos;
+      TEST_EQUALITY(ref_points_cached, cache_dependencies == CacheDependencies::Yes);
+    }
+
+    panzer::IntegrationValues2<double> det_values("prefix_");
+    det_values.setup(int_rule, node_coordinates);
+
+    auto uncached_det_with_cached_dependencies =
+      det_values.getJacobianDeterminant(CacheValues::No,
+                                        ForceRecompute::No,
+                                        CacheDependencies::Yes);
+    TEST_EQUALITY(uncached_det_with_cached_dependencies.extent(0), num_cells);
+
+    panzer::IntegrationValues2<double> det_values_default_cache("prefix_");
+    det_values_default_cache.setup(int_rule, node_coordinates);
+
+    auto cached_det_default =
+      det_values_default_cache.getJacobianDeterminant(CacheValues::Yes,
+                                                      ForceRecompute::No);
+    TEST_EQUALITY(cached_det_default.extent(0), num_cells);
+
+    panzer::IntegrationValues2<double> det_values_without_dependencies("prefix_");
+    det_values_without_dependencies.setup(int_rule, node_coordinates);
+
+    auto cached_det_without_dependencies =
+      det_values_without_dependencies.getJacobianDeterminant(CacheValues::Yes,
+                                                             ForceRecompute::No,
+                                                             CacheDependencies::No);
+    TEST_EQUALITY(cached_det_without_dependencies.extent(0), num_cells);
+
+    panzer::IntegrationValues2<double> det_values_with_dependencies("prefix_");
+    det_values_with_dependencies.setup(int_rule, node_coordinates);
+
+    auto cached_det_with_dependencies =
+      det_values_with_dependencies.getJacobianDeterminant(CacheValues::Yes,
+                                                          ForceRecompute::No,
+                                                          CacheDependencies::Yes);
+    TEST_EQUALITY(cached_det_with_dependencies.extent(0), num_cells);
+
+    panzer::IntegrationValues2<double> weighted_values("prefix_");
+    weighted_values.setup(int_rule, node_coordinates);
+
+    auto uncached_weighted_with_cached_dependencies =
+      weighted_values.getWeightedMeasure(CacheValues::No,
+                                         ForceRecompute::No,
+                                         CacheDependencies::Yes);
+    TEST_EQUALITY(uncached_weighted_with_cached_dependencies.extent(0), num_cells);
+
+    panzer::IntegrationValues2<double> weighted_values_default_cache("prefix_");
+    weighted_values_default_cache.setup(int_rule, node_coordinates);
+
+    auto cached_weighted_default =
+      weighted_values_default_cache.getWeightedMeasure(CacheValues::Yes,
+                                                       ForceRecompute::No);
+    TEST_EQUALITY(cached_weighted_default.extent(0), num_cells);
+
+    panzer::IntegrationValues2<double> weighted_values_without_dependencies("prefix_");
+    weighted_values_without_dependencies.setup(int_rule, node_coordinates);
+
+    auto cached_weighted_without_dependencies =
+      weighted_values_without_dependencies.getWeightedMeasure(CacheValues::Yes,
+                                                              ForceRecompute::No,
+                                                              CacheDependencies::No);
+    TEST_EQUALITY(cached_weighted_without_dependencies.extent(0), num_cells);
+
+    panzer::IntegrationValues2<double> weighted_values_with_dependencies("prefix_");
+    weighted_values_with_dependencies.setup(int_rule, node_coordinates);
+
+    auto cached_weighted_with_dependencies =
+      weighted_values_with_dependencies.getWeightedMeasure(CacheValues::Yes,
+                                                           ForceRecompute::No,
+                                                           CacheDependencies::Yes);
+    TEST_EQUALITY(cached_weighted_with_dependencies.extent(0), num_cells);
+
+    weighted_values_with_dependencies.releaseCachedData();
+
+    auto rebuilt_cached_weighted =
+      weighted_values_with_dependencies.getWeightedMeasure(CacheValues::Yes,
+                                                           ForceRecompute::No,
+                                                           CacheDependencies::Yes);
+    TEST_EQUALITY(rebuilt_cached_weighted.extent(0), num_cells);
+  }
+
+  TEUCHOS_UNIT_TEST(integration_values, geometry_metric_release_rebuild)
+  {
+    Teuchos::RCP<shards::CellTopology> topo =
+       Teuchos::rcp(new shards::CellTopology(shards::getCellTopologyData< shards::Quadrilateral<4> >()));
+
+    const int num_cells = 2;
+    const panzer::CellData cell_data(num_cells,topo);
+
+    const int cubature_degree = 2;
+    RCP<IntegrationRule> int_rule =
+      rcp(new IntegrationRule(cubature_degree, cell_data));
+
+    const int num_nodes = int_rule->topology->getNodeCount();
+    auto node_coordinates = buildUnitQuadNodeCoordinates(num_cells,num_nodes);
+
+    panzer::IntegrationValues2<double> int_values("prefix_");
+    int_values.setup(int_rule, node_coordinates);
+
+    auto cached_jacobian = int_values.getJacobian(CacheValues::Yes);
+    auto cached_jacobian_inverse =
+      int_values.getJacobianInverse(CacheValues::Yes,
+                                    ForceRecompute::No,
+                                    CacheDependencies::Yes);
+    auto cached_jacobian_determinant =
+      int_values.getJacobianDeterminant(CacheValues::Yes,
+                                        ForceRecompute::No,
+                                        CacheDependencies::Yes);
+    auto cached_weighted_measure =
+      int_values.getWeightedMeasure(CacheValues::Yes,
+                                    ForceRecompute::No,
+                                    CacheDependencies::Yes);
+    auto cached_covarient =
+      int_values.getCovarientMatrix(CacheValues::Yes,
+                                    ForceRecompute::No,
+                                    CacheDependencies::Yes);
+    auto cached_contravarient =
+      int_values.getContravarientMatrix(CacheValues::Yes,
+                                        ForceRecompute::No,
+                                        CacheDependencies::Yes);
+    auto cached_norm_contravarient =
+      int_values.getNormContravarientMatrix(CacheValues::Yes,
+                                            ForceRecompute::No,
+                                            CacheDependencies::Yes);
+
+    auto cached_jacobian_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),cached_jacobian.get_view());
+    auto cached_jacobian_inverse_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),cached_jacobian_inverse.get_view());
+    auto cached_jacobian_determinant_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),cached_jacobian_determinant.get_view());
+    auto cached_weighted_measure_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),cached_weighted_measure.get_view());
+    auto cached_covarient_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),cached_covarient.get_view());
+    auto cached_contravarient_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),cached_contravarient.get_view());
+    auto cached_norm_contravarient_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),cached_norm_contravarient.get_view());
+
+    int_values.releaseCachedData();
+
+    TEST_NOTHROW(int_values.getJacobian(CacheValues::Yes));
+    TEST_NOTHROW(int_values.getJacobianInverse(CacheValues::Yes, ForceRecompute::No, CacheDependencies::Yes));
+    TEST_NOTHROW(int_values.getJacobianDeterminant(CacheValues::Yes, ForceRecompute::No, CacheDependencies::Yes));
+    TEST_NOTHROW(int_values.getWeightedMeasure(CacheValues::Yes, ForceRecompute::No, CacheDependencies::Yes));
+    TEST_NOTHROW(int_values.getCovarientMatrix(CacheValues::Yes, ForceRecompute::No, CacheDependencies::Yes));
+    TEST_NOTHROW(int_values.getContravarientMatrix(CacheValues::Yes, ForceRecompute::No, CacheDependencies::Yes));
+    TEST_NOTHROW(int_values.getNormContravarientMatrix(CacheValues::Yes, ForceRecompute::No, CacheDependencies::Yes));
+
+    auto rebuilt_jacobian = int_values.getJacobian(CacheValues::Yes);
+    auto rebuilt_jacobian_inverse = int_values.getJacobianInverse(CacheValues::Yes, ForceRecompute::No, CacheDependencies::Yes);
+    auto rebuilt_jacobian_determinant = int_values.getJacobianDeterminant(CacheValues::Yes, ForceRecompute::No, CacheDependencies::Yes);
+    auto rebuilt_weighted_measure = int_values.getWeightedMeasure(CacheValues::Yes, ForceRecompute::No, CacheDependencies::Yes);
+    auto rebuilt_covarient = int_values.getCovarientMatrix(CacheValues::Yes, ForceRecompute::No, CacheDependencies::Yes);
+    auto rebuilt_contravarient = int_values.getContravarientMatrix(CacheValues::Yes, ForceRecompute::No, CacheDependencies::Yes);
+    auto rebuilt_norm_contravarient = int_values.getNormContravarientMatrix(CacheValues::Yes, ForceRecompute::No, CacheDependencies::Yes);
+
+    TEST_EQUALITY(rebuilt_jacobian.extent(0), num_cells);
+    TEST_EQUALITY(rebuilt_jacobian_inverse.extent(0), num_cells);
+    TEST_EQUALITY(rebuilt_jacobian_determinant.extent(0), num_cells);
+    TEST_EQUALITY(rebuilt_weighted_measure.extent(0), num_cells);
+    TEST_EQUALITY(rebuilt_covarient.extent(0), num_cells);
+    TEST_EQUALITY(rebuilt_contravarient.extent(0), num_cells);
+    TEST_EQUALITY(rebuilt_norm_contravarient.extent(0), num_cells);
+
+    auto rebuilt_jacobian_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rebuilt_jacobian.get_view());
+    auto rebuilt_jacobian_inverse_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rebuilt_jacobian_inverse.get_view());
+    auto rebuilt_jacobian_determinant_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rebuilt_jacobian_determinant.get_view());
+    auto rebuilt_weighted_measure_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rebuilt_weighted_measure.get_view());
+    auto rebuilt_covarient_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rebuilt_covarient.get_view());
+    auto rebuilt_contravarient_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rebuilt_contravarient.get_view());
+    auto rebuilt_norm_contravarient_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rebuilt_norm_contravarient.get_view());
+
+    testFloatingEqualityRank4(cached_jacobian_host, rebuilt_jacobian_host, 1.0e-14, out, success);
+    testFloatingEqualityRank4(cached_jacobian_inverse_host, rebuilt_jacobian_inverse_host, 1.0e-14, out, success);
+    testFloatingEqualityRank2(cached_jacobian_determinant_host, rebuilt_jacobian_determinant_host, 1.0e-14, out, success);
+    testFloatingEqualityRank2(cached_weighted_measure_host, rebuilt_weighted_measure_host, 1.0e-14, out, success);
+    testFloatingEqualityRank4(cached_covarient_host, rebuilt_covarient_host, 1.0e-14, out, success);
+    testFloatingEqualityRank4(cached_contravarient_host, rebuilt_contravarient_host, 1.0e-14, out, success);
+    testFloatingEqualityRank2(cached_norm_contravarient_host, rebuilt_norm_contravarient_host, 1.0e-14, out, success);
   }
 
   TEUCHOS_UNIT_TEST(integration_values, control_volume)
@@ -211,7 +659,8 @@ namespace panzer {
     panzer::IntegrationValues2<double> int_values_bc("prefix_");
     int_values_bc.setup(int_rule_bc, node_coordinates);
 
-    auto ip_coords_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),int_values_bc.getCubaturePoints().get_view());
+    auto ip_coords = int_values_bc.getCubaturePoints();
+    auto ip_coords_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),ip_coords.get_view());
 
     out << "Points:\n";
     for(int i=0; i<ip_coords_host.extent_int(0); ++i){
@@ -231,6 +680,100 @@ namespace panzer {
     TEST_FLOATING_EQUALITY(ip_coords_host(0,0,1),
                            realspace_y_coord_1, 1.0e-8);
 
+  }
+
+  TEUCHOS_UNIT_TEST(integration_values, control_volume_release_rebuild)
+  {
+    Teuchos::RCP<shards::CellTopology> topo =
+       Teuchos::rcp(new shards::CellTopology(shards::getCellTopologyData< shards::Quadrilateral<4> >()));
+
+    const int num_cells = 2;
+    const panzer::CellData cell_data(num_cells,topo);
+
+    std::string cv_type = "volume";
+    RCP<IntegrationRule> int_rule_vol =
+      rcp(new IntegrationRule(cell_data, cv_type));
+
+    cv_type = "side";
+    RCP<IntegrationRule> int_rule_side =
+      rcp(new IntegrationRule(cell_data, cv_type));
+
+    const int num_nodes = int_rule_vol->topology->getNodeCount();
+    auto node_coordinates = buildUnitQuadNodeCoordinates(num_cells,num_nodes);
+
+    panzer::IntegrationValues2<double> int_values_vol("prefix_");
+    int_values_vol.setup(int_rule_vol, node_coordinates);
+
+    auto cached_vol_points = int_values_vol.getCubaturePoints(CacheValues::Yes);
+    auto cached_vol_ref_points = int_values_vol.getCubaturePointsRef(CacheValues::Yes);
+    auto cached_vol_jacobian = int_values_vol.getJacobian(CacheValues::Yes);
+    TEST_EQUALITY(cached_vol_points.extent(0), num_cells);
+    TEST_EQUALITY(cached_vol_ref_points.extent(0), num_cells);
+    auto cached_vol_points_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),cached_vol_points.get_view());
+    auto cached_vol_ref_points_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),cached_vol_ref_points.get_view());
+    auto cached_vol_jacobian_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),cached_vol_jacobian.get_view());
+
+    int_values_vol.releaseCachedData();
+
+    TEST_NOTHROW(int_values_vol.getCubaturePoints(CacheValues::Yes));
+    TEST_NOTHROW(int_values_vol.getCubaturePointsRef(CacheValues::Yes));
+    TEST_NOTHROW(int_values_vol.getJacobian(CacheValues::Yes));
+    auto rebuilt_vol_points = int_values_vol.getCubaturePoints(CacheValues::Yes);
+    auto rebuilt_vol_ref_points = int_values_vol.getCubaturePointsRef(CacheValues::Yes);
+    auto rebuilt_vol_jacobian = int_values_vol.getJacobian(CacheValues::Yes);
+    TEST_EQUALITY(rebuilt_vol_points.extent(0), num_cells);
+    TEST_EQUALITY(rebuilt_vol_points.extent_int(1), int_rule_vol->num_points);
+    TEST_EQUALITY(rebuilt_vol_ref_points.extent(0), num_cells);
+    TEST_EQUALITY(rebuilt_vol_ref_points.extent_int(1), int_rule_vol->num_points);
+    TEST_EQUALITY(rebuilt_vol_jacobian.extent(0), num_cells);
+    TEST_EQUALITY(rebuilt_vol_jacobian.extent_int(1), int_rule_vol->num_points);
+    auto rebuilt_vol_points_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rebuilt_vol_points.get_view());
+    auto rebuilt_vol_ref_points_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rebuilt_vol_ref_points.get_view());
+    auto rebuilt_vol_jacobian_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rebuilt_vol_jacobian.get_view());
+    testFloatingEqualityRank3(cached_vol_points_host, rebuilt_vol_points_host, 1.0e-14, out, success);
+    testFloatingEqualityRank3(cached_vol_ref_points_host, rebuilt_vol_ref_points_host, 1.0e-14, out, success);
+    testFloatingEqualityRank4(cached_vol_jacobian_host, rebuilt_vol_jacobian_host, 1.0e-14, out, success);
+
+    panzer::IntegrationValues2<double> int_values_side("prefix_");
+    int_values_side.setup(int_rule_side, node_coordinates);
+
+    TEST_NOTHROW(int_values_side.getCubaturePoints(CacheValues::Yes));
+    TEST_NOTHROW(int_values_side.getCubaturePointsRef(CacheValues::Yes));
+    TEST_NOTHROW(int_values_side.getJacobian(CacheValues::Yes));
+    TEST_NOTHROW(int_values_side.getWeightedNormals(CacheValues::Yes));
+    auto cached_side_points = int_values_side.getCubaturePoints(CacheValues::Yes);
+    auto cached_side_ref_points = int_values_side.getCubaturePointsRef(CacheValues::Yes);
+    auto cached_side_jacobian = int_values_side.getJacobian(CacheValues::Yes);
+    auto cached_side_weighted_normals = int_values_side.getWeightedNormals(CacheValues::Yes);
+    auto cached_side_points_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),cached_side_points.get_view());
+    auto cached_side_ref_points_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),cached_side_ref_points.get_view());
+    auto cached_side_jacobian_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),cached_side_jacobian.get_view());
+    auto cached_side_weighted_normals_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),cached_side_weighted_normals.get_view());
+
+    int_values_side.releaseCachedData();
+
+    TEST_NOTHROW(int_values_side.getCubaturePoints(CacheValues::Yes));
+    TEST_NOTHROW(int_values_side.getCubaturePointsRef(CacheValues::Yes));
+    TEST_NOTHROW(int_values_side.getJacobian(CacheValues::Yes));
+    TEST_NOTHROW(int_values_side.getWeightedNormals(CacheValues::Yes));
+    auto rebuilt_side_points = int_values_side.getCubaturePoints(CacheValues::Yes);
+    auto rebuilt_side_ref_points = int_values_side.getCubaturePointsRef(CacheValues::Yes);
+    auto rebuilt_side_jacobian = int_values_side.getJacobian(CacheValues::Yes);
+    auto rebuilt_side_weighted_normals = int_values_side.getWeightedNormals(CacheValues::Yes);
+    TEST_EQUALITY(rebuilt_side_points.extent(0), num_cells);
+    TEST_EQUALITY(rebuilt_side_points.extent_int(1), int_rule_side->num_points);
+    TEST_EQUALITY(rebuilt_side_ref_points.extent(0), num_cells);
+    TEST_EQUALITY(rebuilt_side_ref_points.extent_int(1), int_rule_side->num_points);
+    TEST_EQUALITY(rebuilt_side_jacobian.extent(0), num_cells);
+    TEST_EQUALITY(rebuilt_side_jacobian.extent_int(1), int_rule_side->num_points);
+    auto rebuilt_side_points_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rebuilt_side_points.get_view());
+    auto rebuilt_side_ref_points_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rebuilt_side_ref_points.get_view());
+    auto rebuilt_side_jacobian_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rebuilt_side_jacobian.get_view());
+    auto rebuilt_side_weighted_normals_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rebuilt_side_weighted_normals.get_view());
+    testFloatingEqualityRank3(cached_side_points_host, rebuilt_side_points_host, 1.0e-14, out, success);
+    testFloatingEqualityRank3(cached_side_ref_points_host, rebuilt_side_ref_points_host, 1.0e-14, out, success);
+    testFloatingEqualityRank4(cached_side_jacobian_host, rebuilt_side_jacobian_host, 1.0e-14, out, success);
+    testFloatingEqualityRank3(cached_side_weighted_normals_host, rebuilt_side_weighted_normals_host, 1.0e-14, out, success);
   }
 
   TEUCHOS_UNIT_TEST(integration_values, surface_quadrature){
@@ -349,12 +892,22 @@ namespace panzer {
     auto connectivity = Teuchos::rcp(new panzer::FaceConnectivity);
     connectivity->setup(mesh);
 
+    TEST_THROW(int_values.setupPermutations(connectivity,-1), std::logic_error);
+
     // Now we try again
     int_values.evaluateValues(node_coordinates,-1,connectivity,0);
 
     // This test will focus on normals and points
-    const auto normals = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),int_values.getSurfaceNormals().get_static_view());
-    const auto points = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),int_values.getCubaturePoints().get_static_view());
+    const auto normals_field = int_values.getSurfaceNormals();
+    const auto normals = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),normals_field.get_static_view());
+    const auto rotation_matrices_field = int_values.getSurfaceRotationMatrices();
+    const auto rotation_matrices = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rotation_matrices_field.get_static_view());
+    const auto points_field = int_values.getCubaturePoints();
+    const auto points = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),points_field.get_static_view());
+    const auto ref_points_field = int_values.getCubaturePointsRef();
+    const auto ref_points = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),ref_points_field.get_static_view());
+    const auto jacobian_field = int_values.getJacobian();
+    const auto jacobian = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),jacobian_field.get_static_view());
     const int num_points_per_cell = points.extent_int(1);
     const int num_points_per_face = num_points_per_cell / 4;
 
@@ -449,5 +1002,35 @@ namespace panzer {
 
       }
     }
+
+    int_values.releaseCachedData();
+
+    TEST_NOTHROW(int_values.getCubaturePoints(CacheValues::Yes));
+    TEST_NOTHROW(int_values.getCubaturePointsRef(CacheValues::Yes));
+    TEST_NOTHROW(int_values.getJacobian(CacheValues::Yes));
+    TEST_NOTHROW(int_values.getSurfaceNormals(CacheValues::Yes));
+    TEST_NOTHROW(int_values.getSurfaceRotationMatrices(CacheValues::Yes));
+
+    auto rebuilt_points = int_values.getCubaturePoints(CacheValues::Yes);
+    auto rebuilt_ref_points = int_values.getCubaturePointsRef(CacheValues::Yes);
+    auto rebuilt_jacobian = int_values.getJacobian(CacheValues::Yes);
+    auto rebuilt_normals = int_values.getSurfaceNormals(CacheValues::Yes);
+    auto rebuilt_rotation_matrices = int_values.getSurfaceRotationMatrices(CacheValues::Yes);
+    TEST_EQUALITY(rebuilt_points.extent(0), 2);
+    TEST_EQUALITY(rebuilt_points.extent_int(1), int_rule->num_points);
+    TEST_EQUALITY(rebuilt_ref_points.extent(0), 2);
+    TEST_EQUALITY(rebuilt_ref_points.extent_int(1), int_rule->num_points);
+    TEST_EQUALITY(rebuilt_jacobian.extent(0), 2);
+    TEST_EQUALITY(rebuilt_jacobian.extent_int(1), int_rule->num_points);
+    const auto rebuilt_points_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rebuilt_points.get_static_view());
+    const auto rebuilt_ref_points_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rebuilt_ref_points.get_static_view());
+    const auto rebuilt_jacobian_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rebuilt_jacobian.get_static_view());
+    const auto rebuilt_normals_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rebuilt_normals.get_static_view());
+    const auto rebuilt_rotation_matrices_host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),rebuilt_rotation_matrices.get_static_view());
+    testFloatingEqualityRank3(points, rebuilt_points_host, 1.0e-14, out, success);
+    testFloatingEqualityRank3(ref_points, rebuilt_ref_points_host, 1.0e-14, out, success);
+    testFloatingEqualityRank4(jacobian, rebuilt_jacobian_host, 1.0e-14, out, success);
+    testFloatingEqualityRank3(normals, rebuilt_normals_host, 1.0e-14, out, success);
+    testFloatingEqualityRank4(rotation_matrices, rebuilt_rotation_matrices_host, 1.0e-14, out, success);
   }
 }

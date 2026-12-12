@@ -12,8 +12,10 @@
 #include <stk_mesh/base/Selector.hpp>
 #include <stk_mesh/base/Field.hpp>
 #include <stk_mesh/base/HashEntityAndEntityKey.hpp>
+#include <Akri_DomainInfo.hpp>
 #include <Akri_EntityIdPool.hpp>
 
+#include <optional>
 #include <vector>
 #include <map>
 #include <memory>
@@ -21,7 +23,6 @@
 #include <Akri_PhaseTag.hpp>
 #include <Akri_PhaseTagRegistry.hpp>
 #include <Akri_CDFEM_Support.hpp>
-#include <Akri_CDFEM_Snapper.hpp>
 #include <Akri_InterfaceID.hpp>
 #include <Akri_NodeToCapturedDomains.hpp>
 #include <Akri_SearchTree.hpp>
@@ -122,10 +123,10 @@ public:
   // processor, and insert each element's points in canonical order.  So every element with a face
   // or edge has all the points on it, and inserts them in the same order: elements sharing it split
   // it alike, and leave no hanging nodes.  An element's point is a repeat of one before it on the
-  // same entity whose domains contain its own, and whose weights are within repeatTol of its own;
-  // repeats are not inserted.
+  // same entity whose domains contain its own, at the same place within repeatTolerance; repeats
+  // are not inserted.
   void share_and_insert_intersection_points(
-      const std::vector<IntersectionPoint> & foundPoints, const double repeatTol);
+      const std::vector<IntersectionPoint> & foundPoints, const CaptureTolerance & repeatTolerance);
   void snap_nearby_intersections_to_nodes(const InterfaceGeometry & interfaceGeometry, NodeToCapturedDomainsMap & domainsAtNodes);
   void set_phase_of_uncut_elements(const InterfaceGeometry & interfaceGeometry);
 
@@ -157,7 +158,10 @@ public:
   const FieldSet & get_edge_interpolation_fields() const { return my_cdfem_support.get_edge_interpolation_fields(); }
   const FieldSet & get_zeroed_fields() const { return my_cdfem_support.get_zeroed_fields(); }
   const FieldSet & get_element_fields() const { return my_cdfem_support.get_element_fields(); }
-  const CDFEM_Snapper & get_snapper() const { return my_cdfem_support.get_snapper(); }
+  const CaptureTolerance & get_capture_tolerance() const { return my_cdfem_support.get_capture_tolerance(); }
+  // The DomainInfo of the interface geometry being decomposed with, as given to the steps that take it
+  // (triangulate, set_phase_of_uncut_elements, decompose, cut_sharp_features, decompose_mesh, snapping).
+  const DomainInfo & get_domain_info() const;
 
   stk::mesh::Part & get_parent_part() const { return my_cdfem_support.get_parent_part(); }
   stk::mesh::Part & get_child_part() const { return my_cdfem_support.get_child_part(); }
@@ -336,6 +340,8 @@ private:
   EntityIdPool my_entity_id_pool;
 
   const int my_spatial_dim;
+  std::shared_ptr<const DomainInfo> myDomainInfo;
+  void set_domain_info(const InterfaceGeometry & interfaceGeometry);
   size_t myNumFakeCrossingsCut = 0;
   size_t myGlobalNumFakeCrossingsCut = 0;
   CDFEM_Support & my_cdfem_support;

@@ -22,9 +22,12 @@
 #include <Akri_BoundingSurface.hpp>
 #include <Akri_CSG_Parser.hpp>
 #include <Akri_CSG_Tree.hpp>
+#include <Akri_FeatureCapture_Parser.hpp>
 #include <Akri_IC_Alg.hpp>
 #include <Akri_Surface_Parser.hpp>
 #include <Akri_Surface_Manager.hpp>
+#include <Akri_MeshFacetedSurface.hpp>
+#include <Akri_TransformedSurface.hpp>
 
 namespace krino {
 
@@ -268,9 +271,67 @@ LevelSet_Parser::parse(const Parser::Node & region_node, stk::mesh::MetaData & m
   }
 }
 
-void
-BoundingSurface_Parser::parse(const Parser::Node & region_node, stk::mesh::MetaData & meta, const stk::diag::Timer & parentTimer)
+// The faceted surface the bounding surface is, if it is one, and whether it moves (a faceted surface with a
+// motion is a TransformedSurface of it).
+static std::pair<const MeshFacetedSurface *, bool> faceted_surface_and_whether_it_moves(const Surface & surface)
 {
+  if (const auto * transformed = dynamic_cast<const TransformedSurface *>(&surface))
+    return {dynamic_cast<const MeshFacetedSurface *>(&transformed->get_surface()), true};
+  return {dynamic_cast<const MeshFacetedSurface *>(&surface), false};
+}
+
+bool
+BoundingSurface_Parser::capture_features_where_faceted_domains_meet(
+    const std::vector<std::pair<std::string, std::shared_ptr<Surface>>> & namedBoundingSurfaces,
+    const bool isOptionGiven)
+{
+  static const std::string option = "faceted_surface_features: domain_junctions";
+  std::vector<MeshFacetedSurface *> facetedSurfaces;
+  for (auto & [name, surface] : namedBoundingSurfaces)
+  {
+    if (!surface) continue;
+    const auto [facetedSurface, moves] = faceted_surface_and_whether_it_moves(*surface);
+    if (!facetedSurface) continue;
+    if (moves || !facetedSurface->has_connected_surface())
+    {
+      if (isOptionGiven)
+        stk::RuntimeDoomedAdHoc() << option << " needs the faceted bounding surfaces to be connected "
+                                  << "(merge_coincident_vertices) and not moving, unlike " << name << ".\n";
+      continue;
+    }
+    facetedSurfaces.push_back(dynamic_cast<MeshFacetedSurface *>(surface.get()));
+  }
+  if (facetedSurfaces.size() < 2) return false;
+  MeetingFacetedSurfaces::respect_sharp_features_where_domains_meet(facetedSurfaces);
+  return true;
+}
+
+// Whether some faceted bounding surface can have sharp features (is connected).
+static bool has_connected_faceted_surface(
+    const std::vector<std::pair<std::string, std::shared_ptr<Surface>>> & namedBoundingSurfaces)
+{
+  for (auto & namedSurface : namedBoundingSurfaces)
+  {
+    if (!namedSurface.second) continue;
+    const MeshFacetedSurface * facetedSurface = faceted_surface_and_whether_it_moves(*namedSurface.second).first;
+    if (facetedSurface && facetedSurface->has_connected_surface()) return true;
+  }
+  return false;
+}
+
+FacetedBoundingSurfaceFeatures
+BoundingSurface_Parser::parse(const Parser::Node & region_node,
+    stk::mesh::MetaData & meta,
+    const stk::diag::Timer & parentTimer,
+    const FeatureCaptureOptions & featureCapture)
+{
+  const FacetedSurfaceFeatureOptions & facetedOptions = featureCapture.facetedSurfaceFeatures;
+  FacetedSurfaceSharpFeatures facetedFeatures;
+  if (const std::optional<double> degrees = featureCapture.faceted_bounding_surface_feature_angle())
+    facetedFeatures.featureAngle = FacetedSurfaceFeatureAngle{*degrees, facetedOptions.are_sharp_features_requested()};
+  facetedFeatures.areBoundaryEdgesFeatures = facetedOptions.boundaryEdges;
+
+  std::vector<std::pair<std::string, std::shared_ptr<Surface>>> namedBoundingSurfaces;
   const Parser::Node boundingSurfaceNodes = region_node.get_sequence_if_present("bounding_surfaces");
   if ( boundingSurfaceNodes )
   {
@@ -284,12 +345,23 @@ BoundingSurface_Parser::parse(const Parser::Node & region_node, stk::mesh::MetaD
         stk::RuntimeDoomedAdHoc() << "Blank or missing bounding surface name.\n";
       }
 
-      std::shared_ptr<Surface> surface = Surface_Parser::parse(boundingSurfaceNode, meta, parentTimer);
+      std::shared_ptr<Surface> surface =
+          Surface_Parser::parse(boundingSurfaceNode, meta, parentTimer, facetedFeatures);
+      if (!surface) continue; // An input error, already reported, ends the run after parsing.
       BoundingSurface::build(meta, boundingSurfaceName, surface);
+      namedBoundingSurfaces.emplace_back(boundingSurfaceName, surface);
 
       register_blocks_for_bounding_surface(surfaceManager, phaseSupport, boundingSurfaceName);
     }
   }
+
+  const bool hasConnectedFacetedSurface = has_connected_faceted_surface(namedBoundingSurfaces);
+  FacetedBoundingSurfaceFeatures found;
+  found.hasSharpFeaturesAtAngle = facetedFeatures.featureAngle && hasConnectedFacetedSurface;
+  const bool hasDomainJunctions = facetedOptions.domainJunctions &&
+      capture_features_where_faceted_domains_meet(namedBoundingSurfaces, facetedOptions.are_domain_junctions_requested());
+  found.hasTopologicalFeatures = hasDomainJunctions || (facetedOptions.boundaryEdges && hasConnectedFacetedSurface);
+  return found;
 }
 
 } // namespace krino

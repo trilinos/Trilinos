@@ -6,13 +6,13 @@
 #include <stk_mesh/base/Entity.hpp>
 #include <stk_topology/topology.hpp>
 #include <stk_mesh/base/BulkData.hpp>
+#include <Akri_StkMeshEntities.hpp>
 
 namespace krino {
 
 class Refinement;
 struct Edge;
 class NodeRefiner;
-struct StkMeshEntities;
 
 class ElementEdgeCaseIds
 {

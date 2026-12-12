@@ -53,7 +53,6 @@
 // of maps (the "- node set: ..." syntax Norma uses).
 
 #include <Akri_MeshFromFileFixture.hpp>
-#include <Akri_MeshHelpers.hpp>
 #include <Akri_MeshQuality.hpp>
 #include <Akri_QualityMetric.hpp>
 #include <Akri_SmoothMesh.hpp>

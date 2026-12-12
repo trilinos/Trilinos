@@ -25,13 +25,17 @@ IF (HAVE_INTREPID2_SACADO)
   LIST(APPEND Intrepid2_TEST_ETI_VALUETYPE      "Sacado::Fad::DFad<double>,Sacado::Fad::DFad<double> ")
   LIST(APPEND Intrepid2_TEST_ETI_SACADO         "33")
 
-  LIST(APPEND Intrepid2_TEST_ETI_VALUETYPE_NAME "SLFAD_DFAD")
-  LIST(APPEND Intrepid2_TEST_ETI_VALUETYPE      "Sacado::Fad::SLFad<double,10>,Sacado::Fad::DFad<double> ")
-  LIST(APPEND Intrepid2_TEST_ETI_SACADO         "23")
+  # Different output and point value types: deprecated; these configurations are
+  # removed when Basis is required to use a single value type.
+  IF (NOT Intrepid2_ENFORCE_SINGLE_VALUE_TYPE)
+    LIST(APPEND Intrepid2_TEST_ETI_VALUETYPE_NAME "SLFAD_DFAD")
+    LIST(APPEND Intrepid2_TEST_ETI_VALUETYPE      "Sacado::Fad::SLFad<double,10>,Sacado::Fad::DFad<double> ")
+    LIST(APPEND Intrepid2_TEST_ETI_SACADO         "23")
 
-  LIST(APPEND Intrepid2_TEST_ETI_VALUETYPE_NAME "SLFAD_DOUBLE")
-  LIST(APPEND Intrepid2_TEST_ETI_VALUETYPE      "Sacado::Fad::SLFad<double,10>,double ")
-  LIST(APPEND Intrepid2_TEST_ETI_SACADO         "20")
+    LIST(APPEND Intrepid2_TEST_ETI_VALUETYPE_NAME "SLFAD_DOUBLE")
+    LIST(APPEND Intrepid2_TEST_ETI_VALUETYPE      "Sacado::Fad::SLFad<double,10>,double ")
+    LIST(APPEND Intrepid2_TEST_ETI_SACADO         "20")
+  ENDIF()
 ENDIF()
 
 LIST(LENGTH Intrepid2_TEST_ETI_VALUETYPE_NAME ETI_VALUETYPE_COUNT)

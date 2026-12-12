@@ -16,7 +16,8 @@
 #include <Akri_Edge.hpp>
 #include <Akri_FieldRef.hpp>
 #include <Akri_Intersection_Points.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_MeshSpecs.hpp>
 #include <Akri_Phase_Support.hpp>
 #include <Akri_SecondOrderMeshSpecs.hpp>
@@ -178,12 +179,14 @@ TEST_F(TetIntersectionFixture, cuboidThatIntersects3EdgesAnd2FacesAndVol_filtere
         get_aux_meta().active_part(), get_cdfem_support(), get_phase_support());
     geometry.add_surface(Surface_Identifier(0), cuboid, get_aux_meta().active_part());
 
+    geometry.prepare_domain_info(mMesh.mesh_meta_data().spatial_dimension());
     auto filtered_points = [&](const size_t maxNumDomains)
     {
-      const IntersectionPointFilter filter = [maxNumDomains](
+      const DomainInfo & domainInfo = geometry.get_domain_info();
+      const IntersectionPointFilter filter = [maxNumDomains, &domainInfo](
                                                  const std::vector<stk::mesh::Entity> & /*nodes*/,
-                                                 const std::vector<int> & sortedDomains)
-      { return sortedDomains.size() <= maxNumDomains; };
+                                                 const DomainsOfPoint & domains)
+      { return sorted_surfaces_with_repeats_from_domains_of_point(domainInfo, domains).size() <= maxNumDomains; };
       std::vector<IntersectionPoint> intPts;
       geometry.append_element_intersection_points(
           mMesh, NodeToCapturedDomainsMap{}, {get_element()}, filter, intPts);
@@ -314,6 +317,27 @@ TEST(MultipleSegmentCrossings, cuboidEdgeInPlaneOfFace_none)
 
   expect_positions({}, multiple_crossings(cube, x0, x1));
   expect_positions({}, multiple_crossings(cube, x1, x0));
+}
+
+// The domains are prepared explicitly, and built again only for another spatial dimension: until then, asking for them
+// throws, and preparing again keeps them.
+TEST(InterfaceGeometry, domainInfo_builtWhenPreparedForItsSurfaces)
+{
+  const PhasePerElementInterfaceGeometry geometry({Surface_Identifier(0), Surface_Identifier(1), Surface_Identifier(2)});
+  EXPECT_ANY_THROW(geometry.get_domain_info());
+
+  geometry.prepare_domain_info(3);
+  const DomainInfo & info3d = geometry.get_domain_info();
+  EXPECT_EQ(3u, info3d.spatial_dimension());
+  EXPECT_EQ(9u, info3d.num_domains());
+  geometry.prepare_domain_info(3);
+  EXPECT_EQ(&info3d, &geometry.get_domain_info());
+
+  const std::shared_ptr<const DomainInfo> kept3d = geometry.get_shared_domain_info();
+  geometry.prepare_domain_info(2);
+  EXPECT_EQ(2u, geometry.get_domain_info().spatial_dimension());
+  EXPECT_EQ(6u, geometry.get_domain_info().num_domains());
+  EXPECT_EQ(3u, kept3d->spatial_dimension());
 }
 
 } // namespace krino

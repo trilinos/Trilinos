@@ -133,7 +133,7 @@ template <typename DeviceType, typename HostType>
 void TestDeviceHostView(const DeviceType &deviceView,
                         const HostType &hostView) {
   // Should we test for more dimensions?
-  for (int dim = 0; dim <= 2; ++dim) {
+  for (int dim = 0; dim < deviceView.rank(); ++dim) {
     Z2_TEST_EQUALITY(deviceView.extent(dim), hostView.extent(dim));
   }
 
@@ -147,7 +147,7 @@ void TestDeviceHostView(const DeviceType &deviceView,
 #define Z2_TEST_DEVICE_HOST_VIEWS(deviceView, hostView)                        \
                                                                                \
   {                                                                            \
-    for (int dim = 0; dim <= 2; ++dim) {                                       \
+    for (size_t dim = 0; dim < deviceView.rank(); ++dim) {                     \
       Z2_TEST_EQUALITY(deviceView.extent(dim), hostView.extent(dim));          \
     }                                                                          \
                                                                                \

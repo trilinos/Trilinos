@@ -27,7 +27,7 @@
 #include <Akri_InterfaceGeometry.hpp>
 #include <Akri_Intersection_Points.hpp>
 #include <Akri_MathUtil.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_TopologyData.hpp>
 #include <Akri_MultipleEdgeCrossings.hpp>
 #include <Akri_ParametricElementLibrary.hpp>
 #include <Akri_PhaseTagRegistry.hpp>
@@ -345,7 +345,7 @@ ElementObj::have_refined_edges() const
 
   for ( int edge = 0; edge < num_edges; edge++ )
   {
-    const unsigned * const lnn = get_edge_node_ordinals(Top, edge);
+    const NodeOrdinals lnn = get_edge_node_ordinals(Top, edge);
 
     const int num_edge_nodes = Top.edge_topology(edge).num_nodes();
     STK_ThrowRequire(2 == num_edge_nodes || 3 == num_edge_nodes);
@@ -362,7 +362,7 @@ ElementObj::have_refined_edges() const
   return false;
 }
 
-void ElementObj::cut_interior_intersection_point(CDMesh & /*mesh*/, const stk::math::Vector3d & /*pCoords*/, const std::vector<int> & /*sortedDomains*/)
+void ElementObj::cut_interior_intersection_point(CDMesh & /*mesh*/, const stk::math::Vector3d & /*pCoords*/, const DomainsOfPoint & /*domains*/)
 {
   throw std::runtime_error("Incorrect usage of ElementObj.  The type of element cannot cut_interior_intersection_point.");
 }
@@ -372,10 +372,10 @@ void ElementObj::cut_face_intersection_point(const int /*iFace*/, const stk::mat
   throw std::runtime_error("Incorrect usage of ElementObj.  The type of element cannot cut_face_intersection_point.");
 }
 
-bool ElementObj::captures_intersection_point_domains(const std::vector<int> & intersectionPointDomains) const
+bool ElementObj::captures_intersection_point_domains(const DomainInfo & domainInfo, const DomainsOfPoint & intersectionPointDomains) const
 {
   for (auto && node : my_nodes)
-    if (node->captures_intersection_point_domains(intersectionPointDomains))
+    if (node->captures_intersection_point_domains(domainInfo, intersectionPointDomains))
       return true;
   return false;
 }
@@ -507,7 +507,7 @@ Mesh_Element::Mesh_Element(CDMesh & mesh,
     STK_ThrowRequireMsg(npe_coords == npe_base + me_topology.num_edges(), "Unexpected topology");
     for (unsigned edge_i=0; edge_i<me_topology.num_edges(); ++edge_i) // higher order nodes
     {
-      const unsigned * edge_lnn = get_edge_node_ordinals(me_topology, edge_i);
+      const NodeOrdinals edge_lnn = get_edge_node_ordinals(me_topology, edge_i);
       const unsigned inode = edge_lnn[2];
       STK_ThrowAssert(inode >= npe_base && inode<npe_coords);
       my_nodes[inode] = mesh.create_midside_node(this, my_nodes[edge_lnn[0]], my_nodes[edge_lnn[1]], elem_nodes[inode]);
@@ -693,13 +693,13 @@ Mesh_Element::interface_crossing_position(const InterfaceID interface, const std
   return position;
 }
 
-static ElementIntersectionPointFilter build_element_intersection_filter(const NodeVec & nodes)
+static ElementIntersectionPointFilter build_element_intersection_filter(const DomainInfo & domainInfo, const NodeVec & nodes)
 {
   auto filter =
-  [&nodes](const std::vector<int> & intersectionPointDomains)
+  [&domainInfo, &nodes](const DomainsOfPoint & intersectionPointDomains)
   {
     for (auto && node : nodes)
-      if (node->captures_intersection_point_domains(intersectionPointDomains))
+      if (node->captures_intersection_point_domains(domainInfo, intersectionPointDomains))
         return false;
     return true;
   };
@@ -707,11 +707,11 @@ static ElementIntersectionPointFilter build_element_intersection_filter(const No
 }
 
 void
-Mesh_Element::fill_face_interior_intersections(const NodeVec & faceNodes, std::vector<ElementIntersection> & faceIntersectionPoints) const
+Mesh_Element::fill_face_interior_intersections(const DomainInfo & domainInfo, const NodeVec & faceNodes, std::vector<ElementIntersection> & faceIntersectionPoints) const
 {
   STK_ThrowRequire(get_cutter() && faceNodes.size() == 3);
   const std::array<stk::math::Vector3d,3> faceNodeOwnerCoords = {{faceNodes[0]->owner_coords(this), faceNodes[1]->owner_coords(this), faceNodes[2]->owner_coords(this)}};
-  const ElementIntersectionPointFilter intersectionPointFilter = build_element_intersection_filter(faceNodes);
+  const ElementIntersectionPointFilter intersectionPointFilter = build_element_intersection_filter(domainInfo, faceNodes);
   get_cutter()->fill_tetrahedron_face_interior_intersections(faceNodeOwnerCoords, intersectionPointFilter, faceIntersectionPoints);
 }
 
@@ -750,9 +750,11 @@ int Mesh_Element::get_interface_index(const InterfaceID interface) const
   return std::distance(myCuttingInterfaces.begin(), iter);
 }
 
-int Mesh_Element::get_interface_sign_for_uncrossed_subelement(const InterfaceID interface, const std::vector<stk::math::Vector3d> & elemNodeCoords) const
+int Mesh_Element::get_interface_sign_for_uncrossed_subelement(const InterfaceID interface,
+    const std::vector<stk::math::Vector3d> & elemNodeCoords,
+    const std::vector<bool> & isNodeOnInterface) const
 {
-   return get_cutter()->interface_sign_for_uncrossed_element(interface, elemNodeCoords);
+   return get_cutter()->interface_sign_for_uncrossed_element(interface, elemNodeCoords, isNodeOnInterface);
 }
 
 
@@ -803,7 +805,7 @@ static IntersectionPointFilter
 keep_all_intersecion_points_filter()
 {
   auto filter =
-  [](const std::vector<stk::mesh::Entity> & /*intersectionPointNodes*/, const std::vector<int> & /*intersectionPointSortedDomains*/)
+  [](const std::vector<stk::mesh::Entity> & /*intersectionPointNodes*/, const DomainsOfPoint & /*intersectionPointDomains*/)
   {
     return true;
   };
@@ -829,16 +831,14 @@ std::vector<int>
 Mesh_Element::get_interface_signs_based_on_crossings(const NodeVec & nodes) const
 {
   std::vector<stk::math::Vector3d> nodeCoords;
-  std::vector<const std::vector<int>*> nodeDomains;
+  std::vector<const DomainsOfPoint *> nodeDomains;
 
-  nodeCoords.clear();
-  nodeDomains.clear();
   nodeCoords.reserve(nodes.size());
   nodeDomains.reserve(nodes.size());
   for (auto && node : nodes)
   {
     nodeCoords.push_back(node->owner_coords(this));
-    nodeDomains.push_back(&node->get_sorted_node_domains());
+    nodeDomains.push_back(&node->get_node_domains());
   }
   return get_cutter()->get_interface_signs_based_on_crossings(nodeCoords, nodeDomains);
 }
@@ -865,8 +865,8 @@ Mesh_Element::cut_interior_intersection_points(ParametricElementLibrary & parame
     STK_ThrowAssert(containingElem);
 
     ElementObj * elem = const_cast<ElementObj *>(containingElem);
-    if (!elem->captures_intersection_point_domains(intersectionPoint.get_sorted_domains()))
-      elem->cut_interior_intersection_point(mesh, containingElemPCoords, intersectionPoint.get_sorted_domains());
+    if (!elem->captures_intersection_point_domains(mesh.get_domain_info(), intersectionPoint.get_domains()))
+      elem->cut_interior_intersection_point(mesh, containingElemPCoords, intersectionPoint.get_domains());
   }
 
   for (auto && subelem : my_subelements)
@@ -978,7 +978,7 @@ void Mesh_Element::insert_intersection_point(CDMesh & mesh, const IntersectionPo
     node = mesh.create_edge_node(this, entityNodes[0], entityNodes[1], entityWeights[1]);
   else
     node = mesh.create_child_internal_or_face_node(this, entityNodes, entityWeights);
-  node->add_node_domains_counting_repeats(reducedPoint.get_sorted_domains());
+  node->add_node_domains(mesh.get_domain_info(), reducedPoint.get_domains());
 
   if (entityNodes.size() > 1)
   {
@@ -987,7 +987,7 @@ void Mesh_Element::insert_intersection_point(CDMesh & mesh, const IntersectionPo
   }
 }
 
-void Mesh_Element::reset_leaf_interface_signs()
+void Mesh_Element::reset_leaf_interface_signs(const DomainInfo & domainInfo)
 {
   if (!get_cutter()) return;
   std::vector<SubElement *> leaves;
@@ -1037,39 +1037,36 @@ Mesh_Element::get_corner_intersection_points(const CDMesh & mesh) const
   // has the same domains.  A corner at a node is captured by it when inserted.
   const int cornerCodimension = stkMesh.mesh_meta_data().spatial_dimension();
   return reduced_intersection_points_of_codimension(
-      stkMesh, interiorPoints, cornerCodimension, mesh.get_snapper().get_edge_tolerance());
+      stkMesh, mesh.get_domain_info(), interiorPoints, cornerCodimension, mesh.get_capture_tolerance());
 }
 
 std::vector<ElementIntersection>
-Mesh_Element::get_uncaptured_sharp_edge_crossings_of_tet_face(const NodeVec & faceNodes, const double edgeTol) const
+Mesh_Element::get_uncaptured_sharp_edge_crossings_of_tet_face(const DomainInfo & domainInfo, const NodeVec & faceNodes, const CaptureTolerance & tolerance) const
 {
+  const TetFaceInMeshEntity face{coordinates_of_nodes(faceNodes), coordinates_of_mesh_entity_holding(faceNodes)};
   constexpr int sharpEdgeCodimension = 2;
-  const ElementIntersectionPointFilter keepAll = [](const std::vector<int> &) { return true; };
+  const ElementIntersectionPointFilter keepAll = [](const DomainsOfPoint &) { return true; };
   const std::array<stk::math::Vector3d, 3> faceNodeOwnerCoords{{faceNodes[0]->owner_coords(this),
       faceNodes[1]->owner_coords(this),
       faceNodes[2]->owner_coords(this)}};
-  const std::array<const std::vector<int> *, 3> faceNodesDomains{{&faceNodes[0]->get_sorted_node_domains(),
-      &faceNodes[1]->get_sorted_node_domains(),
-      &faceNodes[2]->get_sorted_node_domains()}};
+  const std::array<const DomainsOfPoint *, 3> faceNodesDomains{
+      {&faceNodes[0]->get_node_domains(), &faceNodes[1]->get_node_domains(), &faceNodes[2]->get_node_domains()}};
   std::vector<ElementIntersection> faceIntersections;
   get_cutter()->fill_tetrahedron_face_interior_intersections(
       faceNodeOwnerCoords, keepAll, faceIntersections);
   std::erase_if(faceIntersections,
       [&](const ElementIntersection & faceIntersection)
       {
-        return sharpEdgeCodimension != sharp_feature_codimension(faceIntersection.sortedDomains) ||
-            tet_face_point_is_captured(faceNodesDomains,
-                faceIntersection.parametricCoords,
-                faceIntersection.sortedDomains,
-                edgeTol);
+        return sharpEdgeCodimension != faceIntersection.domains.get_codimension() ||
+            tet_face_point_is_captured(domainInfo, faceNodesDomains, faceIntersection.parametricCoords, faceIntersection.domains, tolerance, face);
       });
   return faceIntersections;
 }
 
-std::vector<IntersectionPoint> Mesh_Element::sharp_edge_crossing_points_of_leaf_faces(
+std::vector<IntersectionPoint> Mesh_Element::sharp_edge_crossing_points_of_leaf_faces(const DomainInfo & domainInfo,
     const std::vector<NodeVec> & leavesNodes,
     const std::vector<stk::mesh::Entity> & elementNodes,
-    const double edgeTol) const
+    const CaptureTolerance & tolerance) const
 {
   std::vector<IntersectionPoint> crossings;
   for (const auto & face : unique_faces_of_tets(leavesNodes))
@@ -1077,7 +1074,7 @@ std::vector<IntersectionPoint> Mesh_Element::sharp_edge_crossing_points_of_leaf_
     const NodeVec faceNodes(face.nodes.begin(), face.nodes.end());
     const std::array<stk::math::Vector3d, 3> faceNodeOwnerCoords{
         {faceNodes[0]->owner_coords(this), faceNodes[1]->owner_coords(this), faceNodes[2]->owner_coords(this)}};
-    for (auto & faceIntersection : get_uncaptured_sharp_edge_crossings_of_tet_face(faceNodes, edgeTol))
+    for (auto & faceIntersection : get_uncaptured_sharp_edge_crossings_of_tet_face(domainInfo, faceNodes, tolerance))
     {
       const stk::math::Vector3d & faceCoords = faceIntersection.parametricCoords;
       const stk::math::Vector3d ownerCoords = (1. - faceCoords[0] - faceCoords[1]) * faceNodeOwnerCoords[0] +
@@ -1085,31 +1082,31 @@ std::vector<IntersectionPoint> Mesh_Element::sharp_edge_crossing_points_of_leaf_
       crossings.emplace_back(true,
           elementNodes,
           simplex_weights_at_parametric_coordinates(ownerCoords, elementNodes.size()),
-          faceIntersection.sortedDomains);
+          faceIntersection.domains);
     }
   }
   return crossings;
 }
 
 std::vector<IntersectionPoint> Mesh_Element::points_of_leaf_nodes_with_domains(const stk::mesh::BulkData & stkMesh,
+    const DomainInfo & domainInfo,
     const std::vector<NodeVec> & leavesNodes,
     const std::vector<stk::mesh::Entity> & elementNodes) const
 {
-  constexpr double roundoffTol = 1.e-12;
   std::vector<IntersectionPoint> nodesWithDomains;
   std::set<const SubElementNode *> nodesDone;
   for (auto & leafNodes : leavesNodes)
   {
     for (auto * node : leafNodes)
     {
-      if (node->get_sorted_node_domains().empty() || !nodesDone.insert(node).second) continue;
+      if (node->get_node_domains().is_empty() || !nodesDone.insert(node).second) continue;
       const stk::math::Vector3d & ownerCoords = node->owner_coords(this);
       nodesWithDomains.push_back(reduced_intersection_point_in_canonical_form(stkMesh,
           IntersectionPoint(true,
               elementNodes,
               simplex_weights_at_parametric_coordinates(ownerCoords, elementNodes.size()),
-              node->get_sorted_node_domains()),
-          roundoffTol));
+              node->get_node_domains()),
+          CaptureTolerance::roundoff()));
     }
   }
   return nodesWithDomains;
@@ -1124,82 +1121,79 @@ std::vector<IntersectionPoint> Mesh_Element::get_edge_intersection_points(const 
 
   const stk::mesh::BulkData & stkMesh = mesh.stk_bulk();
   const std::vector<stk::mesh::Entity> elementNodes = vertex_entities(stkMesh);
-  const double edgeTol = mesh.get_snapper().get_edge_tolerance();
   constexpr int sharpEdgeCodimension = 2;
   const std::vector<NodeVec> leavesNodes = leaf_node_lists();
 
-  std::vector<IntersectionPoint> points = reduced_intersection_points_of_codimension(stkMesh,
-      sharp_edge_crossing_points_of_leaf_faces(leavesNodes, elementNodes, edgeTol),
+  std::vector<IntersectionPoint> points = reduced_intersection_points_of_codimension(stkMesh, mesh.get_domain_info(),
+      sharp_edge_crossing_points_of_leaf_faces(mesh.get_domain_info(), leavesNodes, elementNodes, mesh.get_capture_tolerance()),
       sharpEdgeCodimension,
-      edgeTol);
+      mesh.get_capture_tolerance());
 
   // A crossing within the edge tolerance of a node of a leaf whose domains capture it is that node,
   // found again: the sharp edge through the node crosses a leaf face beside it, as in a sliver.
   // Cutting it would make a node beside the one there, and its reduction onto the entity of the
   // element it is near would move it off the sharp edge.
   const std::vector<IntersectionPoint> nodesWithDomains =
-      points_of_leaf_nodes_with_domains(stkMesh, leavesNodes, elementNodes);
+      points_of_leaf_nodes_with_domains(stkMesh, mesh.get_domain_info(), leavesNodes, elementNodes);
   std::erase_if(points,
       [&](const IntersectionPoint & point)
       {
         return std::any_of(nodesWithDomains.begin(),
             nodesWithDomains.end(),
-            [&](const IntersectionPoint & node) { return is_captured_by_intersection_point(node, point, edgeTol); });
+            [&](const IntersectionPoint & node)
+            {
+              return is_captured_by_intersection_point(mesh.get_domain_info(),
+                  node,
+                  point,
+                  mesh.get_capture_tolerance(),
+                  coordinates_of_mesh_node(stkMesh));
+            });
       });
   return points;
 }
 
-// The largest distance between the mesh nodes the edge's nodes come from: the size of the entity of
-// the parent elements that the edge is in, the same in every element with the edge.
-static double
-extent_of_mesh_ancestors_of_edge(const SubElementNode * node0, const SubElementNode * node1)
-{
-  NodeSet ancestors;
-  node0->get_ancestors(ancestors);
-  node1->get_ancestors(ancestors);
-  double extent = 0.;
-  for (auto * ancestor0 : ancestors)
-    for (auto * ancestor1 : ancestors)
-      extent = std::max(extent, (ancestor1->coordinates() - ancestor0->coordinates()).length());
-  return extent;
-}
-
-void Mesh_Element::append_multiple_crossing_points_of_leaf_edge(const SubElementNode * node0,
+void Mesh_Element::append_multiple_crossing_points_of_leaf_edge(const DomainInfo & domainInfo,
+    const SubElementNode * node0,
     const SubElementNode * node1,
     const std::vector<stk::mesh::Entity> & elementNodes,
-    const double edgeTol,
+    const CaptureTolerance & captureTolerance,
     const bool sharpFeaturesAreCut,
     std::vector<IntersectionPoint> & crossings) const
 {
-  // The tolerances are fractions of the extent of the edge's mesh ancestors, the same in every
-  // element with the edge.
-  const double extent = extent_of_mesh_ancestors_of_edge(node0, node1);
-  std::vector<int> sortedDomains;
+  // The tolerances are relative to the mesh entity holding the edge, the same in every element with the edge.
+  const std::optional<std::vector<stk::math::Vector3d>> meshEntityCoords = coordinates_of_mesh_entity_holding({node0, node1});
+  std::vector<int> interfaceSurfaces;
   std::vector<double> positions;
   for (auto && interface : get_sorted_cutting_interfaces())
   {
-    interface.fill_sorted_domains(sortedDomains);
-    if (edge_is_chord_of_interface(node0->get_sorted_node_domains(), node1->get_sorted_node_domains(), sortedDomains))
+    interface.fill_sorted_domains(interfaceSurfaces);
+    const DomainsOfPoint & node0Domains = node0->get_node_domains();
+    const DomainsOfPoint & node1Domains = node1->get_node_domains();
+    if (edge_is_chord_of_interface(domainInfo, node0Domains, node1Domains, interfaceSurfaces))
       continue;
     fill_multiple_edge_crossing_positions(interface, node0, node1, positions);
     if (positions.empty()) continue;
-    const double atEndTol =
-        multiple_crossing_end_tolerance(sharpFeaturesAreCut && get_cutter()->interface_has_sharp_features(interface), edgeTol) * extent;
+    const CaptureTolerance atEndTolerance = multiple_crossing_end_tolerance(
+        sharpFeaturesAreCut && get_cutter()->interface_has_identified_sharp_features(interface), captureTolerance);
     for (const double position : multiple_crossing_positions_to_insert(positions,
              node0->coordinates(),
              node1->coordinates(),
-             node0->get_sorted_node_domains(),
-             node1->get_sorted_node_domains(),
-             sortedDomains,
-             edgeTol * extent,
-             atEndTol))
+             domainInfo,
+             node0Domains,
+             node1Domains,
+             interfaceSurfaces,
+             captureTolerance,
+             atEndTolerance,
+             meshEntityCoords))
     {
       const stk::math::Vector3d ownerCoords =
           (1. - position) * node0->owner_coords(this) + position * node1->owner_coords(this);
+      const stk::math::Vector3d globalCoords =
+          (1. - position) * node0->coordinates() + position * node1->coordinates();
       crossings.emplace_back(true,
           elementNodes,
           simplex_weights_at_parametric_coordinates(ownerCoords, elementNodes.size()),
-          sortedDomains);
+          get_cutter()->domains_of_interface_crossing(interface, globalCoords));
     }
   }
 }
@@ -1211,7 +1205,6 @@ Mesh_Element::get_multiple_edge_crossing_points(const CDMesh & mesh) const
 
   const stk::mesh::BulkData & stkMesh = mesh.stk_bulk();
   const std::vector<stk::mesh::Entity> elementNodes = vertex_entities(stkMesh);
-  const double edgeTol = mesh.get_snapper().get_edge_tolerance();
   const stk::topology topology = vertex_topology();
   std::array<unsigned, 2> edgeNodeOrdinals;
 
@@ -1225,24 +1218,24 @@ Mesh_Element::get_multiple_edge_crossing_points(const CDMesh & mesh) const
       const SubElementNode * node0 = leafNodes[edgeNodeOrdinals[0]];
       const SubElementNode * node1 = leafNodes[edgeNodeOrdinals[1]];
       if (edgesDone.insert(std::minmax(node0, node1)).second)
-        append_multiple_crossing_points_of_leaf_edge(
-            node0, node1, elementNodes, edgeTol, mesh.get_cdfem_support().cuts_sharp_features(), crossings);
+        append_multiple_crossing_points_of_leaf_edge(mesh.get_domain_info(),
+            node0, node1, elementNodes, mesh.get_capture_tolerance(), mesh.get_cdfem_support().cuts_sharp_features(), crossings);
     }
   }
 
   constexpr int surfaceCrossingCodimension = 1;
-  constexpr double roundoffTol = 1.e-12;
   return reduced_intersection_points_of_codimension(
-      stkMesh, crossings, surfaceCrossingCodimension, roundoffTol);
+      stkMesh, mesh.get_domain_info(), crossings, surfaceCrossingCodimension, CaptureTolerance::roundoff());
 }
 
 void Mesh_Element::insert_intersection_points(
-    CDMesh & mesh, std::vector<IntersectionPoint> points, const double repeatTol)
+    CDMesh & mesh, std::vector<IntersectionPoint> points, const CaptureTolerance & repeatTolerance)
 {
   if (points.empty()) return;
 
-  sort_intersection_points_in_canonical_order(mesh.stk_bulk(), points);
-  remove_repeated_intersection_points(points, repeatTol);
+  sort_intersection_points_in_canonical_order(mesh.stk_bulk(), mesh.get_domain_info(), points);
+  remove_repeated_intersection_points(
+      mesh.get_domain_info(), points, repeatTolerance, coordinates_of_mesh_node(mesh.stk_bulk()));
 
   for (auto & point : points)
     insert_intersection_point(mesh, point);
@@ -1325,23 +1318,36 @@ void Mesh_Element::recover_sharp_edges_in_tet_by_swaps(const CDMesh & mesh)
       vertex_topology() != stk::topology::TETRAHEDRON_4 || !have_subelements())
     return;
 
-  const double edgeTol = mesh.get_snapper().get_edge_tolerance();
+  const CaptureTolerance & tolerance = mesh.get_capture_tolerance();
   const bool globalIdsAreParallelConsistent = mesh.get_cdfem_support().get_global_ids_are_parallel_consistent();
+  // The segment a face swap would make, between two leaf nodes, is within the capture tolerance of a crossing of the
+  // face relative to this element (the mesh entity holding the leaves).
+  std::vector<stk::math::Vector3d> elementCoords;
+  for (auto * vertex : vertex_nodes())
+    elementCoords.push_back(vertex->coordinates());
   using Recovery = SharpEdgeRecoveryBySwaps<const SubElementNode *>;
-  const Recovery recovery(edgeTol,
+  const Recovery recovery(
+      [&tolerance, &elementCoords](const SubElementNode * p, const SubElementNode * q, const Recovery::Face & faceNodes,
+          const stk::math::Vector3d & faceCoords)
+      {
+        const stk::math::Vector3d crossingCoords = (1. - faceCoords[0] - faceCoords[1]) * faceNodes[0]->coordinates() +
+            faceCoords[0] * faceNodes[1]->coordinates() + faceCoords[1] * faceNodes[2]->coordinates();
+        return tolerance.is_near_line_through_segment({{p->coordinates(), q->coordinates()}}, crossingCoords, elementCoords);
+      },
       [](const SubElementNode * node) { return node->coordinates(); },
-      [this](const SubElementNode * node) { return node->owner_coords(this); },
-      [](const SubElementNode * node, const std::vector<int> & sortedDomains)
-      { return node_domains_capture_point_domains(node->get_sorted_node_domains(), sortedDomains); },
+      [&mesh](const SubElementNode * node, const DomainsOfPoint & domains)
+      { return do_node_domains_capture_point_domains(mesh.get_domain_info(), node->get_node_domains(), domains); },
       [globalIdsAreParallelConsistent](
           const SubElementNode * node0, const SubElementNode * node1, const SubElementNode * node2)
       { return canonical_tri_nodes(globalIdsAreParallelConsistent, node0, node1, node2); },
-      [this, edgeTol](const Recovery::Face & faceNodes)
+      [this, &mesh, &tolerance](const Recovery::Face & faceNodes)
       {
+        const NodeVec faceNodeVec(faceNodes.begin(), faceNodes.end());
+        const TetFaceInMeshEntity face{coordinates_of_nodes(faceNodeVec), coordinates_of_mesh_entity_holding(faceNodeVec)};
         std::vector<Recovery::FaceCrossing> crossings;
-        for (auto & crossing :
-            get_uncaptured_sharp_edge_crossings_of_tet_face(NodeVec(faceNodes.begin(), faceNodes.end()), edgeTol))
-          crossings.push_back({crossing.parametricCoords, crossing.sortedDomains});
+        for (auto & crossing : get_uncaptured_sharp_edge_crossings_of_tet_face(mesh.get_domain_info(), faceNodeVec, tolerance))
+          crossings.push_back(
+              {crossing.parametricCoords, crossing.domains, locate_crossing_on_tet_face(crossing.parametricCoords, tolerance, face)});
         return crossings;
       });
 
@@ -1483,7 +1489,7 @@ ElementObj::have_edges_with_children() const
   // Iterate edges looking for any common children of the edge nodes
   for ( int edge = 0; edge < num_edges; ++edge )
   {
-    const unsigned * edge_node_ordinals = get_edge_node_ordinals(topology(), edge);
+    const NodeOrdinals edge_node_ordinals = get_edge_node_ordinals(topology(), edge);
 
     const SubElementNode * node0 = my_nodes[edge_node_ordinals[0]];
     const SubElementNode * node1 = my_nodes[edge_node_ordinals[1]];

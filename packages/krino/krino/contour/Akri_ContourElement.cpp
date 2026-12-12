@@ -10,7 +10,8 @@
 #include <Akri_ContourSubElement.hpp>
 #include <Akri_FieldRef.hpp>
 #include <Akri_DiagWriter.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_ElementMeasures.hpp>
+#include <Akri_TopologyData.hpp>
 #include <math.h>
 #include <stk_mesh/base/BulkData.hpp>
 #include <stk_mesh/base/MetaData.hpp>
@@ -695,7 +696,7 @@ ContourElement::std_side_intg_pts( const int iside,
   const stk::topology coordSideTopo = coordTopo.side_topology(iside);
   const auto & coordSideParametricElement = myParametricElemLib.get_parametric_element(coordSideTopo);
   const int numSideNodes = coordSideTopo.num_nodes();
-  const unsigned * const lnn = get_side_node_ordinals(coordTopo, iside );
+  const NodeOrdinals lnn = get_side_node_ordinals(coordTopo, iside );
 
   sierra::ArrayContainer<double,DIM,NPE_COORD> sideNodeCoords(my_spatial_dim, numSideNodes);  // temp array
   for ( int i = 0; i < numSideNodes; i++ )

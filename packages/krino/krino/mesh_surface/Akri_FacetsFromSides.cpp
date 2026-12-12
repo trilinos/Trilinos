@@ -8,7 +8,7 @@
 #include <stk_mesh/base/MetaData.hpp>
 #include <Akri_FieldRef.hpp>
 #include <Akri_Facet.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_MeshFacetedSurface.hpp>
 #include <Akri_OrientedSideNodes.hpp>
 #include <stk_mesh/base/EntityLess.hpp>

@@ -360,6 +360,7 @@ ProjectionTools<DeviceType>::getL2BasisCoeffs(Kokkos::DynRankView<basisCoeffsVal
     const Kokkos::DynRankView<ortValueType,   ortProperties...>  orts,
     const BasisType* cellBasis,
     ProjectionStruct<DeviceType, typename BasisType::scalarType> * projStruct){
+  INTREPID2_CHECK_SAME_VALUE_TYPE(basisCoeffsValueType, funValsValueType);
 
   typedef typename BasisType::scalarType scalarType;
   typedef Kokkos::DynRankView<scalarType,DeviceType> ScalarViewType;
@@ -625,6 +626,7 @@ ProjectionTools<DeviceType>::getL2DGBasisCoeffs(Kokkos::DynRankView<basisCoeffsV
     const Kokkos::DynRankView<ortValueType,   ortProperties...>  orts,
     const BasisType* cellBasis,
     ProjectionStruct<DeviceType, typename BasisType::scalarType> * projStruct){
+  INTREPID2_CHECK_SAME_VALUE_TYPE(basisCoeffsValueType, funValsValueType);
   
   Kokkos::DynRankView<typename BasisType::scalarType,DeviceType>  refBasisCoeffs("refBasisCoeffs", basisCoeffs.extent(0), basisCoeffs.extent(1));
   getL2DGBasisCoeffs(refBasisCoeffs, targetAtTargetEPoints, cellBasis, projStruct);
@@ -640,6 +642,7 @@ ProjectionTools<DeviceType>::getL2DGBasisCoeffs(basisViewType basisCoeffs,
     const targetViewType targetAtTargetEPoints,
     const BasisType* cellBasis,
     ProjectionStruct<DeviceType, typename BasisType::scalarType> * projStruct){
+  INTREPID2_CHECK_SAME_VALUE_TYPE(typename basisViewType::value_type, typename targetViewType::value_type);
 
   typedef typename BasisType::scalarType scalarType;
   typedef Kokkos::DynRankView<scalarType,DeviceType> ScalarViewType;

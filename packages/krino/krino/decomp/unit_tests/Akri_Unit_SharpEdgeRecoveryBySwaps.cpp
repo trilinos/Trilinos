@@ -17,6 +17,7 @@
 #include <Akri_SharpFeatureIntersectionPoints.hpp>
 #include <Akri_SharpFeatureLeafUtils.hpp>
 #include <Akri_TetSwaps.hpp>
+#include <Akri_Unit_DomainsOfPoint.hpp>
 
 namespace krino
 {
@@ -27,7 +28,7 @@ namespace
 using Recovery = SharpEdgeRecoveryBySwaps<int>;
 using Tet = Recovery::Tet;
 
-const std::vector<int> sharpEdgeDomains{0, 0};
+const DomainsOfPoint sharpEdgeDomains = domains_of_point_from_sorted_surfaces_with_repeats(test_domain_info_3d(), {0, 0});
 
 // Tets of nodes with these coordinates (their own owner coordinates), and a straight sharp edge
 // from node segmentBegin to node segmentEnd, the nodes with its domains.  A face's crossing is where
@@ -44,11 +45,17 @@ public:
 
   Recovery recovery() const
   {
-    return Recovery(edgeTol,
+    return Recovery(
+        [this](const int p, const int q, const Recovery::Face & face, const stk::math::Vector3d & faceCoords)
+        {
+          const stk::math::Vector3d crossingCoords = (1. - faceCoords[0] - faceCoords[1]) * myCoords[face[0]] +
+              faceCoords[0] * myCoords[face[1]] + faceCoords[1] * myCoords[face[2]];
+          return CaptureTolerance::relative_to_length_scale(edgeTol, 1.)
+              .is_near_line_through_segment({{myCoords[p], myCoords[q]}}, crossingCoords, std::nullopt);
+        },
         [this](const int node) { return myCoords[node]; },
-        [this](const int node) { return myCoords[node]; },
-        [this](const int node, const std::vector<int> & domains)
-        { return node_domains_capture_point_domains(myDomains[node], domains); },
+        [this](const int node, const DomainsOfPoint & domains)
+        { return do_node_domains_capture_point_domains(test_domain_info_3d(), myDomains[node], domains); },
         [](const int a, const int b, const int c)
         {
           Recovery::Face face{{a, b, c}};
@@ -85,6 +92,12 @@ public:
   static constexpr double edgeTol = 0.01;
 
 private:
+  // A face as its own mesh entity, as the tests' tets are.
+  TetFaceInMeshEntity face_in_mesh_entity(const Recovery::Face & face) const
+  {
+    return {{myCoords[face[0]], myCoords[face[1]], myCoords[face[2]]}, std::nullopt};
+  }
+
   std::vector<Recovery::FaceCrossing> crossings(const Recovery::Face & face) const
   {
     const stk::math::Vector3d & x0 = myCoords[face[0]];
@@ -104,16 +117,20 @@ private:
     const double w2 = (e11 * Dot(d, e2) - e12 * Dot(d, e1)) / det;
     if (w1 < -1.e-12 || w2 < -1.e-12 || w1 + w2 > 1. + 1.e-12) return {};
     const stk::math::Vector3d faceCoords(w1, w2, 0.);
-    if (tet_face_point_is_captured({{&myDomains[face[0]], &myDomains[face[1]], &myDomains[face[2]]}},
+    if (tet_face_point_is_captured(test_domain_info_3d(),
+            {{&myDomains[face[0]], &myDomains[face[1]], &myDomains[face[2]]}},
             faceCoords,
             sharpEdgeDomains,
-            edgeTol))
+            CaptureTolerance::relative(edgeTol),
+            face_in_mesh_entity(face)))
       return {};
-    return {{faceCoords, sharpEdgeDomains}};
+    const LocationOnTetFace location =
+        locate_crossing_on_tet_face(faceCoords, CaptureTolerance::relative(edgeTol), face_in_mesh_entity(face));
+    return {{faceCoords, sharpEdgeDomains, location}};
   }
 
   std::vector<stk::math::Vector3d> myCoords;
-  std::vector<std::vector<int>> myDomains;
+  std::vector<DomainsOfPoint> myDomains;
   int myBegin;
   int myEnd;
 };

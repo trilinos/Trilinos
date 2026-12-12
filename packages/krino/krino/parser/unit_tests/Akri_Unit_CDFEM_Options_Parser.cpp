@@ -13,11 +13,14 @@
 
 #include <stk_mesh/base/MetaData.hpp>
 #include <stk_util/environment/RuntimeDoomed.hpp>
+#include <stk_util/environment/RuntimeWarning.hpp>
 
 #include <gtest/gtest.h>
 #include <Akri_YAML.hpp>
 
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace krino {
 namespace {
@@ -114,6 +117,91 @@ cdfem_options:
 }
 
 // -----------------------------------------------------------------------------
+// cdfem_edge_tolerance
+// -----------------------------------------------------------------------------
+
+TEST_F(CDFEMOptionsParserTest, ParsesEdgeToleranceBelowHalf)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+
+  Parser::Node region_node = load_node(R"yaml(
+cdfem_options:
+  cdfem_edge_tolerance: 0.49
+)yaml");
+
+  CDFEM_Options_Parser::parse(region_node, meta);
+  EXPECT_EQ(CaptureTolerance::relative(0.49), CDFEM_Support::get(meta).get_capture_tolerance());
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+}
+
+TEST_F(CDFEMOptionsParserTest, EdgeToleranceOfHalfDooms)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+
+  Parser::Node region_node = load_node(R"yaml(
+cdfem_options:
+  cdfem_edge_tolerance: 0.5
+)yaml");
+
+  CDFEM_Options_Parser::parse(region_node, meta);
+  EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
+}
+
+// -----------------------------------------------------------------------------
+// capture_length_scale
+// -----------------------------------------------------------------------------
+
+// The edge tolerance (the default without one) becomes a fraction of the capture length scale.
+TEST_F(CDFEMOptionsParserTest, ParsesCaptureLengthScale)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+
+  Parser::Node region_node = load_node(R"yaml(
+cdfem_options:
+  capture_length_scale: 0.002
+)yaml");
+
+  CDFEM_Options_Parser::parse(region_node, meta);
+  EXPECT_EQ(CaptureTolerance::relative_to_length_scale(1.e-3, 0.002), CDFEM_Support::get(meta).get_capture_tolerance());
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+}
+
+TEST_F(CDFEMOptionsParserTest, ParsesCaptureLengthScaleWithEdgeTolerance)
+{
+  Parser::Node region_node = load_node(R"yaml(
+cdfem_options:
+  cdfem_edge_tolerance: 0.1
+  capture_length_scale: 0.002
+)yaml");
+
+  CDFEM_Options_Parser::parse(region_node, meta);
+  EXPECT_EQ(CaptureTolerance::relative_to_length_scale(0.1, 0.002), CDFEM_Support::get(meta).get_capture_tolerance());
+}
+
+TEST_F(CDFEMOptionsParserTest, CaptureLengthScaleNotPositiveDooms)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+
+  Parser::Node region_node = load_node(R"yaml(
+cdfem_options:
+  capture_length_scale: -1.
+)yaml");
+
+  CDFEM_Options_Parser::parse(region_node, meta);
+  EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
+}
+
+// The capture length scale and the tolerance combine in either order, as snapping's default tolerance
+// is set after a capture length scale.
+TEST_F(CDFEMOptionsParserTest, CaptureLengthScaleThenTolerance_combined)
+{
+  CDFEM_Support & support = CDFEM_Support::get(meta);
+  support.set_capture_length_scale(0.002);
+  support.set_capture_tolerance(CaptureTolerance::relative(0.05));
+  EXPECT_EQ(CaptureTolerance::relative_to_length_scale(0.05, 0.002), support.get_capture_tolerance());
+}
+
+// -----------------------------------------------------------------------------
 // max_edge_snap
 // -----------------------------------------------------------------------------
 
@@ -192,18 +280,44 @@ cdfem_options:
 // Scalar setters that never doom
 // -----------------------------------------------------------------------------
 
-TEST_F(CDFEMOptionsParserTest, ParsesSharpFeatureAngleWhenSnapping)
+// Without preserve_background_mesh_sharp_features_during_snapping, snapping preserves no sharp features of the
+// background mesh; with it, those at the region's sharp_feature_angle (135 by default).
+TEST_F(CDFEMOptionsParserTest, PreserveBackgroundMeshSharpFeaturesDuringSnapping_atTheRegionsAngle)
 {
   const unsigned oldDoomedCount = stk::get_doomed_count();
+  CDFEM_Options_Parser::parse(load_node("cdfem_options:\n  preserve_background_mesh_sharp_features_during_snapping: off\n"), meta);
+  EXPECT_DOUBLE_EQ(0., CDFEM_Support::get(meta).get_snapping_sharp_feature_angle_in_degrees());
+  CDFEM_Options_Parser::parse(load_node("cdfem_options:\n  preserve_background_mesh_sharp_features_during_snapping: on\n"), meta);
+  EXPECT_DOUBLE_EQ(135., CDFEM_Support::get(meta).get_snapping_sharp_feature_angle_in_degrees());
+  CDFEM_Options_Parser::parse(
+      load_node("sharp_feature_angle: 120\ncdfem_options:\n  preserve_background_mesh_sharp_features_during_snapping: on\n"), meta);
+  EXPECT_DOUBLE_EQ(120., CDFEM_Support::get(meta).get_snapping_sharp_feature_angle_in_degrees());
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+}
 
-  Parser::Node region_node = load_node(R"yaml(
-cdfem_options:
-  sharp_feature_angle_when_snapping: 90.0
-)yaml");
+TEST_F(CDFEMOptionsParserTest, PreserveBackgroundMeshSharpFeaturesWithTheAngleOff_dooms)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  CDFEM_Options_Parser::parse(
+      load_node("sharp_feature_angle: off\ncdfem_options:\n  preserve_background_mesh_sharp_features_during_snapping: on\n"), meta);
+  EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
+}
 
-  CDFEM_Options_Parser::parse(region_node, meta);
+// The deprecated sharp_feature_angle_when_snapping still gives the angle, with a warning; with the option that
+// replaces it, it is an input error.
+TEST_F(CDFEMOptionsParserTest, DeprecatedSharpFeatureAngleWhenSnapping_itsAngleWithAWarningErrorWithTheNewOption)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  const unsigned oldWarningCount = stk::get_warning_count();
+  CDFEM_Options_Parser::parse(load_node("cdfem_options:\n  sharp_feature_angle_when_snapping: 90.0\n"), meta);
   EXPECT_DOUBLE_EQ(90.0, CDFEM_Support::get(meta).get_snapping_sharp_feature_angle_in_degrees());
   EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+  EXPECT_EQ(oldWarningCount + 1, stk::get_warning_count());
+
+  CDFEM_Options_Parser::parse(load_node("cdfem_options:\n  sharp_feature_angle_when_snapping: 90.0\n"
+                                        "  preserve_background_mesh_sharp_features_during_snapping: on\n"),
+      meta);
+  EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
 }
 
 TEST_F(CDFEMOptionsParserTest, ParsesUseFacetsToPerformDecomposition)
@@ -220,96 +334,67 @@ cdfem_options:
   EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
 }
 
-// Unless set, the sharp features are cut before the surfaces, whether snapping or only cutting.
-TEST_F(CDFEMOptionsParserTest, CutSharpFeaturesBeforeSurfacesNotSet_cutFirst)
+// Unless surface_feature_capture is given, the features of the surfaces are cut before the surfaces (there are no
+// faceted bounding surfaces here), whether snapping or only cutting.
+TEST_F(CDFEMOptionsParserTest, SurfaceFeatureCaptureNotSet_cutFirst)
 {
   const unsigned oldDoomedCount = stk::get_doomed_count();
-
-  CDFEM_Options_Parser::parse(load_node(R"yaml(
-cdfem_options:
-  cdfem_edge_degeneracy_handling: snap_to_node
-)yaml"),
-      meta);
-  EXPECT_TRUE(CDFEM_Support::get(meta).cut_sharp_features_before_surfaces());
-
-  CDFEM_Options_Parser::parse(load_node(R"yaml(
-cdfem_options:
-  cdfem_edge_degeneracy_handling: snap_to_interface_when_quality_allows
-)yaml"),
-      meta);
-  EXPECT_TRUE(CDFEM_Support::get(meta).cut_sharp_features_before_surfaces());
+  for (const std::string handling : {"snap_to_node", "snap_to_interface_when_quality_allows"})
+  {
+    CDFEM_Options_Parser::parse(load_node("cdfem_options:\n  cdfem_edge_degeneracy_handling: " + handling + "\n"), meta);
+    EXPECT_TRUE(CDFEM_Support::get(meta).cut_sharp_features_before_surfaces()) << handling;
+    EXPECT_FALSE(CDFEM_Support::get(meta).capture_sharp_features_only_during_snapping()) << handling;
+    EXPECT_TRUE(CDFEM_Support::get(meta).cuts_sharp_features()) << handling;
+  }
   EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
 }
 
-TEST_F(CDFEMOptionsParserTest, ParsesCutSharpFeaturesBeforeSurfacesWhenOnlyCutting)
+// surface_feature_capture: on (or true) cuts the features first, off (or false) captures none, and
+// only_during_snapping makes them only candidates for snapping.
+TEST_F(CDFEMOptionsParserTest, ParsesSurfaceFeatureCapture)
 {
   const unsigned oldDoomedCount = stk::get_doomed_count();
-
-  Parser::Node region_node = load_node(R"yaml(
-cdfem_options:
-  cdfem_edge_degeneracy_handling: snap_to_node
-  cut_sharp_features_before_surfaces: true
-)yaml");
-
-  CDFEM_Options_Parser::parse(region_node, meta);
-  EXPECT_TRUE(CDFEM_Support::get(meta).cut_sharp_features_before_surfaces());
+  struct Case { std::string value; bool cutsFirst; bool onlyDuringSnapping; };
+  for (const Case & c : {Case{"on", true, false}, Case{"true", true, false}, Case{"off", false, false},
+           Case{"false", false, false}, Case{"only_during_snapping", true, true}})
+  {
+    CDFEM_Options_Parser::parse(load_node("cdfem_options:\n  cdfem_edge_degeneracy_handling: snap_to_interface_when_quality_allows\n"
+                                          "  surface_feature_capture: " + c.value + "\n"),
+        meta);
+    EXPECT_EQ(c.cutsFirst, CDFEM_Support::get(meta).cut_sharp_features_before_surfaces()) << c.value;
+    EXPECT_EQ(c.onlyDuringSnapping, CDFEM_Support::get(meta).capture_sharp_features_only_during_snapping()) << c.value;
+  }
   EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
 }
 
-TEST_F(CDFEMOptionsParserTest, ParsesCutSharpFeaturesBeforeSurfacesOffWhenSnapping)
+TEST_F(CDFEMOptionsParserTest, SurfaceFeatureCaptureOnlyDuringSnappingWithoutSnappingOrInvalid_dooms)
+{
+  for (const std::string options : {"  cdfem_edge_degeneracy_handling: snap_to_node\n  surface_feature_capture: only_during_snapping\n",
+           "  cdfem_edge_degeneracy_handling: snap_to_interface_when_quality_allows\n  surface_feature_capture: sometimes\n"})
+  {
+    const unsigned oldDoomedCount = stk::get_doomed_count();
+    CDFEM_Options_Parser::parse(load_node("cdfem_options:\n" + options), meta);
+    EXPECT_GT(stk::get_doomed_count(), oldDoomedCount) << options;
+  }
+}
+
+// The removed options (cut_sharp_features_before_surfaces, capture_sharp_features_only_during_snapping, and the
+// feature_capture map) are ignored.
+TEST_F(CDFEMOptionsParserTest, RemovedSharpFeatureOptions_ignored)
 {
   const unsigned oldDoomedCount = stk::get_doomed_count();
-
-  Parser::Node region_node = load_node(R"yaml(
+  CDFEM_Options_Parser::parse(load_node(R"yaml(
 cdfem_options:
   cdfem_edge_degeneracy_handling: snap_to_interface_when_quality_allows
   cut_sharp_features_before_surfaces: false
-)yaml");
-
-  CDFEM_Options_Parser::parse(region_node, meta);
-  EXPECT_FALSE(CDFEM_Support::get(meta).cut_sharp_features_before_surfaces());
-  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
-}
-
-TEST_F(CDFEMOptionsParserTest, CaptureSharpFeaturesOnlyDuringSnappingIsOffByDefault)
-{
-  const unsigned oldDoomedCount = stk::get_doomed_count();
-  CDFEM_Options_Parser::parse(load_node(R"yaml(
-cdfem_options:
-  cdfem_edge_degeneracy_handling: snap_to_interface_when_quality_allows
+  capture_sharp_features_only_during_snapping: true
+  feature_capture:
+    capture_sharp_features: off
 )yaml"),
       meta);
+  EXPECT_TRUE(CDFEM_Support::get(meta).cut_sharp_features_before_surfaces());
   EXPECT_FALSE(CDFEM_Support::get(meta).capture_sharp_features_only_during_snapping());
-  EXPECT_TRUE(CDFEM_Support::get(meta).cuts_sharp_features());
   EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
-}
-
-TEST_F(CDFEMOptionsParserTest, ParsesCaptureSharpFeaturesOnlyDuringSnapping)
-{
-  const unsigned oldDoomedCount = stk::get_doomed_count();
-  CDFEM_Options_Parser::parse(load_node(R"yaml(
-cdfem_options:
-  cdfem_edge_degeneracy_handling: snap_to_interface_when_quality_allows
-  capture_sharp_features_only_during_snapping: true
-)yaml"),
-      meta);
-  EXPECT_TRUE(CDFEM_Support::get(meta).capture_sharp_features_only_during_snapping());
-  EXPECT_TRUE(CDFEM_Support::get(meta).cut_sharp_features_before_surfaces());
-  EXPECT_FALSE(CDFEM_Support::get(meta).cuts_sharp_features());
-  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
-}
-
-TEST_F(CDFEMOptionsParserTest, CaptureSharpFeaturesOnlyDuringSnappingWithoutCuttingThemFirstIsAnError)
-{
-  const unsigned oldDoomedCount = stk::get_doomed_count();
-  CDFEM_Options_Parser::parse(load_node(R"yaml(
-cdfem_options:
-  cdfem_edge_degeneracy_handling: snap_to_interface_when_quality_allows
-  cut_sharp_features_before_surfaces: false
-  capture_sharp_features_only_during_snapping: true
-)yaml"),
-      meta);
-  EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
 }
 
 TEST_F(CDFEMOptionsParserTest, ParsesNumberOfInitialDecompositionCycles)

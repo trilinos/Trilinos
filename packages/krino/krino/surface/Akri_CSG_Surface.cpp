@@ -13,6 +13,7 @@
 #include <stk_util/environment/EnvData.hpp>
 #include <stk_util/parallel/ParallelReduce.hpp>
 #include <limits>
+#include <utility>
 
 namespace krino{
 
@@ -155,6 +156,65 @@ static double evaluate_levelset(
             throw std::runtime_error("Unknown CSG operation.");
         }
     }
+}
+
+// The signed distance and the closest-point normal of the leaf that gives it, reversed where the leaf is subtracted.
+static std::pair<double, stk::math::Vector3d> evaluate_levelset_and_normal(
+    const std::shared_ptr<CSGTreeNode>& node,
+    const stk::math::Vector3d &x,
+    const bool isInsideNegative)
+{
+  STK_ThrowAssert(node != nullptr);
+
+  switch (node->node_operator())
+  {
+    case CSGOperation::Leaf:
+      return {node->surface()->point_signed_distance(x), node->surface()->closest_point_normal(x)};
+
+    case CSGOperation::Union:
+    case CSGOperation::Intersection:
+    {
+      const bool takesMin = (node->node_operator() == CSGOperation::Union) == isInsideNegative;
+      const auto & operands = node->vector_operands();
+      STK_ThrowAssert(!operands.empty());
+      auto result = evaluate_levelset_and_normal(operands[0], x, isInsideNegative);
+      for (unsigned i=1; i<operands.size(); ++i)
+      {
+        const auto operand = evaluate_levelset_and_normal(operands[i], x, isInsideNegative);
+        if (takesMin ? (operand.first < result.first) : (operand.first > result.first))
+          result = operand;
+      }
+      return result;
+    }
+
+    case CSGOperation::Difference:
+    {
+      const auto left = evaluate_levelset_and_normal(node->left_operand(), x, isInsideNegative);
+      const auto right = evaluate_levelset_and_normal(node->right_operand(), x, isInsideNegative);
+      const std::pair<double, stk::math::Vector3d> negatedRight{-right.first, -1. * right.second};
+      if (isInsideNegative)
+        return (negatedRight.first > left.first) ? negatedRight : left;
+      return (negatedRight.first < left.first) ? negatedRight : left;
+    }
+
+    default:
+      throw std::runtime_error("Unknown CSG operation.");
+  }
+}
+
+bool CSG_Surface::can_approximate_closest_point_normal() const
+{
+  if (myAllSurfaces.empty()) return false;
+  for (auto && surface : myAllSurfaces)
+    if (!surface->can_approximate_closest_point_normal())
+      return false;
+  return true;
+}
+
+stk::math::Vector3d CSG_Surface::closest_point_normal(const stk::math::Vector3d &x) const
+{
+  STK_ThrowRequireMsg(!myAllTree.empty(), "CSG_Surface::closest_point_normal requires a tree.");
+  return evaluate_levelset_and_normal(myAllTree.requireRoot(), x, myIsInsideNegative).second;
 }
 
 double

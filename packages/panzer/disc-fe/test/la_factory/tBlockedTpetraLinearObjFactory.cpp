@@ -891,10 +891,11 @@ assembleOnesAndCollectOwnedRowSums(const Teuchos::RCP<BLOFact> & la_factory,
           rowProvider->getElementGIDs(elements[e],row_gids);
           colProvider->getElementGIDs(elements[e],col_gids);
 
-          Teuchos::Array<GlobalOrdinalT> cols(col_gids.begin(),col_gids.end());
-          Teuchos::Array<double> vals(col_gids.size(),1.0);
+          std::vector<double> vals(col_gids.size(),1.0);
           for(std::size_t r=0;r<row_gids.size();r++)
-            mat->sumIntoGlobalValues(row_gids[r],cols,vals);
+            mat->sumIntoGlobalValues(row_gids[r],
+                                     Teuchos::arrayViewFromVector(col_gids),
+                                     Teuchos::arrayViewFromVector(vals));
         }
       }
     }

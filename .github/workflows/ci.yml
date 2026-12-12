@@ -62,10 +62,16 @@ on:
         required: false
         type: string
         default: ""
+      timeout:
+        description: 'Job timeout in minutes.'
+        required: false
+        type: number
+        default: 360
 
 jobs:
   build-test:
     runs-on: ${{ fromJson(inputs.target-runner-labels) }}
+    timeout-minutes: ${{ inputs.timeout }}
     steps:
       - name: Clone Trilinos
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

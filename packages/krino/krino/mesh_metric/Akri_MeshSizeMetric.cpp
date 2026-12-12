@@ -7,7 +7,7 @@
 // license that can be found in the LICENSE file.
 
 #include <Akri_MeshSizeMetric.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_MetricTensorUtils.hpp>
 #include <stk_mesh/base/BulkData.hpp>
 #include <stk_mesh/base/FieldParallel.hpp>

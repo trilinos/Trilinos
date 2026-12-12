@@ -13,6 +13,7 @@
 
 #include <Akri_CDFEM_Options_Parser.hpp>
 #include <Akri_CSG_Surface.hpp>
+#include <Akri_FeatureCapture_Parser.hpp>
 #include <Akri_MeshFacetedSurface.hpp>
 #include <Akri_IC_Alg.hpp>
 #include <Akri_IO_Helpers.hpp>
@@ -104,6 +105,12 @@ static void default_watertight_bounding_boxes_from_explicit_domain(const std::st
 
 InitialMeshSmoothing Region_Parser::parse_initial_mesh_smoothing(const Parser::Node & regionNode)
 {
+  return parse_initial_mesh_smoothing(regionNode, FeatureCapture_Parser::parse(regionNode).featureAngleInDegrees);
+}
+
+InitialMeshSmoothing Region_Parser::parse_initial_mesh_smoothing(const Parser::Node & regionNode,
+    const std::optional<double> & sharpFeatureAngleInDegrees)
+{
   InitialMeshSmoothing smoothing;
   const Parser::Node smoothNode = regionNode.get_if_present("smooth_initial_mesh");
   if (!smoothNode) return smoothing;
@@ -123,22 +130,12 @@ InitialMeshSmoothing Region_Parser::parse_initial_mesh_smoothing(const Parser::N
     std::transform(boundaryNodes.begin(), boundaryNodes.end(), boundaryNodes.begin(), ::tolower);
     if (boundaryNodes == "fixed")
       smoothing.boundaryNodesSlide = false;
-    else if (boundaryNodes != "slide")
-      stk::RuntimeDoomedAdHoc() << "boundary_nodes for smooth_initial_mesh must be slide or fixed, not " << boundaryNodes
-                                << ". " << options.info() << "\n";
-  }
-
-  double sharpFeatureAngle = 0.;
-  if (options.get_if_present("sharp_feature_angle", sharpFeatureAngle))
-  {
-    if (!(sharpFeatureAngle > 0. && sharpFeatureAngle < 180.))
-      stk::RuntimeDoomedAdHoc() << "sharp_feature_angle for smooth_initial_mesh must be between 0 and 180 degrees, not "
-                                << sharpFeatureAngle << ". " << options.info() << "\n";
-    else if (!smoothing.boundaryNodesSlide)
-      stk::RuntimeDoomedAdHoc() << "sharp_feature_angle for smooth_initial_mesh needs boundary_nodes: slide. "
-                                << options.info() << "\n";
-    else
-      smoothing.sharpFeatureAngleInDegrees = sharpFeatureAngle;
+    else if (boundaryNodes == "slide_respecting_domain_junctions_and_sharp_features")
+      smoothing.sharpFeatureAngleInDegrees = sharpFeatureAngleInDegrees;
+    else if (boundaryNodes != "slide_respecting_domain_junctions")
+      stk::RuntimeDoomedAdHoc() << "boundary_nodes for smooth_initial_mesh must be fixed, slide_respecting_domain_junctions "
+                                   "or slide_respecting_domain_junctions_and_sharp_features, not "
+                                << boundaryNodes << ". " << options.info() << "\n";
   }
   return smoothing;
 }
@@ -178,7 +175,8 @@ Region_Parser::parse(const Parser::Node & simulation_node, Simulation & simulati
     }
     region->associate_input_mesh(fem_model_name, use_32bit_ids, force_64bit_ids);
 
-    region->set_initial_mesh_smoothing(parse_initial_mesh_smoothing(region_node));
+    const FeatureCaptureOptions featureCapture = FeatureCapture_Parser::parse(region_node);
+    region->set_initial_mesh_smoothing(parse_initial_mesh_smoothing(region_node, featureCapture.featureAngleInDegrees));
 
     stk::mesh::MetaData & meta = region->mesh_meta_data();
     RefinementSupport & refinementSupport = RefinementSupport::get(meta);
@@ -280,8 +278,9 @@ Region_Parser::parse(const Parser::Node & simulation_node, Simulation & simulati
 
     LevelSet_Parser::parse(region_node, meta, regionTimer);
     default_watertight_bounding_boxes_from_explicit_domain(fem_model_name, meta);
-    BoundingSurface_Parser::parse(region_node, meta, regionTimer);
-    CDFEM_Options_Parser::parse(region_node, meta);
+    const FacetedBoundingSurfaceFeatures facetedFeatures =
+        BoundingSurface_Parser::parse(region_node, meta, regionTimer, featureCapture);
+    CDFEM_Options_Parser::parse(region_node, meta, featureCapture, facetedFeatures);
     ResultsOutput_Parser::parse(region_node, *region);
     ResultsSurfaceShellOutput_Parser::parse(region_node, *region);
   }

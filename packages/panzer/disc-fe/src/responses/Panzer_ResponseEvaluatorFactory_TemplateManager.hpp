@@ -32,8 +32,8 @@ namespace panzer {
   template<typename Traits>
   class ResponseEvaluatorFactory_TemplateManager :
     public PHX::TemplateManager<typename Traits::EvalTypes,
-				panzer::ResponseEvaluatorFactoryBase,
-				panzer::ResponseEvaluatorFactory<_> > {
+                                panzer::ResponseEvaluatorFactory,
+                                panzer::ResponseEvaluatorFactoryBase> {
 
   public:
 

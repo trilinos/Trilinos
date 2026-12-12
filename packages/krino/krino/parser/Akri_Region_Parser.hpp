@@ -12,6 +12,8 @@
 #include <Akri_InitialMeshSmoothing.hpp>
 
 namespace krino { class Simulation; }
+#include <optional>
+
 namespace krino { namespace Parser { class Node; } }
 
 namespace krino {
@@ -19,9 +21,13 @@ namespace Region_Parser {
  void parse(const Parser::Node & node, Simulation & simulation);
 
  // The region's smooth_initial_mesh: absent or false, no smoothing; true, or a block whose options are
- // all optional (boundary_nodes: slide (the default) or fixed; sharp_feature_angle, in degrees, only
- // with slide), smoothing.
+ // all optional (boundary_nodes: fixed, slide_respecting_domain_junctions (the default), or
+ // slide_respecting_domain_junctions_and_sharp_features), smoothing.  Sliding respecting the sharp
+ // features too uses the region's sharp_feature_angle (FeatureCapture_Parser), parsed here.
  InitialMeshSmoothing parse_initial_mesh_smoothing(const Parser::Node & regionNode);
+ // The same, with the region's sharp_feature_angle as the region parsed it (none if off).
+ InitialMeshSmoothing parse_initial_mesh_smoothing(const Parser::Node & regionNode,
+     const std::optional<double> & sharpFeatureAngleInDegrees);
 }
 }
 

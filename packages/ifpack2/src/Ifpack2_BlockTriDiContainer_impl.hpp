@@ -43,9 +43,6 @@
 #include <KokkosBatched_LU_Serial_Impl.hpp>
 #include <KokkosBatched_LU_Team_Impl.hpp>
 
-#include <KokkosBlas1_nrm1.hpp>
-#include <KokkosBlas1_nrm2.hpp>
-
 #include <memory>
 #include <cstdint>
 

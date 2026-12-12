@@ -26,7 +26,8 @@ class ParametricElementLibrary;
 class LevelSetElementCutter : public ElementCutter
 {
 public:
-  LevelSetElementCutter(ParametricElementLibrary & parametricElemLibrary,
+  LevelSetElementCutter(std::shared_ptr<const DomainInfo> domainInfo,
+    ParametricElementLibrary & parametricElemLibrary,
     const stk::mesh::BulkData & mesh,
     stk::mesh::Entity element,
     const ParentEdgeMap & parentEdges,
@@ -41,7 +42,7 @@ public:
   virtual std::vector<InterfaceID> get_sorted_cutting_interfaces() const override
     { std::vector<InterfaceID> interfaces; myElementInterfaceCutter->fill_interfaces_with_cutting_surface(interfaces); return interfaces; }
   virtual std::vector<int> get_interface_signs_based_on_crossings(const std::vector<stk::math::Vector3d> & elemNodesCoords,
-    const std::vector<const std::vector<int> *> & elemNodesSnappedDomains) const override;
+    const std::vector<const DomainsOfPoint *> & elemNodesSnappedDomains) const override;
   virtual void fill_tetrahedron_face_interior_intersections(const std::array<stk::math::Vector3d,3> & faceNodesParamCoords,
     const ElementIntersectionPointFilter & intersectionPointFilter,
     std::vector<ElementIntersection> & faceIntersections) const override;
@@ -49,7 +50,9 @@ public:
       const ElementIntersectionPointFilter & intersectionPointFilter,
       std::vector<ElementIntersection> & faceIntersections) const override;
   virtual std::string visualize(const stk::mesh::BulkData & mesh) const override;
-  virtual int interface_sign_for_uncrossed_element(const InterfaceID interface, const std::vector<stk::math::Vector3d> & elemNodesCoords) const override;
+  virtual int interface_sign_for_uncrossed_element(const InterfaceID interface,
+      const std::vector<stk::math::Vector3d> & elemNodesCoords,
+      const std::vector<bool> & isNodeOnInterface) const override;
   virtual std::pair<int, double> interface_edge_crossing_sign_and_position(const InterfaceID interface, const std::array<stk::math::Vector3d,2> & edgeNodeCoords) const override;
   virtual int get_starting_phase_for_cutting_surfaces() const override
     { return myElementInterfaceCutter->get_starting_phase_for_cutting_surfaces(); }
@@ -66,7 +69,7 @@ public:
   PhaseTag get_starting_phase(const Phase_Support & phaseSupport, const std::vector<LS_Field> & LSFields) const;
   void update_edge_crossings(const unsigned iEdge, const std::vector<std::vector<double>> & nodesIsovar);
   void add_interfaces_with_uncaptured_intersection_within_element(const std::vector<stk::math::Vector3d> & elemNodesCoords,
-    const std::vector<const std::vector<int> *> & elemNodesSnappedDomains,
+    const std::vector<const DomainsOfPoint *> & elemNodesSnappedDomains,
     std::set<InterfaceID> & interfacesWithUncapturedCrossings) const
     { return myElementInterfaceCutter->add_interfaces_with_uncaptured_intersection_within_element(elemNodesCoords, elemNodesSnappedDomains, interfacesWithUncapturedCrossings); }
 

@@ -17,7 +17,7 @@
 #include <Akri_LevelSetPolicy.hpp>
 #include <Akri_LevelSetShapeSensitivities.hpp>
 #include <Akri_MeshDiagnostics.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_NodalSurfaceDistance.hpp>
 #include <Akri_OrientedSideNodes.hpp>
 #include <Akri_Phase_Support.hpp>

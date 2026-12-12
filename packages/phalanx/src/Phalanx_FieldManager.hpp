@@ -44,8 +44,6 @@ namespace PHX {
 
   public:
 
-    typedef typename PHX::EvaluationContainer_TemplateManager<Traits>::iterator iterator;
-
     FieldManager();
 
     ~FieldManager();
@@ -59,9 +57,6 @@ namespace PHX {
 
     template<typename EvalT>
     void registerEvaluator(const Teuchos::RCP< PHX::Evaluator<Traits> >& e);
-
-    void registerEvaluator(typename PHX::FieldManager<Traits>::iterator it,
-			   const Teuchos::RCP< PHX::Evaluator<Traits> >& e);
 
     template<typename EvalT, typename DataT,typename...Props>
     void getFieldData(PHX::MDField<DataT,Props...>& f);
@@ -268,12 +263,6 @@ namespace PHX {
     //! Returns DagManager for an evaluation type. Used for query, debug and unit testing.
     template<typename EvalT>
     const PHX::DagManager<Traits>& getDagManager() const;
-
-    //! Return iterator to first EvaluationContainer
-    typename FieldManager::iterator begin();
-
-    //! Return iterator to last EvaluationContainer
-    typename FieldManager::iterator end();
 
     //! Writes graphviz dot file for the evaluation type
     template<typename EvalT>

@@ -1038,6 +1038,16 @@ D20 A NON-DEFAULT Phalanx EXECUTION SPACE IS SUPPORTED IN PHALANX ONLY, NOT
     memory space and the index type rather than the execution space, do cover
     Panzer and do pass.
 
+D21 The deprecated code is REMOVED for Trilinos 18.  This supersedes D4, D6
+    and D9: the aliases, the
+    Phalanx_ENABLE_DEPRECATED_DEVICE_AS_EXECUTION_SPACE option and Panzer's
+    second instantiation are gone, as is the legacy keyword mapping of
+    Phalanx_INDEX_SIZE_TYPE (D7).  Sections 2b, 5 and 7 describe the
+    deprecated mode as it was.
+    WHY: Trilinos 18 is already a breaking release for Phalanx and Panzer
+    (TemplateManager, Panzer worksets), so applications absorb this in the
+    same migration rather than in a later one.
+
 --------------------------------------------------------------------------------
 9. THE BUG PATTERNS A NON-DEFAULT SPACE EXPOSES
 --------------------------------------------------------------------------------

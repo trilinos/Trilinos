@@ -2,11 +2,15 @@
 #define KRINO_KRINO_UNIT_TESTS_AKRI_UNIT_REFINEMENTFIXTURE_EDGES_HPP_
 
 #include <Akri_AllReduce.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshChecks.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_Unit_RefinementFixture.hpp>
 #include <stk_math/StkVector.hpp>
 #include <stk_mesh/base/CreateEdges.hpp>
 #include <stk_mesh/base/GetEntities.hpp>
+#include <Akri_FieldRef.hpp>
+#include <stk_mesh/base/Relation.hpp>
 
 namespace krino
 {
@@ -56,7 +60,7 @@ public:
           const bool shouldHaveEdge =
               is_along_segment(elemEdgeNodes[0], elemEdgeNodes[1], myAllOriginalEdgeSegments);
           const stk::mesh::Entity edge =
-              find_entity_by_ordinal(mMesh, elem, stk::topology::EDGE_RANK, iEdge);
+              stk::mesh::find_by_ordinal(elem, stk::topology::EDGE_RANK, iEdge, mMesh);
           const bool hasEdge = mMesh.is_valid(edge);
           if (shouldHaveEdge && !hasEdge) ++numMissing;
           if (!shouldHaveEdge && hasEdge) ++numUnexpected;

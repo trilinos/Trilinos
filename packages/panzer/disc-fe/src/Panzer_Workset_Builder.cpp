@@ -16,11 +16,28 @@
 #include "Panzer_Workset_Builder_impl.hpp"
 
 template
-Teuchos::RCP<std::vector<panzer::Workset> > 
+Teuchos::RCP<std::vector<panzer::Workset> >
 panzer::buildWorksets(const WorksetNeeds & needs,
                       const std::string & elementBlock,
                       const std::vector<std::size_t>& local_cell_ids,
                       const Kokkos::DynRankView<double,PHX::Device>& node_coordinates);
+
+template
+Teuchos::RCP<std::vector<panzer::Workset> >
+panzer::buildWorksets(const WorksetNeeds & needs,
+                      const std::string & elementBlock,
+                      const std::vector<std::size_t>& local_cell_ids,
+                      const Kokkos::DynRankView<double,PHX::Device>& node_coordinates,
+                      const bool lazy_workset_evaluation);
+
+template
+Teuchos::RCP<std::vector<panzer::Workset> >
+panzer::buildWorksets(const WorksetNeeds & needs,
+                      const std::string & elementBlock,
+                      const std::vector<std::size_t>& local_cell_ids,
+                      const Kokkos::DynRankView<double,PHX::Device>& node_coordinates,
+                      const bool lazy_workset_evaluation,
+                      const Teuchos::RCP<const panzer::OrientationsInterface> & orientations);
 
 template
 Teuchos::RCP<std::map<unsigned,panzer::Workset> >
@@ -29,7 +46,19 @@ panzer::buildBCWorkset(const WorksetNeeds& needs,
                        const std::vector<std::size_t>& local_cell_ids,
                        const std::vector<std::size_t>& local_side_ids,
                        const Kokkos::DynRankView<double,PHX::Device>& node_coordinates,
-                       const bool populate_value_arrays);
+                       const bool populate_value_arrays,
+                       const bool lazy_workset_evaluation);
+
+template
+Teuchos::RCP<std::map<unsigned,panzer::Workset> >
+panzer::buildBCWorkset(const WorksetNeeds& needs,
+                       const std::string& elementBlock,
+                       const std::vector<std::size_t>& local_cell_ids,
+                       const std::vector<std::size_t>& local_side_ids,
+                       const Kokkos::DynRankView<double,PHX::Device>& node_coordinates,
+                       const bool populate_value_arrays,
+                       const bool lazy_workset_evaluation,
+                       const Teuchos::RCP<const panzer::OrientationsInterface> & orientations);
 
 template
 Teuchos::RCP<std::map<unsigned,panzer::Workset> >
@@ -95,45 +124,43 @@ void populateValueArrays(std::size_t num_cells,bool isSide,const WorksetNeeds & 
     bases     = needs.bases;
   }
 
-  details.ir_degrees = rcp(new std::vector<int>(0));
-  details.basis_names = rcp(new std::vector<std::string>(0));
-
   for(std::size_t i=0;i<int_rules.size();i++) {
 
-    details.ir_degrees->push_back(int_rules[i]->cubature_degree);
-      
-    RCP<panzer::IntegrationValues2<double> > iv2 = 
+    const panzer::IntegrationDescriptor integration_description(*int_rules[i]);
+
+    RCP<panzer::IntegrationValues2<double> > iv2 =
         rcp(new panzer::IntegrationValues2<double>("",true));
     iv2->setupArrays(int_rules[i]);
-    if (Teuchos::nonnull(other_details))
-      iv2->evaluateValues(details.cell_node_coordinates, other_details->int_rules[i]->ip_coordinates,num_cells);
+    if (Teuchos::nonnull(other_details)) {
+      panzer::IntegrationDescriptor other_description(int_rules[i]->getOrder(),
+                                                      int_rules[i]->getType(),
+                                                      other_details->getSubcellIndex());
+      iv2->evaluateValues(details.cell_node_coordinates,
+                          other_details->getIntegrationValues(other_description).getCubaturePoints(),
+                          num_cells);
+    }
     else
       iv2->evaluateValues(details.cell_node_coordinates,num_cells);
-      
-    details.int_rules.push_back(iv2);
-      
-    // Need to create all combinations of basis/ir pairings 
+
+    details.addIntegrationValues(iv2);
+
+    // Need to create all combinations of basis/ir pairings
     for(std::size_t b=0;b<bases.size();b++) {
       RCP<panzer::BasisIRLayout> b_layout = rcp(new panzer::BasisIRLayout(bases[b],*int_rules[i]));
-      details.basis_names->push_back(b_layout->name());
 
-      std::size_t int_degree_index = std::distance(details.ir_degrees->begin(), 
-                                                   std::find(details.ir_degrees->begin(), 
-                                                             details.ir_degrees->end(), 
-                                                             int_rules[i]->order()));
-      RCP<panzer::BasisValues2<double> > bv2 = 
+      RCP<panzer::BasisValues2<double> > bv2 =
           rcp(new panzer::BasisValues2<double>("",true,true));
       bv2->setupArrays(b_layout);
-      bv2->evaluateValues(details.int_rules[int_degree_index]->cub_points,
-                          details.int_rules[int_degree_index]->jac,
-                          details.int_rules[int_degree_index]->jac_det,
-                          details.int_rules[int_degree_index]->jac_inv,
-                          details.int_rules[int_degree_index]->weighted_measure,
+      bv2->evaluateValues(iv2->getUniformCubaturePointsRef(),
+                          iv2->getJacobian(),
+                          iv2->getJacobianDeterminant(),
+                          iv2->getJacobianInverse(),
+                          iv2->getWeightedMeasure(),
                           details.cell_node_coordinates,
                           true,
                           num_cells);
 
-      details.bases.push_back(bv2);
+      details.addBasisValues(integration_description, bv2);
     }
   }
 

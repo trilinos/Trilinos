@@ -28,7 +28,7 @@
 // snapping (sharp features cut before the surface, as by default) on a BCC tet4 mesh of size 2.5,
 // 4 cells across the cube, as ngs meshes its Brick10x10x10AtOrigin (UnitTestPGeomMakeMovies.cpp).
 // The domain is the same for every rotation, and holds the cube at any of them; unrotated, the
-// cube's faces are on mesh planes.  The sweeps also run the cuboid of RotatedCuboidDecomposition.
+// cube's faces are on mesh planes.  The sweeps also run the cuboid of HeavyRotatedCuboidDecomposition.
 // RotatedCubeStudy.* (sweeps, movie) are long runs, left out of the default runs by their filters, that
 // write a table of the measures of each rotation.
 
@@ -85,7 +85,7 @@ struct RotatedBoxStudyGeometry
 // (radius 8.66) by more than a cell, with the unrotated cube's faces, at +-5, on mesh planes.
 const RotatedBoxStudyGeometry rotatedCubeGeometry{stk::math::Vector3d(10., 10., 10.), stk::math::Vector3d::ZERO, 2.5, 12.5};
 
-// The cuboid of RotatedCuboidDecomposition (Akri_Unit_RotatedCuboidDecomposition.cpp): unequal sides and an
+// The cuboid of HeavyRotatedCuboidDecomposition (Akri_Unit_RotatedCuboidDecomposition.cpp): unequal sides and an
 // offset center, so no face is on a mesh plane by symmetry; its circumscribed sphere (radius 0.73 about a
 // center 0.06 from the origin) is more than a cell inside the domain.
 const RotatedBoxStudyGeometry rotatedCuboidStudyGeometry{
@@ -168,7 +168,7 @@ private:
 
 } // namespace
 
-TEST(RotatedCubeDecomposition, rotationAboutXThenYThenZ_isAboutTheFixedAxesInThatOrder)
+TEST(HeavyRotatedCubeDecomposition, rotationAboutXThenYThenZ_isAboutTheFixedAxesInThatOrder)
 {
   Quaternion rotation;
   rotation.set_from_rotation_vector(rotation_vector_about_x_then_y_then_z({{90., 90., 0.}}));
@@ -179,7 +179,7 @@ TEST(RotatedCubeDecomposition, rotationAboutXThenYThenZ_isAboutTheFixedAxesInTha
 
 // Unrotated (faces on mesh planes), a general rotation, and the rotation with the worst quality of
 // RotatedCubeStudy.sweep: with its corners and edges captured, the negative phase is the cube.
-TEST(RotatedCubeDecomposition, snapping_volumeAndAreaOfTheCubeAtSeveralRotations)
+TEST(HeavyRotatedCubeDecomposition, snapping_volumeAndAreaOfTheCubeAtSeveralRotations)
 {
   for (const DegreesAboutXYZ & degrees :
       {DegreesAboutXYZ{{0., 0., 0.}}, DegreesAboutXYZ{{13., 26., 39.}}, DegreesAboutXYZ{{39., 13., 0.}}})

@@ -26,7 +26,7 @@
 #include <Akri_LevelSetShapeSensitivities.hpp>
 #include <Akri_MeshCloneUtils.hpp>
 #include <Akri_MeshFromFile.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshParts.hpp>
 #include <Akri_NodalSurfaceDistance.hpp>
 #include <Akri_OutputUtils.hpp>
 #include <Akri_ParallelErrorMessage.hpp>
