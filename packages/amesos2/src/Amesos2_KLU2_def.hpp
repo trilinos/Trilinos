@@ -231,9 +231,15 @@ KLU2<Matrix,Vector>::solve_impl(
   bool bDidAssignX;
   bool bDidAssignB;
   bool use_gather = use_gather_; // user param
-  // only with multiple MPIs, or with non-contiguous GIDs: their renumbering is
-  // in GID order, so one rank then takes the same path as several
-  use_gather = (use_gather && (this->matrixA_->getComm()->getSize() > 1 || !is_contiguous_));
+  // Not on the single-process path: there loadA_impl uses the CRS arrays
+  // directly and never calls the matrix gather, so the gather bookkeeping
+  // (perm_g2l, recvCountRows, recvDisplRows) is not set up. The single-process
+  // branch below handles only nrhs == 1, so for nrhs > 1 the vectors must not
+  // be gathered either.
+  // With non-contiguous GIDs, one rank does take the gather path: the rows are
+  // then renumbered in GID order, so the matrix is the same as on any number
+  // of ranks, and so is the result.
+  use_gather = (use_gather && !single_proc_optimization());
   use_gather = (use_gather && (std::is_same<vector_scalar_type, float>::value ||
                                std::is_same<vector_scalar_type, double>::value)); // only for double or float vectors
   {
@@ -543,8 +549,8 @@ KLU2<Matrix,Vector>::loadA_impl(EPhase current_phase)
     }
     local_ordinal_type nnz_ret = -1;
     bool use_gather = use_gather_; // user param
-    // only with multiple MPIs, or with non-contiguous GIDs (see solve_impl)
-    use_gather = (use_gather && (this->matrixA_->getComm()->getSize() > 1 || !is_contiguous_));
+    // not on the single-process path (see solve_impl)
+    use_gather = (use_gather && !single_proc_optimization());
     use_gather = (use_gather && (std::is_same<scalar_type, float>::value || std::is_same<scalar_type, double>::value)); // only for double or float
     {
 #ifdef HAVE_AMESOS2_TIMERS
