@@ -253,11 +253,11 @@ namespace panzer {
                                            ForceRecompute::Yes);
     TEST_EQUALITY(weighted_basis.extent(0), num_cells);
     TEST_EQUALITY(weighted_basis_values.getWeightedBasisValuesForPhalanxEvaluatorRegistration().extent(0), num_cells);
-    // Without an explicit CacheDependencies, the unweighted dependency is not cached
-    TEST_EQUALITY(weighted_basis_values.getBasisValuesForPhalanxEvaluatorRegistration().extent(0), 0);
+    // Without an explicit CacheDependencies, the unweighted dependency is cached (default Yes)
+    TEST_EQUALITY(weighted_basis_values.getBasisValuesForPhalanxEvaluatorRegistration().extent(0), num_cells);
 
-    // The runtime default applies to getters that do not take CacheDependencies
-    setDefaultCacheDependencies(CacheDependencies::Yes);
+    // Changing the runtime default changes getters that do not take CacheDependencies
+    setDefaultCacheDependencies(CacheDependencies::No);
     {
       panzer::BasisValues2<double> toggled_basis_values;
       toggled_basis_values.setupUniform(basis,
@@ -267,9 +267,9 @@ namespace panzer {
                                         int_values.getJacobianInverse(CacheValues::No));
       toggled_basis_values.setWeightedMeasure(int_values.getWeightedMeasure(CacheValues::No));
       toggled_basis_values.getBasisValues(WeightBasis::Yes, CacheValues::Yes, ForceRecompute::Yes);
-      TEST_EQUALITY(toggled_basis_values.getBasisValuesForPhalanxEvaluatorRegistration().extent(0), num_cells);
+      TEST_EQUALITY(toggled_basis_values.getBasisValuesForPhalanxEvaluatorRegistration().extent(0), 0);
     }
-    setDefaultCacheDependencies(CacheDependencies::No);
+    setDefaultCacheDependencies(CacheDependencies::Yes);
 
     panzer::BasisValues2<double> weighted_basis_values_without_dependencies;
     weighted_basis_values_without_dependencies.setupUniform(basis,

@@ -465,10 +465,12 @@ getBasisValues(const panzer::BasisDescriptor & basis_description,
 
     biv = Teuchos::rcp(new BasisValues2<double>());
 
+    // Cache the Jacobian first so the determinant and inverse reuse it
+    const auto jacobian = iv.getJacobian();
     if(integration_description.getType() == IntegrationDescriptor::VOLUME)
-      biv->setupUniform(bir, iv.getUniformCubaturePointsRef(), iv.getJacobian(), iv.getJacobianDeterminant(), iv.getJacobianInverse());
+      biv->setupUniform(bir, iv.getUniformCubaturePointsRef(), jacobian, iv.getJacobianDeterminant(), iv.getJacobianInverse());
     else
-      biv->setup(bir, iv.getCubaturePointsRef(), iv.getJacobian(), iv.getJacobianDeterminant(), iv.getJacobianInverse());
+      biv->setup(bir, iv.getCubaturePointsRef(), jacobian, iv.getJacobianDeterminant(), iv.getJacobianInverse());
 
     if(not options_.orientations_.is_null()){
       std::vector<Intrepid2::Orientation> workset_orientations;
