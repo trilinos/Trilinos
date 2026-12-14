@@ -44,7 +44,7 @@ void testIdentifierModel(std::string fname, zgno_t xdim, zgno_t ydim, zgno_t zdi
   //////////////////////////////////////////////////////////////
   // Use an Tpetra::CrsMatrix for the user data.
   //////////////////////////////////////////////////////////////
-  typedef Tpetra::CrsMatrix<zscalar_t, zlno_t, zgno_t> tcrsMatrix_t;
+  typedef Tpetra::CrsMatrix<zscalar_t, zlno_t, zgno_t> tcrsMatrixDefNode_t;
 
   UserInputForTests *uinput;
   if (fname.size() > 0)
@@ -52,7 +52,7 @@ void testIdentifierModel(std::string fname, zgno_t xdim, zgno_t ydim, zgno_t zdi
   else
     uinput = new UserInputForTests(xdim,ydim,zdim,string(""),comm, true, true);
 
-  RCP<tcrsMatrix_t > M = uinput->getUITpetraCrsMatrix();
+  RCP<tcrsMatrixDefNode_t > M = uinput->getUITpetraCrsMatrix();
   zlno_t nLocalIds = M->getLocalNumRows();
   zgno_t nGlobalIds =  M->getGlobalNumRows();
 
@@ -63,18 +63,18 @@ void testIdentifierModel(std::string fname, zgno_t xdim, zgno_t ydim, zgno_t zdi
   // Create an IdentifierModel with this input
   //////////////////////////////////////////////////////////////
 
-  typedef Zoltan2::XpetraCrsMatrixAdapter<tcrsMatrix_t> adapter_t;
-  typedef Zoltan2::MatrixAdapter<tcrsMatrix_t> base_adapter_t;
+  typedef Zoltan2::XpetraCrsMatrixAdapter<tcrsMatrixDefNode_t> adapter_t;
+  typedef Zoltan2::MatrixAdapter<tcrsMatrixDefNode_t> base_adapter_type;
   typedef Zoltan2::StridedData<zlno_t, zscalar_t> input_t;
 
   RCP<const adapter_t> ia = Teuchos::rcp(new adapter_t(M));
 
-  Zoltan2::IdentifierModel<base_adapter_t> *model = NULL;
-  RCP<const base_adapter_t> base_ia =
-                            Teuchos::rcp_dynamic_cast<const base_adapter_t>(ia);
+  Zoltan2::IdentifierModel<base_adapter_type> *model = NULL;
+  RCP<const base_adapter_type> base_ia =
+                            Teuchos::rcp_dynamic_cast<const base_adapter_type>(ia);
 
   try{
-    model = new Zoltan2::IdentifierModel<base_adapter_t>(
+    model = new Zoltan2::IdentifierModel<base_adapter_type>(
       base_ia, env, comm, modelFlags);
   }
   catch (std::exception &e){
@@ -136,8 +136,8 @@ void testIdentifierModel(std::string fname, zgno_t xdim, zgno_t ydim, zgno_t zdi
     }
   }
 
-  Kokkos::View<const zgno_t*, typename tcrsMatrix_t::device_type> gidsKokkos;
-  Kokkos::View<zscalar_t **, typename tcrsMatrix_t::device_type> wgtsKokkos;
+  Kokkos::View<const zgno_t*, typename tcrsMatrixDefNode_t::device_type> gidsKokkos;
+  Kokkos::View<zscalar_t **, typename tcrsMatrixDefNode_t::device_type> wgtsKokkos;
 
   model->getIdentifierListKokkos(gidsKokkos, wgtsKokkos);
 

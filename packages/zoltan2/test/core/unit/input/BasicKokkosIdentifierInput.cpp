@@ -22,8 +22,6 @@ int main(int narg, char *arg[]) {
   Tpetra::ScopeGuard tscope(&narg, &arg);
   Teuchos::RCP<const Teuchos::Comm<int> > comm = Tpetra::getDefaultComm();
 
-  typedef Zoltan2::BasicUserTypes<zscalar_t, zlno_t, zgno_t> userTypes_t;
-
   int rank = comm->getRank();
   int nprocs = comm->getSize();
   int fail = 0, gfail = 0;

@@ -39,7 +39,6 @@ int main(int narg, char *arg[]) {
     weights[i*nWeights + 1] = (nprocs-rank) / (i+1);
   }
 
-  typedef Zoltan2::BasicUserTypes<zscalar_t, zlno_t, zgno_t> userTypes_t;
   std::vector<const zscalar_t *> weightValues;
   std::vector<int> strides;
 

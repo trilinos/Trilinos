@@ -40,7 +40,6 @@ using Teuchos::rcp_dynamic_cast;
 
 using simpleUser_t = Zoltan2::BasicUserTypes<zscalar_t, zlno_t, zgno_t>;
 
-using tcrsMatrix_t = Tpetra::CrsMatrix<zscalar_t, zlno_t, zgno_t, znode_t>;
 using trowMatrix_t = Tpetra::RowMatrix<zscalar_t, zlno_t, zgno_t, znode_t>;
 using tmap_t = Tpetra::Map<zlno_t, zgno_t, znode_t>;
 
