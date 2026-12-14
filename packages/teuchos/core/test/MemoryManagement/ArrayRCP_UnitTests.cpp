@@ -620,7 +620,15 @@ TEUCHOS_UNIT_TEST_TEMPLATE_1_DECL( ArrayRCP, construct_n, T )
 TEUCHOS_UNIT_TEST_TEMPLATE_1_DECL( ArrayRCP, assignSelf, T )
 {
   ArrayRCP<T> a_arcp;
+  // self-assignment is on purpose
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wself-assign-overloaded"
+#endif
   a_arcp = a_arcp;
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
 }
 
 

@@ -70,7 +70,7 @@ alltoAllImpl (const T sendBuf[],
     }
   } else { // It's an MpiComm.  Invoke MPI directly.
     MPI_Comm rawMpiComm = * (mpiComm->getRawMpiComm ());
-    T t;
+    T t = T();
     MPI_Datatype rawMpiType = MpiTypeTraits<T>::getType (t);
 
     int err = MPI_SUCCESS;
@@ -120,7 +120,7 @@ alltoAllvImpl (const T sendBuf[],
     }
   } else { // It's an MpiComm.  Invoke MPI directly.
     MPI_Comm rawMpiComm = * (mpiComm->getRawMpiComm ());
-    T t;
+    T t = T();
     MPI_Datatype rawMpiType = MpiTypeTraits<T>::getType (t);
 
     int err = MPI_SUCCESS;
@@ -182,7 +182,7 @@ reduceAllImpl (const Comm<int>& comm,
   } else { // It's an MpiComm.  Invoke MPI directly.
     MPI_Op rawMpiOp = ::Teuchos::Details::getMpiOpForEReductionType (reductType);
     MPI_Comm rawMpiComm = * (mpiComm->getRawMpiComm ());
-    T t;
+    T t = T();
     MPI_Datatype rawMpiType = MpiTypeTraits<T>::getType (t);
 
     int err = MPI_SUCCESS;
@@ -246,7 +246,7 @@ gatherImpl (const T sendBuf[],
     }
   } else { // It's an MpiComm.  Invoke MPI directly.
     MPI_Comm rawMpiComm = * (mpiComm->getRawMpiComm ());
-    T t;
+    T t = T();
     MPI_Datatype rawMpiType = MpiTypeTraits<T>::getType (t);
     const int err = MPI_Gather (const_cast<T*> (sendBuf), sendCount, rawMpiType,
                                 recvBuf, recvCount, rawMpiType,
@@ -300,7 +300,7 @@ scatterImpl (const T sendBuf[],
     }
   } else { // It's an MpiComm.  Invoke MPI directly.
     MPI_Comm rawMpiComm = * (mpiComm->getRawMpiComm ());
-    T t;
+    T t = T();
     MPI_Datatype rawMpiType = MpiTypeTraits<T>::getType (t);
     const int err =
       MPI_Scatter (const_cast<T*> (sendBuf), sendCount, rawMpiType,
@@ -348,7 +348,7 @@ scattervImpl (const T sendBuf[],
     }
   } else { // It's an MpiComm.  Invoke MPI directly.
     MPI_Comm rawMpiComm = * (mpiComm->getRawMpiComm ());
-    T t;
+    T t = T();
     MPI_Datatype rawMpiType = MpiTypeTraits<T>::getType (t);
     const int err =
       MPI_Scatterv (const_cast<T*> (sendBuf), sendCounts, displs, rawMpiType,
@@ -404,7 +404,7 @@ reduceImpl (const T sendBuf[],
   } else { // It's an MpiComm.  Invoke MPI directly.
     MPI_Op rawMpiOp = ::Teuchos::Details::getMpiOpForEReductionType (reductType);
     MPI_Comm rawMpiComm = * (mpiComm->getRawMpiComm ());
-    T t;
+    T t = T();
     MPI_Datatype rawMpiType = MpiTypeTraits<T>::getType (t);
     const int err = MPI_Reduce (const_cast<T*> (sendBuf), recvBuf, count,
                                 rawMpiType, rawMpiOp, root, rawMpiComm);
@@ -465,7 +465,7 @@ gathervImpl (const T sendBuf[],
     }
   } else { // It's an MpiComm.  Invoke MPI directly.
     MPI_Comm rawMpiComm = * (mpiComm->getRawMpiComm ());
-    T t;
+    T t = T();
     MPI_Datatype rawMpiType = MpiTypeTraits<T>::getType (t);
     const int err = MPI_Gatherv (const_cast<T*> (sendBuf),
                                  sendCount,
@@ -583,7 +583,7 @@ ireceiveImpl (const Comm<int>& comm,
   }
   else { // It's an MpiComm.  Invoke MPI directly.
     MPI_Comm rawComm = * (mpiComm->getRawMpiComm ());
-    T t;
+    T t = T();
     MPI_Datatype rawType = MpiTypeTraits<T>::getType (t);
     T* rawRecvBuf = recvBuffer.getRawPtr ();
     const int count = as<int> (recvBuffer.size ());
@@ -652,7 +652,7 @@ ireceiveImpl (const ArrayRCP<T>& recvBuffer,
   }
   else { // It's an MpiComm.  Invoke MPI directly.
     MPI_Comm rawComm = * (mpiComm->getRawMpiComm ());
-    T t;
+    T t = T();
     MPI_Datatype rawType = MpiTypeTraits<T>::getType (t);
     T* rawRecvBuf = recvBuffer.getRawPtr ();
     const int count = as<int> (recvBuffer.size ());
@@ -762,7 +762,7 @@ sendImpl (const Comm<int>& comm,
     TEUCHOS_COMM_TIME_MONITOR(
     "Teuchos::sendImpl<" << TypeNameTraits<T>::name () << ">");
     MPI_Comm rawComm = * (mpiComm->getRawMpiComm ());
-    T t;
+    T t = T();
     MPI_Datatype rawType = MpiTypeTraits<T>::getType (t);
     T* rawBuf = const_cast<T*> (sendBuffer);
     const int tag = mpiComm->getTag ();
@@ -817,7 +817,7 @@ sendImpl (const T sendBuffer[],
     TEUCHOS_COMM_TIME_MONITOR(
     "Teuchos::sendImpl<" << TypeNameTraits<T>::name () << ">");
     MPI_Comm rawComm = * (mpiComm->getRawMpiComm ());
-    T t;
+    T t = T();
     MPI_Datatype rawType = MpiTypeTraits<T>::getType (t);
     T* rawBuf = const_cast<T*> (sendBuffer);
     const int err = MPI_Send (rawBuf, count, rawType, destRank, tag, rawComm);
@@ -914,7 +914,7 @@ isendImpl (const ArrayRCP<const T>& sendBuffer,
     "Teuchos::isendImpl<" << TypeNameTraits<T>::name () << ">");
 
     MPI_Comm rawComm = * (mpiComm->getRawMpiComm ());
-    T t;
+    T t = T();
     MPI_Datatype rawType = MpiTypeTraits<T>::getType (t);
     // MPI promises not to modify the send buffer; the const_cast
     // merely ensures compatibilty with C89, which does not have a

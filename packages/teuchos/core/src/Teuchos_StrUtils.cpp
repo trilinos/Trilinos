@@ -75,14 +75,12 @@ Array<Array<std::string> > StrUtils::tokenizeFile(std::istream& is, char comment
   Array<std::string> lines = readFile(is, comment);
   rtn.reserve(lines.length());
 
-  int count = 0;
   for (int i=0; i<lines.length(); i++)
   {
     if (lines[i].length() == 0) continue;
     Array<std::string> tokens = stringTokenizer(lines[i]);
     if (tokens.length() == 0) continue;
     rtn.append(tokens);
-    count++;
   }
 
   return rtn;
