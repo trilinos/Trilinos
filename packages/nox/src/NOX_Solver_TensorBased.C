@@ -802,7 +802,7 @@ NOX::Solver::TensorBased::implementGlobalStrategy(NOX::Abstract::Group& newGrp,
                       double& in_stepSize,
                       const NOX::Solver::Generic& s)
 {
-  bool ok;
+  bool ok = false;
   counter->incrementNumLineSearches();
   isNewtonDirection = false;
   NOX::Abstract::Vector& searchDirection = *tensorVecPtr;
