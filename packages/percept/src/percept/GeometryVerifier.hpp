@@ -38,7 +38,9 @@ using namespace shards;
       double m_badJacobian;  // default and settable value for bad jacobian
       bool m_checkLocalJacobians;
       double getEquiVol(CellTopology& cell_topo);
+#if defined(STK_BUILT_FOR_SIERRA)
       bool m_use_finite_volume;
+#endif
     public:
       GeometryVerifier(int dump=0, double badJac=0.0, bool checkLocalJacobians = true, bool use_finite_volume= false);
       bool isGeometryBad(stk::mesh::BulkData& bulk, bool printTable=false, std::vector<double> *volume_histogram=0);

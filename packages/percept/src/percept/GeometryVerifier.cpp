@@ -169,8 +169,11 @@ using namespace Intrepid2;
     typedef std::map<const char*, jacData, ltstr> jac_data_map;
 
     GeometryVerifier::GeometryVerifier(int dump, double badJac, bool checkLocalJacobians, bool use_finite_volume)
-      : m_dump(dump), m_badJacobian(badJac), m_checkLocalJacobians(checkLocalJacobians),
-        m_use_finite_volume(use_finite_volume) {}
+      : m_dump(dump), m_badJacobian(badJac), m_checkLocalJacobians(checkLocalJacobians)
+#if defined(STK_BUILT_FOR_SIERRA)
+      , m_use_finite_volume(use_finite_volume)
+#endif
+    {}
 
     double GeometryVerifier::getEquiVol(CellTopology& cell_topo)
     {
@@ -375,7 +378,7 @@ using namespace Intrepid2;
                   //continue;
                   hasGoodTopo = false;
                 }
-              
+
               
               unsigned numCubPoints = 1;
               // Rank-4 array (C,P,D,D) for the Jacobian and Rank-2 array (C,P) for its determinant
