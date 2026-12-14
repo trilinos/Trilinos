@@ -46,6 +46,7 @@ APPEND_SET(HEADERS
   BelosConfigDefs.hpp
   BelosDenseMatTester.hpp
   BelosDenseMatTraits.hpp
+  BelosDenseMatrixSolvers.hpp
   BelosDenseSolver.hpp
   BelosTeuchosDenseAdapter.hpp
   BelosKokkosDenseAdapter.hpp

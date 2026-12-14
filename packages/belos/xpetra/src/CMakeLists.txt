@@ -28,6 +28,7 @@ APPEND_SET(HEADERS
   BelosXpetraAdapterOperator.hpp
   BelosSolverFactory_Xpetra.hpp
   BelosXpetraAdapterMultiVector.hpp
+  BelosXpetraDiagOperator.hpp
   Belos_Details_Xpetra_registerSolverFactory.hpp
   )
 
