@@ -325,7 +325,7 @@ PamgenMeshAdapter<User>::PamgenMeshAdapter(const Comm<int> &comm,
 {
   using Teuchos::as;
 
-  int error = 0;
+  [[maybe_unused]] int error = 0;
   char title[100];
   int exoid = 0;
   int num_elem_blk, num_node_sets, num_side_sets;

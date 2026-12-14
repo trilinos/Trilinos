@@ -303,7 +303,7 @@ void PamgenMesh::storeMesh()
   int j;
   int b;
   char * cdum = NULL;
-  int error = 0;
+  [[maybe_unused]] int error = 0;
   int id = 0;
   
   this->bptr[0] = this->buffer[0];

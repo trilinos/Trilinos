@@ -42,7 +42,6 @@ typedef Zoltan2::BasicUserTypes<zscalar_t, zlno_t, zgno_t> user_t;
 typedef Zoltan2::BasicIdentifierAdapter<user_t> basic_idInput_t;
 
 // for testing graph adapter
-typedef Tpetra::CrsGraph<zlno_t, zgno_t, znode_t> tcrsGraph_t;
 typedef Zoltan2::XpetraCrsGraphAdapter<tcrsGraph_t, user_t> graph_idInput_t;
 
 // creates this so we can run the test suite over BasicIdentifierAdapter

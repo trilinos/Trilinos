@@ -216,7 +216,6 @@ int main(int narg, char *arg[]){
 
     Tpetra::ScopeGuard tscope(&narg, &arg);
 
-    typedef Tpetra::MultiVector<zscalar_t, zlno_t, zgno_t, znode_t> tMVector_t;
     typedef Zoltan2::XpetraMultiVectorAdapter<tMVector_t> inputAdapter_t;
     typedef inputAdapter_t::part_t part_t;
 
