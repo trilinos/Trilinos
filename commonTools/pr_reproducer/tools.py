@@ -95,7 +95,7 @@ def parse_workflow(workflow_file, pr_number):
                 extraArgs = withBlock["extra-pr-driver-args"].split("=")
                 if len(extraArgs) > 0 and extraArgs[0] == "--extra-configure-args":
                     cmake_extra_args = "=".join(extraArgs[1:])
-                    cmake_extra_args = cmake_extra_args.replace("${GITHUB_WORKSPACE}", "/workspace/trilinos/source").replace(";", " ")
+                    cmake_extra_args = cmake_extra_args.replace("${GITHUB_WORKSPACE}", "/workspace/trilinos/source")
             if "skip-create-packageenables" in withBlock:
                 skipPackageEnables = withBlock["skip-create-packageenables"]
             else:
