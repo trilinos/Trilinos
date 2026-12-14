@@ -105,7 +105,6 @@ int main_(Teuchos::CommandLineProcessor &clp, Xpetra::UnderlyingLib &lib, int ar
   // =========================================================================
   using STS = Teuchos::ScalarTraits<SC>;
   SC zero = STS::zero(), one = STS::one();
-  using magnitude_type        = typename Teuchos::ScalarTraits<Scalar>::magnitudeType;
   using real_type             = typename STS::coordinateType;
   using RealValuedMultiVector = Xpetra::MultiVector<real_type, LO, GO, NO>;
 
@@ -603,9 +602,6 @@ int main_(Teuchos::CommandLineProcessor &clp, Xpetra::UnderlyingLib &lib, int ar
                                                                                coordinates->getNumVectors());
   regionCoordinates->doImport(*coordinates, *coordImporter, Xpetra::INSERT);
   regionCoordinates->replaceMap(regCoordMap);
-
-  using Tpetra_CrsMatrix   = Tpetra::CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
-  using Tpetra_MultiVector = Tpetra::MultiVector<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
 
   /* Stuff for multi-level algorithm
    *

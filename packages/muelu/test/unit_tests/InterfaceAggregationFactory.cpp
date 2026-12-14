@@ -36,7 +36,6 @@ stridedDofMapHelper(
     GlobalOrdinal dofsPerNode) {
   using GO = GlobalOrdinal;
   using LO = LocalOrdinal;
-  using NO = Node;
   using Teuchos::ArrayView;
   using Teuchos::RCP;
 

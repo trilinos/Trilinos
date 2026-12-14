@@ -904,7 +904,7 @@ void TentativePFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   GO qctr                    = 0;  // for indexing into Ptent data vectors
   const Map& nonUniqueMapRef = *nonUniqueMap;
 
-  size_t total_nnz_count = 0;
+  // size_t total_nnz_count = 0;
 
   for (GO agg = 0; agg < numAggs; ++agg) {
     LO myAggSize = aggStart[agg + 1] - aggStart[agg];
@@ -1046,7 +1046,7 @@ void TentativePFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
               localColPtr[nnz]  = agg * NSDim + k;
               globalColPtr[nnz] = coarseMapRef.getGlobalElement(localColPtr[nnz]);
               valPtr[nnz]       = localQR(j, k);
-              ++total_nnz_count;
+              // ++total_nnz_count;
               ++nnz;
             }
           } catch (...) {

@@ -190,7 +190,7 @@ void CombinePFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::BuildP(Level& f
   Teuchos::ArrayRCP<LocalOrdinal> comboPCols(nnzCombo);
   Teuchos::ArrayRCP<Scalar> comboPVals(nnzCombo);
 
-  size_t nnzCnt = 0, nrowCntFromPrevBlks = 0, ncolCntFromPrevBlks = 0;
+  size_t nnzCnt = 0, nrowCntFromPrevBlks = 0;  // , ncolCntFromPrevBlks = 0;
   LO maxNzPerRow = 0;
   for (int j = 0; j < nBlks; j++) {
     // grab csr pointers for individual blocks of P
@@ -230,7 +230,7 @@ void CombinePFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::BuildP(Level& f
       }
 
       nrowCntFromPrevBlks += Teuchos::as<size_t>((arrayOfMatrices[j])->getRowMap()->getLocalNumElements());
-      ncolCntFromPrevBlks += DomMapSizePerBlk[j];  // rst: check this
+      // ncolCntFromPrevBlks += DomMapSizePerBlk[j];  // rst: check this
     }
   }
   comboPRowPtr[nComboRowMap] = nnzCnt;

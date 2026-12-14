@@ -84,7 +84,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IndexManager_kokkos, IndexManager, Scalar, Loc
                                                                         coarseRate));
 
   using execution_space = typename IndexManager_kokkos::execution_space;
-  using memory_space    = typename IndexManager_kokkos::memory_space;
   using device_type     = typename IndexManager_kokkos::device_type;
 
   Kokkos::fence();

@@ -157,7 +157,6 @@ void GSIterate(RCP<Teuchos::ParameterList> smootherParams,
 
     // update the solution and the residual
 
-    using MT               = typename Teuchos::ScalarTraits<SC>::magnitudeType;
     RCP<Vector> delta      = VectorFactory::Build(regionMats->getRowMap(), true);
     ArrayRCP<SC> ldelta    = delta->getDataNonConst(0);
     ArrayRCP<SC> OneregX   = regX->getDataNonConst(0);

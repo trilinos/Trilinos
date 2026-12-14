@@ -199,7 +199,7 @@ void HybridAggregationFactory<LocalOrdinal, GlobalOrdinal, Node>::
   FactoryMonitor m(*this, "Build", currentLevel);
 
   RCP<Teuchos::FancyOStream> out;
-  if (const char* dbg = std::getenv("MUELU_HYBRIDAGGREGATION_DEBUG")) {
+  if (std::getenv("MUELU_HYBRIDAGGREGATION_DEBUG") != nullptr) {
     out = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
     out->setShowAllFrontMatter(false).setShowProcRank(true);
   } else {
@@ -404,7 +404,7 @@ void HybridAggregationFactory<LocalOrdinal, GlobalOrdinal, Node>::
   FactoryMonitor m(*this, "BuildInterfaceAggregates", currentLevel);
 
   RCP<Teuchos::FancyOStream> out;
-  if (const char* dbg = std::getenv("MUELU_HYBRIDAGGREGATION_DEBUG")) {
+  if (std::getenv("MUELU_HYBRIDAGGREGATION_DEBUG") != nullptr) {
     out = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
     out->setShowAllFrontMatter(false).setShowProcRank(true);
   } else {

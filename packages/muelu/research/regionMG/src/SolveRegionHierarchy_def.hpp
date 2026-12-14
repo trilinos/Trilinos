@@ -279,12 +279,11 @@ void RegionMgCycleAdapter(const std::string cycleType,
   using NO = Node;
   using SC = Scalar;
 
-  using Level         = MueLu::Level;
-  using Map           = Xpetra::Map<LO, GO, NO>;
-  using Import        = Xpetra::Import<LO, GO, NO>;
-  using Matrix        = Xpetra::Matrix<SC, LO, GO, NO>;
-  using Vector        = Xpetra::Vector<SC, LO, GO, NO>;
-  using VectorFactory = Xpetra::VectorFactory<SC, LO, GO, NO>;
+  using Level  = MueLu::Level;
+  using Map    = Xpetra::Map<LO, GO, NO>;
+  using Import = Xpetra::Import<LO, GO, NO>;
+  using Matrix = Xpetra::Matrix<SC, LO, GO, NO>;
+  using Vector = Xpetra::Vector<SC, LO, GO, NO>;
 
   // Extract some info from the hierarchy
   // to convert vectors from composite to regional and back
@@ -483,8 +482,6 @@ void solveCompositeProblemPCG(const double tol, const bool scaleResidualHist, co
   using SC = Scalar;
 
   using Map           = Xpetra::Map<LO, GO, NO>;
-  using Import        = Xpetra::Import<LO, GO, NO>;
-  using Matrix        = Xpetra::Matrix<SC, LO, GO, NO>;
   using Vector        = Xpetra::Vector<SC, LO, GO, NO>;
   using VectorFactory = Xpetra::VectorFactory<SC, LO, GO, NO>;
 
@@ -615,8 +612,6 @@ void solveCompositeProblemRichardson(const double tol, const bool scaleResidualH
   using SC = Scalar;
 
   using Map           = Xpetra::Map<LO, GO, NO>;
-  using Import        = Xpetra::Import<LO, GO, NO>;
-  using Matrix        = Xpetra::Matrix<SC, LO, GO, NO>;
   using Vector        = Xpetra::Vector<SC, LO, GO, NO>;
   using VectorFactory = Xpetra::VectorFactory<SC, LO, GO, NO>;
 

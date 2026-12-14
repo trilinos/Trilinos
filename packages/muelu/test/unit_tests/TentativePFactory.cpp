@@ -409,12 +409,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TentativePFactory, ConstantColumnSum, Scalar, 
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
 
-  using TST                   = Teuchos::ScalarTraits<SC>;
-  using magnitude_type        = typename TST::magnitudeType;
-  using TMT                   = Teuchos::ScalarTraits<magnitude_type>;
-  using real                  = typename TST::coordinateType;
-  using RealValuedMultiVector = Xpetra::MultiVector<real, LO, GO, NO>;
-  using test_factory          = TestHelpers::TestFactory<SC, LO, GO, NO>;
+  using test_factory = TestHelpers::TestFactory<SC, LO, GO, NO>;
 
   out << "version: " << MueLu::Version() << std::endl;
   out << "Test option that skips local QR factorizations & uses constant column sum" << std::endl;

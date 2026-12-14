@@ -80,8 +80,7 @@ void OnePtAggregationAlgorithm<LocalOrdinal, GlobalOrdinal, Node>::
                     Aggregates& aggregates,
                     typename AggregationAlgorithmBase<LocalOrdinal, GlobalOrdinal, Node>::AggStatType& aggstat,
                     LO& numNonAggregatedNodes) const {
-  using device_type     = typename LWGraph_kokkos::device_type;
-  using execution_space = typename LWGraph_kokkos::execution_space;
+  using device_type = typename LWGraph_kokkos::device_type;
 
   Monitor m(*this, "BuildAggregates");
 

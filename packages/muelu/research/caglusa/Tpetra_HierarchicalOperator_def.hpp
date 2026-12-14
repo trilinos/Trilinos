@@ -85,12 +85,9 @@ template <class Scalar,
 Teuchos::RCP<Tpetra::CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node> >
 constructSubMatrix(const Teuchos::RCP<Tpetra::CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node> >& A,
                    std::pair<LocalOrdinal, LocalOrdinal> lid_range) {
-  using crs_matrix        = Tpetra::CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
-  using local_graph_type  = typename crs_matrix::local_graph_device_type;
-  using local_matrix_type = typename crs_matrix::local_matrix_device_type;
-  using row_ptr_type      = typename local_graph_type::row_map_type::non_const_type;
-  using col_idx_type      = typename local_graph_type::entries_type::non_const_type;
-  using vals_type         = typename local_matrix_type::values_type;
+  using crs_matrix       = Tpetra::CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
+  using local_graph_type = typename crs_matrix::local_graph_device_type;
+  using row_ptr_type     = typename local_graph_type::row_map_type::non_const_type;
 
   auto lclA = A->getLocalMatrixDevice();
 
@@ -573,7 +570,6 @@ Teuchos::RCP<HierarchicalOperator<Scalar, LocalOrdinal, GlobalOrdinal, Node> >
   Teuchos::TimeMonitor tM(*Teuchos::TimeMonitor::getNewTimer(std::string("Galerkin product")));
 
   // H_c = P^T * H * P
-  using lo_vec_type   = typename blocked_map_type::lo_vec_type;
   using vec_type      = typename Tpetra::Vector<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
   using MagnitudeType = typename Teuchos::ScalarTraits<Scalar>::magnitudeType;
   using Teuchos::RCP;

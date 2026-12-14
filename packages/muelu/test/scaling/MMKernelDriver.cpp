@@ -1282,7 +1282,7 @@ int main_(Teuchos::CommandLineProcessor &clp, Xpetra::UnderlyingLib &lib, int ar
     if (!my_experiments.empty()) {
       std::vector<double> mem_dummy;
       double prior_fnorm = std::numeric_limits<double>::max();
-      int fnorm_failures = 0;
+      // int fnorm_failures = 0;
 
       globalTimeMonitor = rcp(new TimeMonitor(*TimeMonitor::getNewTimer("Kernels Total Time")));
       for (int i = 0; i < nrepeat; i++) {
@@ -1384,7 +1384,7 @@ int main_(Teuchos::CommandLineProcessor &clp, Xpetra::UnderlyingLib &lib, int ar
                   << "Current Fnorm: " << current_fnorm << ", Difference from Prior: "
                   << std::abs(prior_fnorm - current_fnorm)
                   << std::endl;
-              fnorm_failures++;
+              // fnorm_failures++;
             }
             prior_fnorm = current_fnorm;
           }

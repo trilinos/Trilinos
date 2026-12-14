@@ -35,9 +35,8 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(AmalgamationInfo_kokkos, Constructor, Scalar, 
   LO nStridedOffset   = 0;              // DOF offset for strided block id "blockid" (default = 0)
   LO stridedblocksize = fullblocksize;  // size of strided block id "blockid" (default = fullblocksize, only if blockid!=-1 stridedblocksize <= fullblocksize)
 
-  const GO nx        = 199;
-  using test_factory = TestHelpers_kokkos::TestFactory<SC, LO, GO, NO>;
-  RCP<Matrix> A      = TestHelpers_kokkos::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx);
+  const GO nx   = 199;
+  RCP<Matrix> A = TestHelpers_kokkos::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx);
 
   RCP<AmalgamationInfo> amalgamationData;
   RCP<Array<LO> > theRowTranslation = rcp(new Array<LO>);
@@ -87,9 +86,8 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(AmalgamationInfo_kokkos, UnamalgateAggregate, 
   LO nStridedOffset   = 0;              // DOF offset for strided block id "blockid" (default = 0)
   LO stridedblocksize = fullblocksize;  // size of strided block id "blockid" (default = fullblocksize, only if blockid!=-1 stridedblocksize <= fullblocksize)
 
-  const GO nx        = 199;
-  using test_factory = TestHelpers_kokkos::TestFactory<SC, LO, GO, NO>;
-  RCP<Matrix> A      = TestHelpers_kokkos::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx);
+  const GO nx   = 199;
+  RCP<Matrix> A = TestHelpers_kokkos::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx);
 
   RCP<AmalgamationInfo> amalgamationData;
   RCP<Array<LO> > theRowTranslation = rcp(new Array<LO>);

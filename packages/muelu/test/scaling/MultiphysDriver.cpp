@@ -156,7 +156,6 @@ BuildProblem(const Teuchos::RCP<const Teuchos::Comm<int>>& comm,
 #else
   using Matrix           = Xpetra::Matrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
   using BlockedCrsMatrix = Xpetra::BlockedCrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
-  using BlockedMap       = Xpetra::BlockedMap<LocalOrdinal, GlobalOrdinal, Node>;
   using Map              = Xpetra::Map<LocalOrdinal, GlobalOrdinal, Node>;
   using real_type        = typename Teuchos::ScalarTraits<Scalar>::magnitudeType;
   using CoordMV          = Xpetra::MultiVector<real_type, LocalOrdinal, GlobalOrdinal, Node>;

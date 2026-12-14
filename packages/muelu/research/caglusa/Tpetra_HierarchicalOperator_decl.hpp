@@ -82,8 +82,6 @@ class HierarchicalOperator : public Tpetra::OperatorWithDiagonal<Scalar, LocalOr
   using nonconst_local_inds_host_view_type =
       typename row_matrix_type::nonconst_local_inds_host_view_type;
 
-  using global_inds_device_view_type =
-      typename row_matrix_type::global_inds_device_view_type;
   using global_inds_host_view_type =
       typename row_matrix_type::global_inds_host_view_type;
   using nonconst_global_inds_host_view_type =

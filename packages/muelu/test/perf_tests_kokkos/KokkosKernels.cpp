@@ -81,7 +81,6 @@ template <class scalar_type, class local_ordinal_type, class device_type>
 void kernel_coalesce_drop_device(KokkosSparse::CrsMatrix<scalar_type, local_ordinal_type, device_type> A) {
   typedef KokkosSparse::CrsMatrix<scalar_type, local_ordinal_type, device_type> local_matrix_type;
   typedef KokkosKernels::ArithTraits<scalar_type> ATS;
-  typedef typename ATS::mag_type magnitude_type;
   typedef Kokkos::View<bool*, device_type> boundary_nodes_type;
 
   auto numRows = A.numRows();
@@ -199,7 +198,6 @@ void kernel_coalesce_drop_device(KokkosSparse::CrsMatrix<scalar_type, local_ordi
 
 template <class scalar_type, class local_ordinal_type, class device_type>
 void kernel_coalesce_drop_serial(KokkosSparse::CrsMatrix<scalar_type, local_ordinal_type, device_type> A) {
-  typedef KokkosSparse::CrsMatrix<scalar_type, local_ordinal_type, device_type> local_matrix_type;
   typedef KokkosKernels::ArithTraits<scalar_type> ATS;
   typedef typename ATS::mag_type magnitude_type;
   typedef Kokkos::View<bool*, device_type> boundary_nodes_type;
@@ -207,8 +205,6 @@ void kernel_coalesce_drop_serial(KokkosSparse::CrsMatrix<scalar_type, local_ordi
   auto numRows = A.numRows();
 
   scalar_type eps = 0.05;
-
-  typedef Kokkos::RangePolicy<typename local_matrix_type::execution_space> RangePolicy;
 
   // Stage 0: detect Dirichlet rows
   boundary_nodes_type boundaryNodes("boundaryNodes", numRows);

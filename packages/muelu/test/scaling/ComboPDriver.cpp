@@ -275,7 +275,6 @@ int main_(Teuchos::CommandLineProcessor& clp, Xpetra::UnderlyingLib lib, int arg
   using NO = Node;
 
   using STS                   = Teuchos::ScalarTraits<SC>;
-  using Magnitude             = typename STS::magnitudeType;
   using Coordinate            = typename Teuchos::ScalarTraits<SC>::coordinateType;
   using RealValuedMultiVector = Xpetra::MultiVector<Coordinate, LO, GO, NO>;
 

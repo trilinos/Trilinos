@@ -39,17 +39,10 @@ int main(int argc, char *argv[]) {
 
   typedef Tpetra::Vector<SC, LO, GO, NO> TVEC;
   typedef Tpetra::MultiVector<SC, LO, GO, NO> TMV;
-  typedef Tpetra::CrsMatrix<SC, LO, GO, NO> TCRS;
-  typedef Xpetra::CrsMatrix<SC, LO, GO, NO> XCRS;
-  typedef Xpetra::TpetraCrsMatrix<SC, LO, GO, NO> XTCRS;
-  typedef Xpetra::Matrix<SC, LO, GO, NO> XMAT;
-  typedef Xpetra::CrsMatrixWrap<SC, LO, GO, NO> XWRAP;
   typedef typename Teuchos::ScalarTraits<SC>::magnitudeType real_type;
   typedef Xpetra::MultiVector<real_type, LO, GO, NO> RealValuedMultiVector;
 
   typedef Belos::OperatorT<TMV> TOP;
-  typedef Belos::OperatorTraits<SC, TMV, TOP> TOPT;
-  typedef Belos::MultiVecTraits<SC, TMV> TMVT;
   typedef Belos::LinearProblem<SC, TMV, TOP> TProblem;
   typedef Belos::SolverManager<SC, TMV, TOP> TBelosSolver;
   typedef Belos::BlockGmresSolMgr<SC, TMV, TOP> TBelosGMRES;

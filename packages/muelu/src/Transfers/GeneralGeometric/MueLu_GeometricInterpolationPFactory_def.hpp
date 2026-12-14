@@ -91,7 +91,7 @@ void GeometricInterpolationPFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
 
   // Set debug outputs based on environment variable
   RCP<Teuchos::FancyOStream> out;
-  if (const char* dbg = std::getenv("MUELU_GEOMETRICINTERPOLATIONPFACTORY_DEBUG")) {
+  if (std::getenv("MUELU_GEOMETRICINTERPOLATIONPFACTORY_DEBUG") != nullptr) {
     out = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
     out->setShowAllFrontMatter(false).setShowProcRank(true);
   } else {
@@ -212,7 +212,7 @@ void GeometricInterpolationPFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     BuildConstantP(RCP<Matrix>& P, RCP<const CrsGraph>& prolongatorGraph, RCP<Matrix>& A) const {
   // Set debug outputs based on environment variable
   RCP<Teuchos::FancyOStream> out;
-  if (const char* dbg = std::getenv("MUELU_GEOMETRICINTERPOLATIONPFACTORY_DEBUG")) {
+  if (std::getenv("MUELU_GEOMETRICINTERPOLATIONPFACTORY_DEBUG") != nullptr) {
     out = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
     out->setShowAllFrontMatter(false).setShowProcRank(true);
   } else {
@@ -301,7 +301,7 @@ void GeometricInterpolationPFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
                  RCP<Matrix>& P) const {
   // Set debug outputs based on environment variable
   RCP<Teuchos::FancyOStream> out;
-  if (const char* dbg = std::getenv("MUELU_GEOMETRICINTERPOLATIONPFACTORY_DEBUG")) {
+  if (std::getenv("MUELU_GEOMETRICINTERPOLATIONPFACTORY_DEBUG") != nullptr) {
     out = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
     out->setShowAllFrontMatter(false).setShowProcRank(true);
   } else {
