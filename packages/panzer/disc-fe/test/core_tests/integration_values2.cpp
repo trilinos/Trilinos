@@ -312,7 +312,8 @@ namespace panzer {
     auto rebuilt_cached_jac = int_values.getJacobian(CacheValues::Yes);
     TEST_EQUALITY(rebuilt_cached_jac.extent(0), num_cells);
 
-    // Without an explicit CacheDependencies, dependencies are not cached
+    // Without an explicit CacheDependencies, getters use the runtime default (Yes)
+    TEST_ASSERT(getDefaultCacheDependencies() == CacheDependencies::Yes);
     panzer::IntegrationValues2<double> default_values("prefix_");
     default_values.setup(int_rule, node_coordinates);
     default_values.getJacobianInverse(CacheValues::Yes);
@@ -320,31 +321,30 @@ namespace panzer {
       std::ostringstream os;
       default_values.print(os);
       TEST_ASSERT(os.str().find("    jac_inv:\n") != std::string::npos);
-      TEST_ASSERT(os.str().find("    jac:\n") == std::string::npos);
-    }
-
-    panzer::IntegrationValues2<double> dependency_values("prefix_");
-    dependency_values.setup(int_rule, node_coordinates);
-    dependency_values.getJacobianInverse(CacheValues::Yes, ForceRecompute::No, CacheDependencies::Yes);
-    {
-      std::ostringstream os;
-      dependency_values.print(os);
-      TEST_ASSERT(os.str().find("    jac_inv:\n") != std::string::npos);
       TEST_ASSERT(os.str().find("    jac:\n") != std::string::npos);
     }
 
-    // The runtime default applies to getters that do not take CacheDependencies
-    TEST_ASSERT(getDefaultCacheDependencies() == CacheDependencies::No);
-    setDefaultCacheDependencies(CacheDependencies::Yes);
+    panzer::IntegrationValues2<double> no_dependency_values("prefix_");
+    no_dependency_values.setup(int_rule, node_coordinates);
+    no_dependency_values.getJacobianInverse(CacheValues::Yes, ForceRecompute::No, CacheDependencies::No);
+    {
+      std::ostringstream os;
+      no_dependency_values.print(os);
+      TEST_ASSERT(os.str().find("    jac_inv:\n") != std::string::npos);
+      TEST_ASSERT(os.str().find("    jac:\n") == std::string::npos);
+    }
+
+    // Changing the runtime default changes getters that do not take CacheDependencies
+    setDefaultCacheDependencies(CacheDependencies::No);
     {
       panzer::IntegrationValues2<double> toggled_values("prefix_");
       toggled_values.setup(int_rule, node_coordinates);
       toggled_values.getJacobianInverse(CacheValues::Yes);
       std::ostringstream os;
       toggled_values.print(os);
-      TEST_ASSERT(os.str().find("    jac:\n") != std::string::npos);
+      TEST_ASSERT(os.str().find("    jac:\n") == std::string::npos);
     }
-    setDefaultCacheDependencies(CacheDependencies::No);
+    setDefaultCacheDependencies(CacheDependencies::Yes);
 
     // Control volume Jacobians depend on the reference points
     RCP<IntegrationRule> cv_rule = rcp(new IntegrationRule(cell_data, "volume"));
