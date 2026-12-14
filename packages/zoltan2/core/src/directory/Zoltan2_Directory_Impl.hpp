@@ -20,8 +20,7 @@ namespace Zoltan2 {
 // and logging to work in the new code. This should just be debug related and
 // not impact the behavior of the code.
 #define ZOLTAN2_PRINT_INFO(proc,yo,str) \
-  printf("ZOLTAN2 (Processor %d) %s: %s\n", (proc), (yo), \
-         ((str) != NULL ? (char *)(str) : " "));
+  printf("ZOLTAN2 (Processor %d) %s: %s\n", (proc), (yo), (str));
 
 #define ZOLTAN2_TRACE(proc,where,yo,str) \
   printf("ZOLTAN (Processor %d) %s %s  %s\n", (proc), (where), (yo), \
