@@ -108,7 +108,12 @@ Teuchos::ParameterList reuseList(const std::string& subblockReuseType, bool repa
 
 /// Smoothers of the combined hierarchy to cover. Unlike Gauss-Seidel, Chebyshev uses a max eigenvalue estimate of
 /// each level's matrix, and caches it on the matrix, including on the user's combined operator on level 0.
-const std::vector<std::string> comboSmoothers{"RELAXATION", "CHEBYSHEV"};
+/// Ifpack2's Chebyshev is real-valued only.
+template <class Scalar>
+std::vector<std::string> comboSmoothers() {
+  if (Teuchos::ScalarTraits<Scalar>::isComplex) return {"RELAXATION"};
+  return {"RELAXATION", "CHEBYSHEV"};
+}
 
 void setComboSmoother(Teuchos::ParameterList& list, const std::string& smoother) {
   if (smoother != "CHEBYSHEV") return;
@@ -198,7 +203,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MultiPhys, ReuseInPlaceUpdate, Scalar, LocalOr
   const SC alpha = 0.05, beta = -0.05, sigma0 = 2.0, sigma1 = 0.5;
 
   for (const bool repartition : repartitionCases()) {
-    for (const auto& smoother : comboSmoothers) {
+    for (const auto& smoother : comboSmoothers<SC>()) {
       out << "repartition " << repartition << ", smoother " << smoother << std::endl;
       auto problem = TestHelpers::MultiPhys::BuildTwoFieldProblem<SC, LO, GO, NO>(comm, lib, nx, ny, alpha, beta);
       auto list    = reuseList("none", repartition);
@@ -268,7 +273,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MultiPhys, ReuseNewBlocks, Scalar, LocalOrdina
     std::vector<std::string> reuseTypes{"none", "S"};
     if (!repartition) reuseTypes.push_back("tP");  // "tP" requires "repartition: rebalance P and R" = false
     for (const auto& reuseType : reuseTypes)
-      for (const auto& smoother : comboSmoothers) {
+      for (const auto& smoother : comboSmoothers<SC>()) {
         out << "repartition " << repartition << ", reuse type " << reuseType << ", smoother " << smoother << std::endl;
         auto p1   = buildP1();
         auto list = reuseList(reuseType, repartition);
