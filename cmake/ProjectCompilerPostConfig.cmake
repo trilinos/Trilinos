@@ -95,6 +95,7 @@ set(explicitly_disabled_warnings
 )
 set(upcoming_warnings
     # Missing for -Wextra
+    cast-function-type
     # deprecated-copy  # lots of warnings
     implicit-fallthrough=3
     # unused-parameter  # lots of warnings
@@ -102,97 +103,13 @@ set(upcoming_warnings
 )
 set(promoted_warnings
 
-    # All the warnings set by -Wall
     all
-    address
-    aligned-new
-    array-bounds=1
-    array-compare
-    array-parameter=2
-    bool-compare
-    bool-operation
-    c++11-compat
-    c++14-compat
-    c++17compat
-    c++20compat
-    catch-value
-    char-subscripts
-    class-memaccess
-    comment
-    dangling-else
-    dangling-pointer=2
-    delete-non-virtual-dtor
-    duplicate-decl-specifier
-    enum-compare
-    enum-int-mismatch
-    format=1
-    format-contains-nul
-    format-diag
-    format-extra-args
-    format-overflow=1
-    format-truncation=1
-    format-zero-length
-    frame-address
-    implicit
-    implicit-function-declaration
-    implicit-int
-    infinite-recursion
-    init-self
-    int-in-bool-context
-    logical-not-parentheses
-    main
-    maybe-uninitialized
-    memset-elt-size
-    memset-transposed-args
-    misleading-indentation
-    mismatched-dealloc
-    mismatched-new-delete
-    missing-attributes
-    # missing-braces  # only turned on for C/ObjC by -Wall
-    multistatement-macros
-    narrowing
-    nonnull
-    nonnull-compare
-    openmp-simd
-    overloaded-virtual=1
-    packed-not-aligned
-    parentheses
-    pessimizing-move
-    pointer-sign
-    range-loop-construct
-    reorder
-    restrict
-    return-type
-    self-move
-    sequence-point
-    sign-compare
-    sizeof-array-div
-    sizeof-pointer-div
-    sizeof-pointer-memaccess
-    strict-aliasing
-    switch
-    tautological-compare
-    trigraphs
-    uninitialized
-    unknown-pragmas
-    unused
-    unused-but-set-variable
-    unused-const-variable=1
-    unused-function
-    unused-label
-    unused-local-typedefs
-    unused-value
-    unused-variable
-    use-after-free=2
-    vla-parameter
-    volatile-register-var
-    zero-length-bounds
 
     # All the warnings set by -Wextra
     # absolute-value
     alloc-size
     calloc-transposed-args
-    cast-function-type
+    # cast-function-type  # some warnings under clang
     clobbered
     dangling-reference
     # deprecated-copy
@@ -222,7 +139,7 @@ set(promoted_warnings
     # other warning flags
     aggressive-loop-optimizations
     builtin-declaration-mismatch
-    cast-align
+    # cast-align  # some warnings under clang
     div-by-zero
     format
     int-to-pointer-cast
