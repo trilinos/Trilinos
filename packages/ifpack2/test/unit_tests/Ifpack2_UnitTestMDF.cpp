@@ -13,6 +13,7 @@
 */
 
 #include <Teuchos_ConfigDefs.hpp>
+#include "Tpetra_Core.hpp"
 #include <Ifpack2_ConfigDefs.hpp>
 #include <Teuchos_UnitTestHarness.hpp>
 #include <Ifpack2_Version.hpp>
@@ -82,8 +83,10 @@ TEUCHOS_UNIT_TEST_TEMPLATE_3_DECL(Ifpack2MDF, Test0, Scalar, LocalOrdinal, Globa
 template <typename Scalar>
 inline Scalar test_mdf_reference_tol() { return 1e-8; }
 
+#ifdef HAVE_TPETRA_INST_FLOAT
 template <>
 inline float test_mdf_reference_tol<float>() { return 5e-6; }
+#endif
 
 template <size_t maxEntrPerRow, typename Scalar, typename LO, typename GO, typename Node>
 void test_mdf_reference_problem(

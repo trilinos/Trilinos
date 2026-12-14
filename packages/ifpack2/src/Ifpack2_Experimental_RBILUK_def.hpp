@@ -530,10 +530,10 @@ void RBILUK<MatrixType>::
   typedef Tpetra::Map<LO, GO, node_type> map_type;
 
   LO NumIn = 0, NumL = 0, NumU = 0;
-  bool DiagFound         = false;
-  size_t NumNonzeroDiags = 0;
-  size_t MaxNumEntries   = this->A_->getLocalMaxNumRowEntries();
-  LO blockMatSize        = blockSize_ * blockSize_;
+  bool DiagFound = false;
+  // size_t NumNonzeroDiags = 0;
+  size_t MaxNumEntries = this->A_->getLocalMaxNumRowEntries();
+  LO blockMatSize      = blockSize_ * blockSize_;
 
   // First check that the local row map ordering is the same as the local portion of the column map.
   // The extraction of the strictly lower/upper parts of A, as well as the factorization,
@@ -649,7 +649,7 @@ void RBILUK<MatrixType>::
     // Check in things for this row of L and U
 
     if (DiagFound) {
-      ++NumNonzeroDiags;
+      // ++NumNonzeroDiags;
     } else {
       for (LO jj = 0; jj < blockSize_; ++jj)
         diagValues[jj * (blockSize_ + 1)] = this->Athresh_;
