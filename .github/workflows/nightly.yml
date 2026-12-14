@@ -43,7 +43,7 @@ jobs:
       dashboard-build-name: rocm-6.2.1-openblas-0.3.28-openmpi-4.1.5-gfx90a_release_static_kokkos-integration-hip${{ case(inputs.target_branch == 'develop', '', format('_{0}', inputs.target_branch)) }}
       skip-create-packageenables: true
       extra-pr-driver-args: --extra-configure-args=-C;${GITHUB_WORKSPACE}/packages/framework/cmake-fragments/kokkos-integration/hip.cmake
-      max-cores-allowed: 128
+      max-cores-allowed: 32
       num-concurrent-tests: 8
       setup-commands: |
         source /spack/share/spack/setup-env.sh
