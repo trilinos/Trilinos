@@ -16,6 +16,7 @@ permissions:
 
 jobs:
   spack_repo_sync:
+    if: ${{ github.repository == 'trilinos/Trilinos' }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out Trilinos

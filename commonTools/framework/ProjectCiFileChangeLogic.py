@@ -96,6 +96,7 @@ class ProjectCiFileChangeLogic:
                                                                       'pre_commit_comment.yml',
                                                                       'pre_commit_run.yml',
                                                                       'scorecards.yml',
+                                                                      'snapshot-compadre.yml',
                                                                       'snapshot-kokkos.yml',
                                                                       'snapshot-rol.yml',
                                                                       'snapshot-seacas.yml',
