@@ -71,10 +71,10 @@ StridedMapFactory<LocalOrdinal, GlobalOrdinal, Node>::
   Teuchos::ArrayView<const GlobalOrdinal> dofGids = map->getLocalElementList();
 
   // determine nStridedOffset
-  size_t nStridedOffset = 0;
-  for (int j = 0; j < map->getStridedBlockId(); j++) {
-    nStridedOffset += stridingInfo[j];
-  }
+  // size_t nStridedOffset = 0;
+  // for (int j = 0; j < map->getStridedBlockId(); j++) {
+  //   nStridedOffset += stridingInfo[j];
+  // }
 
   const size_t numMyBlockDofs = (stridingInfo[stridedBlockId] * map->getLocalNumElements()) / map->getFixedBlockSize();
 
