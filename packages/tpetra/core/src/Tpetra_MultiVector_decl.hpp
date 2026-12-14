@@ -2243,7 +2243,7 @@ class MultiVector : public DistObject<Scalar, LocalOrdinal, GlobalOrdinal, Node>
                const Teuchos::EVerbosityLevel verbLevel =
                    Teuchos::Describable::verbLevel_default) const;
 
-  // Return true if and only if VectorIndex is a valid column index.
+  // Return true if and only if VectorIndex is an invalid column index.
   bool vectorIndexOutOfRange(const size_t VectorIndex) const;
 
   /// \brief Persisting view of j-th column in the given ArrayRCP.

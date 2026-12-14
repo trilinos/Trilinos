@@ -426,7 +426,7 @@ verifyNodeTsqrTmpl(std::ostream& out,
   using device_matrix_type =
       Kokkos::View<IST**, Kokkos::LayoutLeft>;
 
-  auto A_h      = getHostMatrixView(A.view());
+  // auto A_h      = getHostMatrixView(A.view());
   auto A_copy_h = getHostMatrixView(A_copy.view());
   auto Q_h      = getHostMatrixView(Q.view());
   device_matrix_type A_d;
@@ -800,7 +800,7 @@ verifyLapackTmpl(std::ostream& out,
   using device_matrix_type =
       Kokkos::View<IST**, Kokkos::LayoutLeft>;
 
-  auto A_h      = getHostMatrixView(A.view());
+  // auto A_h      = getHostMatrixView(A.view());
   auto A_copy_h = getHostMatrixView(A_copy.view());
   auto Q_h      = getHostMatrixView(Q.view());
   device_matrix_type A_d;
@@ -1067,8 +1067,8 @@ void benchmarkLapackTmpl(std::ostream& out,
   using device_matrix_type =
       Kokkos::View<IST**, Kokkos::LayoutLeft>;
 
-  auto A_h = getHostMatrixView(A.view());
-  auto Q_h = getHostMatrixView(Q.view());
+  // auto A_h = getHostMatrixView(A.view());
+  // auto Q_h = getHostMatrixView(Q.view());
   device_matrix_type A_d;
   device_matrix_type Q_d;
   if (lapack.wants_device_memory()) {
@@ -1243,8 +1243,8 @@ void benchmarkNodeTsqrTmpl(std::ostream& out,
   using device_matrix_type =
       Kokkos::View<IST**, Kokkos::LayoutLeft>;
 
-  auto A_copy_h = getHostMatrixView(A_copy.view());
-  auto Q_h      = getHostMatrixView(Q.view());
+  // auto A_copy_h = getHostMatrixView(A_copy.view());
+  // auto Q_h      = getHostMatrixView(Q.view());
   device_matrix_type A_copy_d;
   device_matrix_type Q_d;
   if (actor.wants_device_memory()) {

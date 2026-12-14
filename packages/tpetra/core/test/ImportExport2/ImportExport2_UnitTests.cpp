@@ -1994,6 +1994,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_3_DECL(ReverseImportExport, doImport, LO, GO, Scalar)
   }
 
   TEST_EQUALITY(test_err, 0);
+  TEST_EQUALITY(total_err, 0);
 }
 
 TEUCHOS_UNIT_TEST_TEMPLATE_2_DECL(Import_Util, GetPids, LO, GO) {

@@ -98,8 +98,8 @@ computeTimerResolution() {
   size_t numTrials = 1;
   double theTime;
   do {
-    const double eps = Teuchos::ScalarTraits<double>::eps();
-    double fake      = Teuchos::ScalarTraits<double>::one();
+    const double eps             = Teuchos::ScalarTraits<double>::eps();
+    [[maybe_unused]] double fake = Teuchos::ScalarTraits<double>::one();
     numTrials *= 10;
     ++count;
 
