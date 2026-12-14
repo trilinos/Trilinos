@@ -735,7 +735,7 @@ TEUCHOS_UNIT_TEST(PhalanxViewOfViews,CtorAndAssignmentWithFadData) {
   // Test the move assignment operator
   VoV vov;
   for (int i=0; i < 2; ++i) {
-    vov = std::move(createVoV());
+    vov = createVoV();
     initializeVoV(vov);
     testVoV(vov, out, success);
   }
