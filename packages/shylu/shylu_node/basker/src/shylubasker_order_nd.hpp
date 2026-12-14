@@ -367,12 +367,13 @@ namespace BaskerNS
       std::cout << std::endl << " + Calling Nested-dissection with METIS (# levels = " << num_levels << ") + " << std::endl;
     }
     Int num_doms   = pow(2.0, (double)(num_levels+1)) - 1;
-    bool run_nd_on_leaves  = Options.run_nd_on_leaves;
-    bool run_amd_on_leaves = Options.run_amd_on_leaves;
 
     #if !defined(HAVE_SHYLU_NODEBASKER_METIS)
     BASKER_ASSERT(false, ">> BASKER ASSERT: METIS is not enabled <<");
     #else
+    bool run_nd_on_leaves  = Options.run_nd_on_leaves;
+    bool run_amd_on_leaves = Options.run_amd_on_leaves;
+
     Kokkos::Timer timer_metis;
     double time_metis = 0.0;
 

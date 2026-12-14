@@ -1460,7 +1460,7 @@ smooth_spikes (const Array<Int>& rcnt, Array<Int>& p, Array<Size>& nnz,
   const Int n = static_cast<Int>(p.size()) - 1;
   if (n <= 1) return;
   Int first = ignore_0 ? 1 : 0;
-  for (int it = 0; ; ++it) {
+  for ([[maybe_unused]] int it = 0; ; ++it) {
     // Find a spike.
     Size s_val = nnz[first];
     Int s_i = 0;

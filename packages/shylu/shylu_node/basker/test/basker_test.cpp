@@ -57,7 +57,7 @@ int main(int argc, char* argv[])
   ifstream inp_str;
   inp_str.open(fname, ios::in);
   Int i, j;
-  Int nrows, ncols; //, true_nnz; NDE: warning unused
+  Int nrows, ncols = 0; //, true_nnz; NDE: warning unused
   Entry val;
   std::string s;
   if (inp_str.is_open())

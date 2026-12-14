@@ -229,10 +229,10 @@ namespace FROSch {
         GO nodesInRow = M*Dim*numSubPerRow;
         Teuchos::Array<GO> newEle;
         newEle.reserve(eleList.size()+M*Dim+(M+1)*Dim);
-        int count = 0;
+        // int count = 0;
         for (int i = 0;i<eleList.size();i++) {
             newEle.push_back(eleList[i]);
-            count++;
+            // count++;
         }
 
         if (rank%numSubPerRow != numSubPerRow-1) {
@@ -240,7 +240,7 @@ namespace FROSch {
                 for (int i = 0;i<Dim;i++) {
                     vert.push_back(eleList[Dim*M*(j+1)-1]+(i+1));
                     newEle.push_back(vert[j*Dim+i]);
-                    count++;
+                    // count++;
                 }
             }
         }
@@ -250,13 +250,13 @@ namespace FROSch {
                 for (int j=0;j<Dim*M;j++) {
                     horz.push_back(eleList[eleList.size()-Dim*M]+nodesInRow+j);
                     newEle.push_back(horz[j]);
-                    count++;
+                    // count++;
                 }
             } else {
                 for (int j=0;j<Dim*M+2;j++) {
                     horz.push_back(eleList[eleList.size()-Dim*M]+nodesInRow+j);
                     newEle.push_back(horz[j]);
-                    count++;
+                    // count++;
                 }
             }
         }
