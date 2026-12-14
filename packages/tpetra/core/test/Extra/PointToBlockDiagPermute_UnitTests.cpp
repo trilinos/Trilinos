@@ -224,7 +224,7 @@ double diffNormVec(const Tpetra::Vector<ST, LO, GO, NT>& A,
 
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraExt_PointToBlockDiagPermute, contiguous_blocks, ST, LO, GO, NT) {
   using magnitude_type = typename Teuchos::ScalarTraits<SC>::magnitudeType;
-  auto comm = Tpetra::getDefaultComm();
+  auto comm            = Tpetra::getDefaultComm();
 
   const int blockSize      = 3;
   const int numLocalBlocks = 2;
@@ -250,7 +250,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraExt_PointToBlockDiagPermute, contiguous_
 
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraExt_PointToBlockDiagPermute, explicit_reversed_gids, ST, LO, GO, NT) {
   using magnitude_type = typename Teuchos::ScalarTraits<SC>::magnitudeType;
-  auto comm = Tpetra::getDefaultComm();
+  auto comm            = Tpetra::getDefaultComm();
 
   const int blockSize      = 3;
   const int numLocalBlocks = 2;
@@ -296,7 +296,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraExt_PointToBlockDiagPermute, explicit_re
 
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraExt_PointToBlockDiagPermute, explicit_identity_order_gids, ST, LO, GO, NT) {
   using magnitude_type = typename Teuchos::ScalarTraits<SC>::magnitudeType;
-  auto comm = Tpetra::getDefaultComm();
+  auto comm            = Tpetra::getDefaultComm();
 
   const int blockSize      = 3;
   const int numLocalBlocks = 2;
@@ -381,8 +381,8 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraExt_PointToBlockDiagPermute, apply_inver
 // boundary (or run past the last global row). Each rank should only invert the
 // part of a block it owns instead of hitting a singular dense block.
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TpetraExt_PointToBlockDiagPermute, straddling_contiguous_blocks, ST, LO, GO, NT) {
-  using map_t = Tpetra::Map<LO, GO, NT>;
-  using crs_t = Tpetra::CrsMatrix<ST, LO, GO, NT>;
+  using map_t          = Tpetra::Map<LO, GO, NT>;
+  using crs_t          = Tpetra::CrsMatrix<ST, LO, GO, NT>;
   using magnitude_type = typename Teuchos::ScalarTraits<SC>::magnitudeType;
 
   auto comm = Tpetra::getDefaultComm();
