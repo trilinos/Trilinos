@@ -516,7 +516,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MultiPhys, ReuseUseMaxLevels, Scalar, LocalOrd
 }
 
 // Top-level "reuse: type": "S" keeps the smoothers of the combined hierarchy, while its operators are recomputed.
-// Other values are rejected; they belong in the subblock lists.
+// Other values are ignored (with a warning); they belong in the subblock lists.
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MultiPhys, ReuseComboSmoothers, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include "MueLu_UseShortNames.hpp"
   MUELU_TESTING_SET_OSTREAM;
@@ -544,10 +544,20 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MultiPhys, ReuseComboSmoothers, Scalar, LocalO
   }
 
   {
-    out << "top-level reuse type RAP (rejected)" << std::endl;
-    auto p1   = buildP1();
-    auto list = blockReuseList("RAP", "RAP", false, false, "RAP");
-    TEST_THROW(rcp(new MueLu::MultiPhys<SC, LO, GO, NO>(p1.A, p1.auxMatrices, p1.nullspaces, p1.coords, 2, list)), MueLu::Exceptions::InvalidArgument);
+    // Were it honored, the combined hierarchy would keep its prolongator and coarse operators although the "none"
+    // subblocks rebuild theirs, and differ from a fresh setup.
+    out << "top-level reuse type RAP (ignored)" << std::endl;
+    auto p1        = buildP1();
+    auto list      = blockReuseList("none", "none", false, false, "RAP");
+    auto multiPhys = rcp(new MueLu::MultiPhys<SC, LO, GO, NO>(p1.A, p1.auxMatrices, p1.nullspaces, p1.coords, 2, list));
+
+    auto p2 = buildP2();
+    multiPhys->resetMatrix(p2.A, p2.auxMatrices);
+    auto freshList  = blockReuseList("none", "none", false);
+    auto fresh      = rcp(new MueLu::MultiPhys<SC, LO, GO, NO>(p2.A, p2.auxMatrices, p2.nullspaces, p2.coords, 2, freshList));
+    const auto diff = applyDifference(*multiPhys, *fresh);
+    out << "  ||M_reset x - M_fresh x|| / ||M_fresh x|| = " << diff << std::endl;
+    TEST_COMPARE(diff, <=, 1e3 * STS::eps());
   }
 }
 

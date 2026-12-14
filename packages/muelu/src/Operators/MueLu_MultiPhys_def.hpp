@@ -286,12 +286,18 @@ void MultiPhys<Scalar, LocalOrdinal, GlobalOrdinal, Node>::setupComboHierarchy()
   stripped.set("coarse: max size", 1);
   stripped.set("max levels", maxLevels_);
 
-  // The combined prolongator is built from the subblock prolongators, so the user can only ask to reuse the smoothers.
-  // If every subblock keeps its prolongator, the combined one can't change either: keep it, and the structure of its
-  // RAP, too ("RP", which also reuses the smoother setup).
+  // The combined prolongator is built from the subblock prolongators, so the user can only ask to reuse the smoothers;
+  // like the ParameterListInterpreter, ignore reuse types that don't apply. If every subblock keeps its prolongator,
+  // the combined one can't change either: keep it, and the structure of its RAP, too ("RP", which also reuses the
+  // smoother setup).
   const std::string comboReuseType = reuseType(stripped);
-  TEUCHOS_TEST_FOR_EXCEPTION(comboReuseType != "none" && comboReuseType != "S", Exceptions::InvalidArgument,
-                             "MueLu::MultiPhys: the top-level \"reuse: type\" must be \"none\" or \"S\"; set other reuse types in the subblock lists");
+  if (comboReuseType != "none" && comboReuseType != "S") {
+    GetOStream(Warnings0) << "MueLu::MultiPhys: ignoring the top-level \"reuse: type\" \"" << comboReuseType
+                          << "\"; only \"none\" and \"S\" apply to the combined hierarchy, set other reuse types in the "
+                             "subblock lists"
+                          << std::endl;
+    stripped.set("reuse: type", "none");
+  }
   bool subblocksKeepP = true;
   for (int i = 0; i < nBlks_; i++) {
     const std::string& type = subblockReuseTypes_[i];
