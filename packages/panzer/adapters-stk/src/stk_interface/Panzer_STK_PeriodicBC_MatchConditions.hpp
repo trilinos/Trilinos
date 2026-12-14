@@ -172,8 +172,8 @@ public:
      double error = error_;
      if(relative_) // scale error by length of domain in normal direction
        error*=std::fabs(a[3-index0_-index1_]-b[3-index0_-index1_]);
-     return (std::fabs(a[index0_]-b[index0_])<error_)
-         && (std::fabs(a[index1_]-b[index1_])<error_) ; /* I'm being lazy here! */
+     return (std::fabs(a[index0_]-b[index0_])<error)
+         && (std::fabs(a[index1_]-b[index1_])<error) ; /* I'm being lazy here! */
    }
 
    /// \brief Returns a human-readable description of this matcher's compared coordinates and tolerance.

@@ -379,13 +379,13 @@ CartesianConnManager::getElementBlockTopologies(std::vector<shards::CellTopology
   if ( dim_ == 2 ) {
     int nblocks = blocks_.x*blocks_.y;
     const CellTopologyData & myCellData = *elemTopology_.getCellTopologyData();
-    struct shards::CellTopology my_topo(&myCellData);
+    shards::CellTopology my_topo(&myCellData);
     elementBlockTopologies = std::vector<shards::CellTopology>(nblocks, my_topo);
   }
   if ( dim_ == 3 ) {
     int nblocks = blocks_.x*blocks_.y*blocks_.z;
     const CellTopologyData & myCellData = *elemTopology_.getCellTopologyData();
-    struct shards::CellTopology my_topo(&myCellData);
+    shards::CellTopology my_topo(&myCellData);
     elementBlockTopologies = std::vector<shards::CellTopology>(nblocks, my_topo);
   }
 

@@ -124,7 +124,7 @@ void ConnManager::getElementBlockIds(std::vector<std::string> & elementBlockIds)
 void ConnManager::getElementBlockTopologies(std::vector<shards::CellTopology> & elementBlockTopologies) const
 {
   const CellTopologyData & myCellData = *shards::getCellTopologyData<shards::Quadrilateral<4> >();
-  struct shards::CellTopology my_topo(&myCellData);
+  shards::CellTopology my_topo(&myCellData);
   elementBlockTopologies = std::vector<shards::CellTopology>(3,my_topo);
 }
 

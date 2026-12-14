@@ -190,7 +190,7 @@ public:
    { return Teuchos::null; }
 
 private:
-   int procRank_;
+   [[maybe_unused]] int procRank_;
    mutable Teuchos::RCP<std::vector<int> > elements_; // local element IDs
    mutable Teuchos::RCP<std::vector<int> > field0Offset_; // local element IDs
    mutable Teuchos::RCP<std::vector<int> > field1Offset_; // local element IDs
