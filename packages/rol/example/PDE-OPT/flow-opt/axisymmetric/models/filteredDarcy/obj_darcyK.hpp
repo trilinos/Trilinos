@@ -329,7 +329,7 @@ public:
     // Get relevant dimensions
     const int c  = fePrs_->gradN().extent_int(0);
     const int f  = fePrs_->gradN().extent_int(1);
-    const int fc = feCtrl_->gradN().extent_int(1);
+    // const int fc = feCtrl_->gradN().extent_int(1);
     const int d  = fePrs_->gradN().extent_int(3);
     // Initialize output grad
     hess = scalar_view("hess", c, f);
@@ -443,7 +443,7 @@ public:
                   const ROL::Ptr<const std::vector<Real>> & z_param = ROL::nullPtr) override {
     // Get relevant dimensions
     const int c  = fePrs_->gradN().extent_int(0);
-    const int f  = fePrs_->gradN().extent_int(1);
+    // const int f  = fePrs_->gradN().extent_int(1);
     const int fc = feCtrl_->gradN().extent_int(1);
     const int d  = fePrs_->gradN().extent_int(3);
     // Initialize output grad
@@ -507,7 +507,7 @@ public:
                   const ROL::Ptr<const std::vector<Real>> & z_param = ROL::nullPtr) override {
     // Get relevant dimensions
     const int c  = fePrs_->gradN().extent_int(0);
-    const int f  = fePrs_->gradN().extent_int(1);
+    // const int f  = fePrs_->gradN().extent_int(1);
     const int fc = feCtrl_->gradN().extent_int(1);
     const int d  = fePrs_->gradN().extent_int(3);
     // Initialize output grad
