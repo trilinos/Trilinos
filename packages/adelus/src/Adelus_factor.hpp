@@ -107,7 +107,8 @@ void factor(HandleType& ahandle,           // handle containg metadata
 
   int colcnt,cols_in_blk_owned; // number of columns stored for BLAS 3 ops
   int c_owner,r_owner,pivot_owner;
-  int col_len,row_len,length,row_size,rows_used,cols_used;
+  int col_len,row_len,length,row_size,rows_used;
+  [[maybe_unused]] int cols_used;
   int rel_lpivot_row=0,lpivot_row;
 
   double pivot_mag;
