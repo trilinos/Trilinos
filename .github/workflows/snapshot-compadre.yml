@@ -1,0 +1,62 @@
+name: snapshot-compadre
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: 0 0 * * 0
+
+permissions:
+  contents: read
+
+jobs:
+  compadre-snapshot:
+    if: ${{ github.repository == 'trilinos/Trilinos' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: generate-token
+        with:
+          client-id: ${{ secrets.SNAPSHOT_APP_ID }}
+          private-key: ${{ secrets.SNAPSHOT_APP_PRIVATE_KEY }}
+
+      - name: Clone Trilinos
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+          path: Trilinos
+
+      - name: Clone compadre
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: sandialabs/compadre
+          ref: master
+          path: compadre
+          fetch-depth: 0
+
+      - name: Configure git
+        run: |
+          git config --global user.name "Snapshot Action"
+          git config --global user.email "snapshot@action.com"
+
+      - name: Snapshot compadre
+        id: snapshot
+        run: |
+          cd compadre/scripts
+          pip install pytest
+          ./snapshot_into_trilinos.py --trilinos-dir ../../Trilinos || true 
+
+      - name: Create/update PR
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          path: Trilinos
+          token: ${{ steps.generate-token.outputs.token }}
+          title: "Snapshot of compadre"
+          body: |
+            Automatic snapshot of compadre.
+            This snapshot gets updated via a GitHub Action.
+          branch: compadre-snapshot
+          base: develop
+          delete-branch: true
+          draft: true
+          signoff: true
+          labels: |
+            pkg: compadre

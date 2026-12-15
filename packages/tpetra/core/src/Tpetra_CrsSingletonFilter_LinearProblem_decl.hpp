@@ -171,7 +171,7 @@ class CrsSingletonFilter_LinearProblem : public SameTypeTransform<Tpetra::Linear
 
   //@{ \name Constructors/Destructor.
   /// \brief Constructor.
-  CrsSingletonFilter_LinearProblem(bool run_on_host = false, bool verbose = false);
+  CrsSingletonFilter_LinearProblem(bool run_on_host = false, bool verbose = false, bool locally_sort_gids = false);
 
   /// \brief Destructor
   virtual ~CrsSingletonFilter_LinearProblem() = default;
@@ -337,7 +337,8 @@ class CrsSingletonFilter_LinearProblem : public SameTypeTransform<Tpetra::Linear
 
   Teuchos::RCP<const map_type> GenerateReducedMap(const Teuchos::RCP<const map_type>& originalMap,
                                                   const Teuchos::RCP<vector_type_int>& mapColors,
-                                                  int color = 0, bool locally_sort_gids = true);
+                                                  int color = 0, bool locally_sort_gids = false,
+                                                  const Teuchos::RCP<const map_type>& fitToMap = Teuchos::null);
 
   Teuchos::RCP<linear_problem_type> FullProblem_;
   Teuchos::RCP<linear_problem_type> ReducedProblem_;
@@ -387,6 +388,7 @@ class CrsSingletonFilter_LinearProblem : public SameTypeTransform<Tpetra::Linear
 
   bool run_on_host_;
   bool verbose_;
+  bool locally_sort_gids_;
 
  private:
   //! Copy constructor (defined as private so it is unavailable to user).

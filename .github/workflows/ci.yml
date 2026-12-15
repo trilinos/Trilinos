@@ -68,6 +68,9 @@ on:
         type: number
         default: 360
 
+permissions:
+  contents: read
+
 jobs:
   build-test:
     runs-on: ${{ fromJson(inputs.target-runner-labels) }}

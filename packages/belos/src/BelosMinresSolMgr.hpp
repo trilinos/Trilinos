@@ -400,7 +400,7 @@ namespace Belos {
     // List of parameters accepted by MINRES, and their default values.
     RCP<ParameterList> pl = parameterList ("MINRES");
 
-    pl->set ("Convergence Tolerance", MST::squareroot (MST::eps()),
+    pl->set ("Convergence Tolerance", DefaultSolverParameters::convTol,
              "Relative residual tolerance that needs to be achieved by "
              "the iterative solver, in order for the linear system to be "
              "declared converged.",
@@ -440,7 +440,7 @@ namespace Belos {
   //
   template<class ScalarType, class MV, class OP, class DM>
   MinresSolMgr<ScalarType,MV,OP,DM>::MinresSolMgr () :
-    convtol_(0.0),
+    convtol_(DefaultSolverParameters::convTol),
     achievedTol_(0.0),
     maxIters_(0),
     numIters_ (0),

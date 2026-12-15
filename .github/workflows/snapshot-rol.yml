@@ -9,9 +9,6 @@ permissions:
 
 jobs:
   rol-snapshot:
-    permissions:
-      contents: write
-      pull-requests: write
     if: ${{ github.repository == 'trilinos/Trilinos' }}
     runs-on: ubuntu-latest
     steps:

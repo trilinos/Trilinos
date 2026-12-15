@@ -37,9 +37,6 @@ namespace BaskerNS
       total_work_estimate += btf_blk_work(b);
     }
    
-    //Int break_size    = ceil((double)total_work_estimate*(
-    //                              ((double)1/num_threads)));
-
     Int break_size = ceil(  (double)total_work_estimate*(
                            ((double)1/num_threads) +
                            ((double)BASKER_BTF_IMBALANCE)) );
@@ -409,7 +406,7 @@ namespace BaskerNS
         break_work_size = -1.0;
         break_block_size = -1.0;
         #if !defined (HAVE_SHYLU_NODEBASKER_METIS)
-        if (Options.partial_facto == 2) {
+        if (Options.partial_facto != 0) {
           BASKER_ASSERT(1==0, "Basker: partial factorization requires METIS.");
         }
         #endif

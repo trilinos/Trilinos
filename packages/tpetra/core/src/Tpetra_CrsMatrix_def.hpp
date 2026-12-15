@@ -8645,6 +8645,36 @@ void CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     Teuchos::ArrayView<const int> EPID1 = MyImporter.is_null() ? Teuchos::ArrayView<const int>() : MyImporter->getExportPIDs();
     Teuchos::ArrayView<const LO> ELID1  = MyImporter.is_null() ? Teuchos::ArrayView<const LO>() : MyImporter->getExportLIDs();
 
+    // Type 1 below takes the source matrix's Import exports as they are: for an Import, the target holds the source's
+    // rows plus remote ones, so whoever got a domain entry through the source's column Map still needs it. With an
+    // Export, rows move to other processes and some of those entries are no longer in the target process's new column
+    // Map; sending them would make the new Import disagree with Import(domainMap, colMap) (MPI_ERR_TRUNCATE in the next
+    // transfer through it). Keep only the entries each receiver still needs: the receiver flags its old remote entries
+    // that are in its new column Map, and sends the flags back over the reverse of the source matrix's Import. That is
+    // one neighbor exchange over the source Import's own pattern, with no global communication.
+    Teuchos::Array<int> prunedEPID1;
+    Teuchos::Array<LO> prunedELID1;
+    if (xferAsExport != nullptr && !MyImporter.is_null()) {
+      Tpetra::Details::ProfilingRegion MMprune("Tpetra isMM prune type1 exports for Export");
+      const auto& srcColMap = *(getColMap());
+      auto remoteLIDs       = MyImporter->getRemoteLIDs();
+      Kokkos::View<int*, Kokkos::HostSpace> stillNeeded("isMM type1 still needed", remoteLIDs.size());
+      for (Array_size_type k = 0; k < remoteLIDs.size(); ++k)
+        stillNeeded(k) = MyColMap->isNodeGlobalElement(srcColMap.getGlobalElement(remoteLIDs[k])) ? 1 : 0;
+      Kokkos::View<int*, Kokkos::HostSpace> neededByReceiver("isMM type1 needed by receiver", ELID1.size());
+      MyImporter->getDistributor().doReversePostsAndWaits(stillNeeded, 1, neededByReceiver);
+      prunedEPID1.reserve(ELID1.size());
+      prunedELID1.reserve(ELID1.size());
+      for (Array_size_type k = 0; k < ELID1.size(); ++k) {
+        if (neededByReceiver(k) != 0) {
+          prunedEPID1.push_back(EPID1[k]);
+          prunedELID1.push_back(ELID1[k]);
+        }
+      }
+      EPID1 = prunedEPID1();
+      ELID1 = prunedELID1();
+    }
+
     Teuchos::ArrayView<const int> TEPID2 = rowTransfer.getExportPIDs();  // row matrix
     Teuchos::ArrayView<const LO> TELID2  = rowTransfer.getExportLIDs();
 

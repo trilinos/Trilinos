@@ -314,7 +314,6 @@ namespace BaskerNS
       if(kid%((Int)pow(2,lvl)) == 0)
       {
         Int b = S(lvl)(kid);
-
         for(Int row = 0; row < LL_size(b); row++)
         {
           #ifdef BASKER_DEBUG_UTIL
@@ -764,7 +763,6 @@ namespace BaskerNS
           if(kid%((Int)pow(2,lvl)) == 0)
           {
             Int b = S(lvl)(kid);
-
             for(Int l = 0; l < LL_size(b); l++)
             {
               //defining here
@@ -2344,11 +2342,84 @@ namespace BaskerNS
 
     return my_loc;
   }//end find_leader()
- 
-  //Added print function
-  //I like printf because it is not a thread race dependend like 
-  //c++ streams, however be may get compiler warnings
-  //Come back and add own printf style calls
+
+  template <class Int, class Entry, class Exe_Space>
+  BASKER_INLINE
+  Int Basker<Int,Entry,Exe_Space>::get_num_threads_in_team(Int lvl) {
+    return pow(2, lvl);
+  }
+
+  template <class Int, class Entry, class Exe_Space>
+  BASKER_INLINE
+  void Basker<Int,Entry,Exe_Space>::print_proc_info(Int kid) {
+    int  pid;            //    process id
+    char tcomm[256];     //    filename of the executable
+    char state[2];       //    state (R running, S sleeping, D sleeping, Z zombie, T traced)
+    int ppid;            //    id of parent process
+    int pgrp;            //    processor group
+    int sid;             //    session id
+    int tty_nr;          //    controlling terminal of the process
+    int tty_pgrp;        //    processor group of the controlling terminal
+    int flags;           //    task flags
+    int min_flt;         //    number of minor faults
+    int cmin_flt;        //    number of minor faults by child
+    int maj_flt;         //    number of major faults
+    int cmaj_flt;        //    number of major faults by child
+    int utime;           //    user space time
+    int stime;           //    kernel space time
+    int cutime;          //    user space time by child process
+    int cstime;          //    kernel space time by child process
+    int priority;        //    priority level
+    int nice;            //    user space priority level
+    int cur_num_threads; //    number of threads
+    int it_real_value;   //   (obsolete)
+    int start_time;      //   time the process started after system boot
+    int vsize;           //   virtual memory size
+    int rss;             //   resident set memory size
+    int rsslim;          //   current limit in bytes on the rss
+    int start_code;      //   virtual address above which program text can run
+    int end_code;        //   virtual address below which program text can run
+    int start_stack;     //   virtual address of the start of the stack
+    int esp;             //   user space stack pointer register
+    int eip;             //   user space instruction pointer register 
+    int pending;         //   bitmap of pending signals
+    int blocked;         //   bitmap of blocked signals
+    int sigign;          //   bitmap of ignored signals
+    int sigcatch;        //   bitmap of catched signals
+    int wchan;           //   address where process went to sleep
+    int i0;              //   not used (a place holder)
+    int i1;              //   not used (a place holder)
+    int exit_signal;     //   signal to send to parent thread on exit
+    int task_cpu;        //   CPU the task is scheduled on
+    int rt_priority;     //   realtime priority
+    int policy;          //   scheduling policy
+    int blkio_ticks;     //   time spent waiting for block IO
+    int gtime;           //   guest time of the task in jiffies
+    int cgtime;          //   guest time of the task children in jiffies
+
+    FILE* fp = fopen("/proc/self/stat", "r");
+    if (fp) {
+      fscanf(fp, "%d%s%s%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d",
+             &pid, tcomm, state, &ppid, &pgrp, &sid, &tty_nr, &tty_pgrp, &flags,
+             &min_flt, &cmin_flt, &maj_flt, &cmaj_flt, &utime, &stime,  &cutime, &cstime,
+             &priority, &nice, &cur_num_threads, &it_real_value, &start_time,  &vsize, &rss,
+             &rsslim, &start_code, &end_code, &start_stack, &esp, &eip,  &pending, &blocked,
+             &sigign, &sigcatch, &wchan, &i0, &i1, &exit_signal,  &task_cpu, &rt_priority, &policy,
+             &blkio_ticks, &gtime, &cgtime);
+      printf("\n Processor Stats(%d):\n",kid);
+      printf(" ===============\n");
+      printf(" pid=%d, tcomm=%s, state=%s, ppid=%d, pgrp=%d, sid=%d, tty_nr=%d, tty_pgrp=%d, flags=%d, min_flt=%d, cmin_flt=%d, maj_flt=%d, cmaj_flt%d, utime=%d, stime=%d, cutime=%d, cstime=%d, priority=%d, nice=%d, num_threads=%d, it_real_value=%d, start_time=%d, vsize=%d, rss=%d, rsslim=%d, start_code=%d, end_code=%d, start_stack=%d, esp=%d, eip=%d, pending=%d, blocked=%d, sigign=%d, sigcatch=%d, wchan=%d, i0=%d, i1=%d, exit_signal=%d, task_cpu=%d, rt_priority=%d, policy=%d, blkio_ticks=%d, gtime=%d, cgtime=%d\n",
+             pid, tcomm, state, ppid, pgrp, sid, tty_nr, tty_pgrp, flags,
+             min_flt, cmin_flt, maj_flt, cmaj_flt, utime, stime, cutime, cstime,
+             priority, nice, cur_num_threads, it_real_value, start_time, vsize, rss,
+             rsslim, start_code, end_code, start_stack, esp, eip, pending, blocked,
+             sigign, sigcatch, wchan, i0, i1, exit_signal,  task_cpu, rt_priority, policy,
+             blkio_ticks, gtime, cgtime);
+      printf(" > CPU info: pic = %d, task_cpu = %d\n\n", pid, task_cpu);
+    } else {
+      printf( " Failed to open /proc/self/stat file\n" );
+    }
+  }
  
 }//end namespace basker
 

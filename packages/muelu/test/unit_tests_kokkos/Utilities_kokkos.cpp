@@ -528,10 +528,10 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Utilities_kokkos, TransformFunctions, Scalar, 
 
   // PowerMethod
   {
-    auto powerRes = Utils::PowerMethod(*A);
+    auto powerRes = Utils::PowerMethod(*A, out);
 
     auto inversDiag = Utils::GetMatrixDiagonalInverse(*A);
-    auto powerRes2  = Utils::PowerMethod(*A, inversDiag);
+    auto powerRes2  = Utils::PowerMethod(*A, inversDiag, out);
 
     TEST_INEQUALITY(powerRes, Scalar(0.0));
     TEST_INEQUALITY(powerRes2, Scalar(0.0));

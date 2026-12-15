@@ -15,6 +15,11 @@
 #include "Amesos2_TpetraRowMatrix_AbstractMatrixAdapter_def.hpp"
 #include "Amesos2_MatrixAdapter_def.hpp"
 
+#include <algorithm>
+#include <limits>
+#include <numeric>
+#include <vector>
+
 namespace Amesos2 {
 
   template <typename Scalar,
@@ -118,13 +123,53 @@ namespace Amesos2 {
       RCP<matrix_t> contiguous_t_mat;
       // check when to recompute contigRowMap & contigColMap
       if(current_phase == PREORDERING || current_phase == SYMBFACT) {
-        auto tmpMap = rcp (new contiguous_map_type (numDoFs, nRows, indexBase, rowComm));
-        global_ordinal_t frow = tmpMap->getMinGlobalIndex();
-
         // Create new GID list for RowMap
         Kokkos::View<global_ordinal_t*, HostExecSpaceType> rowIndexList ("rowIndexList", nRows);
-        for (local_ordinal_t k = 0; k < nRows; k++) {
-          rowIndexList(k) = frow+k; // based on index-base of rowMap
+        if (numDoFs <= static_cast<GlobalOrdinal>(std::numeric_limits<int>::max())) {
+          // Number each row by the position of its GID in the sorted list of
+          // all row GIDs. The new numbering then depends only on the GIDs and
+          // not on how the rows are distributed over the ranks, so the
+          // gathered matrix, and the factorization, are the same for any
+          // number of ranks.
+          const int nRanks = rowComm->getSize();
+          const int myRank = rowComm->getRank();
+          int myCount = static_cast<int>(nRows);
+          Teuchos::Array<int> counts(nRanks, 0);
+          Teuchos::Array<int> displs(nRanks + 1, 0);
+          Teuchos::gather<int, int>(&myCount, 1, counts.getRawPtr(), 1, 0, *rowComm);
+          if (myRank == 0) {
+            for (int p = 0; p < nRanks; p++) displs[p+1] = displs[p] + counts[p];
+          }
+          Teuchos::Array<long long> myGids(std::max(myCount, 1));
+          for (local_ordinal_t k = 0; k < nRows; k++) {
+            myGids[k] = static_cast<long long>(rowMap->getGlobalElement(k));
+          }
+          const int nAll = (myRank == 0) ? displs[nRanks] : 0;
+          Teuchos::Array<long long> allGids(std::max(nAll, 1));
+          Teuchos::Array<int> allNew(std::max(nAll, 1));
+          Teuchos::gatherv<int, long long>(myGids.getRawPtr(), myCount, allGids.getRawPtr(),
+                                           counts.getRawPtr(), displs.getRawPtr(), 0, *rowComm);
+          if (myRank == 0) {
+            std::vector<int> order(nAll);
+            std::iota(order.begin(), order.end(), 0);
+            std::sort(order.begin(), order.end(),
+                      [&allGids](int a, int b) { return allGids[a] < allGids[b]; });
+            for (int i = 0; i < nAll; i++) allNew[order[i]] = i;
+          }
+          Teuchos::Array<int> myNew(std::max(myCount, 1));
+          Teuchos::scatterv<int, int>(allNew.getRawPtr(), counts.getRawPtr(), displs.getRawPtr(),
+                                      myNew.getRawPtr(), myCount, 0, *rowComm);
+          for (local_ordinal_t k = 0; k < nRows; k++) {
+            rowIndexList(k) = indexBase + static_cast<global_ordinal_t>(myNew[k]);
+          }
+        } else {
+          // Too many rows for the int-based collectives: number the rows
+          // contiguously in rank order.
+          auto tmpMap = rcp (new contiguous_map_type (numDoFs, nRows, indexBase, rowComm));
+          global_ordinal_t frow = tmpMap->getMinGlobalIndex();
+          for (local_ordinal_t k = 0; k < nRows; k++) {
+            rowIndexList(k) = frow+k; // based on index-base of rowMap
+          }
         }
         // Create new GID list for ColMap
         Kokkos::View<global_ordinal_t*, HostExecSpaceType> colIndexList ("colIndexList", nCols);
@@ -184,7 +229,7 @@ namespace Amesos2 {
                    host_ordinal_type_array &transpose_map, host_scalar_type_array &nzvals_t,
                    bool column_major, EPhase current_phase) const
     {
-      LocalOrdinal ret = -1;
+      LocalOrdinal ret = 0;
       {
 #ifdef HAVE_AMESOS2_TIMERS
         Teuchos::RCP< Teuchos::Time > gatherTime = Teuchos::TimeMonitor::getNewCounter ("Amesos2::gather");
@@ -237,15 +282,18 @@ namespace Amesos2 {
               for (int p = 1; p <= nRanks; p++) {
                 recvDispls(p) = recvDispls(p-1) + recvCounts(p-1);
               }
-              if (recvDispls(nRanks) != nRows) {
-                TEUCHOS_TEST_FOR_EXCEPTION(true, std::runtime_error, "Amesos2_TpetraCrsMatrix_MatrixAdapter::gather_impl : mismatch between gathered(local nrows) and global nrows.");
-              }
+              // check for mismatch
+              if (recvDispls(nRanks) != nRows) ret = -1;
             } else {
               for (int p = 0; p < nRanks; p++) {
                 recvCounts(p) = 0;
                 recvDispls(p) = 0;
               }
               recvDispls(nRanks) = 0;
+            }
+            Teuchos::broadcast<int, LocalOrdinal>(*comm, 0, 1, &ret);
+            if (ret != 0) {
+              TEUCHOS_TEST_FOR_EXCEPTION(true, std::runtime_error, "Amesos2_TpetraCrsMatrix_MatrixAdapter::gather_impl : mismatch between gathered(local nrows) and global nrows.");
             }
             // gether g2l perm (convert to 0-base)
             {
@@ -266,11 +314,21 @@ namespace Amesos2 {
               if (myRank == 0) {
                 for (int i=0; i < nRows; i++) {
                   perm_g2l(i) -= rowIndexBase; // map to GIDs
+                  // check for out-of-bound access (should be = 0...n-1 since shifted by base)
+                  if (perm_g2l(i) < 0 || perm_g2l(i) > nRows-1) {
+                    ret = -(1+perm_g2l(i));
+                    break;
+                  }
                   perm_l2g(perm_g2l(i)) = i;   // map from GIDs
                   if (i != perm_g2l(i)) need_to_perm = true;
                 }
               }
             }
+            Teuchos::broadcast<int, LocalOrdinal>(*comm, 0, 1, &ret);
+            if (ret != 0) {
+              TEUCHOS_TEST_FOR_EXCEPTION(true, std::runtime_error, "Amesos2_TpetraCrsMatrix_MatrixAdapter::gather_impl : out of bound access of contig row IDs.");
+            }
+            ret = -1;
             // gether rowptr
             // - making sure same ordinal type
             KV_GS lclRowptr_ ("localRowptr_", lclRowptr.extent(0));

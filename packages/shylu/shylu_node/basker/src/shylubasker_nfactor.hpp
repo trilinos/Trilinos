@@ -92,7 +92,7 @@ namespace BaskerNS
       // -------------------------------------------------------- //
       // -----------------------Domain--------------------------- //
       Int nworker_threads = (Options.worker_threads ? 2 : 1);
-      Int num_doms = num_threads;
+      Int num_doms = num_threads; // for partial factorization, only the first half are not empty
       if(Options.verbose == BASKER_TRUE)
       {
         printf("Factoring Dom(# teams = %ld with # threads = %ld)\n", (long)num_doms,(long)nworker_threads);
@@ -102,10 +102,6 @@ namespace BaskerNS
         fflush(stdout);
         timer.reset();
       }
-      //if(Options.partial_facto != 0) {
-      //  if(Options.verbose == BASKER_TRUE) printf( " > halving # teams for partial factorization (%d -> %d)\n",num_doms,num_doms/2 );
-      //  num_doms /= 2;
-      //}
 
       Int domain_restart = 0;
       kokkos_nfactor_domain <Int,Entry,Exe_Space>
@@ -196,10 +192,6 @@ namespace BaskerNS
             printf("Factoring Sep(# teams = %ld with # threads = %ld) at level = %d\n",
                    (long)lnteams, (long)lthreads, (int)l); fflush(stdout);
           }
-          if(Options.partial_facto != 0) {
-            if(Options.verbose == BASKER_TRUE) printf( " > halving # teams for partial factorization (%d -> %d)\n",int(lnteams),int(lnteams)/2 );
-            lnteams /= 2;
-          }
 
           kokkos_nfactor_sep2 <Int, Entry, Exe_Space> sep_nfactor(this, l, tree.nlvls);
           Kokkos::parallel_for(TeamPolicy(lnteams,lthreads),
@@ -279,8 +271,8 @@ namespace BaskerNS
 
       if(Options.verbose == BASKER_TRUE)
       {
-        printf("Factoring BLKs num_threads: %ld \n",
-            (long)num_threads);
+        printf("Factoring BLKs num_threads: %ld, num_leaves = %ld\n",
+            (long)num_threads, (long)num_leaves);
         timer.reset();
       }
 
