@@ -151,14 +151,25 @@ void populateValueArrays(std::size_t num_cells,bool isSide,const WorksetNeeds & 
       RCP<panzer::BasisValues2<double> > bv2 =
           rcp(new panzer::BasisValues2<double>("",true,true));
       bv2->setupArrays(b_layout);
-      bv2->evaluateValues(iv2->getUniformCubaturePointsRef(),
-                          iv2->getJacobian(),
-                          iv2->getJacobianDeterminant(),
-                          iv2->getJacobianInverse(),
-                          iv2->getWeightedMeasure(),
-                          details.cell_node_coordinates,
-                          true,
-                          num_cells);
+      // Aligned points can be permuted differently in each cell, so use per-cell reference points
+      if (Teuchos::nonnull(other_details))
+        bv2->evaluateValues(iv2->getCubaturePointsRef(),
+                            iv2->getJacobian(),
+                            iv2->getJacobianDeterminant(),
+                            iv2->getJacobianInverse(),
+                            iv2->getWeightedMeasure(),
+                            details.cell_node_coordinates,
+                            true,
+                            num_cells);
+      else
+        bv2->evaluateValues(iv2->getUniformCubaturePointsRef(),
+                            iv2->getJacobian(),
+                            iv2->getJacobianDeterminant(),
+                            iv2->getJacobianInverse(),
+                            iv2->getWeightedMeasure(),
+                            details.cell_node_coordinates,
+                            true,
+                            num_cells);
 
       details.addBasisValues(integration_description, bv2);
     }
