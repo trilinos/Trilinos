@@ -348,11 +348,11 @@ getIntegrationValues(const panzer::IntegrationDescriptor & description,
   if(lazy_version){
     iv = Teuchos::rcp(new IntegrationValues2<double>());
 
-    iv->setup(ir,getCellNodes(),numCells());
-
     // Surface integration schemes need to properly "permute" their entries to line up the surface points between cells
     if(description.getType() == panzer::IntegrationDescriptor::SURFACE)
-      iv->setupPermutations(face_connectivity_, numVirtualCells());
+      iv->setup(ir,getCellNodes(),numCells(),face_connectivity_,numVirtualCells());
+    else
+      iv->setup(ir,getCellNodes(),numCells());
 
   } else {
 

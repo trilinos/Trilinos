@@ -1033,4 +1033,138 @@ namespace panzer {
     testFloatingEqualityRank3(normals, rebuilt_normals_host, 1.0e-14, out, success);
     testFloatingEqualityRank4(rotation_matrices, rebuilt_rotation_matrices_host, 1.0e-14, out, success);
   }
+
+  // Two unit quads sharing an edge with opposite orientation, so face points need a permutation
+  static void
+  buildTwoQuadSurfaceMesh(panzer::LocalMeshPartition & mesh,
+                          PHX::MDField<double,Cell,NODE,Dim> & node_coordinates)
+  {
+    mesh.num_owned_cells = 2;
+    mesh.num_ghstd_cells = 0;
+    mesh.num_virtual_cells = 0;
+    mesh.cell_topology = Teuchos::rcp(new shards::CellTopology(shards::getCellTopologyData< shards::Quadrilateral<4> >()));
+    mesh.local_cells = PHX::View<panzer::LocalOrdinal*>("local_cells",2);
+    auto local_cells_host = Kokkos::create_mirror_view(mesh.local_cells);
+    local_cells_host(0) = 0;
+    local_cells_host(1) = 1;
+    Kokkos::deep_copy(mesh.local_cells,local_cells_host);
+
+    // Cell 0 is [0,1]x[0,1], cell 1 is [1,2]x[0,1]
+    mesh.cell_nodes = PHX::View<double***>("cell_nodes",2,4,2);
+    auto cell_nodes_host = Kokkos::create_mirror_view(mesh.cell_nodes);
+    const double xs[2][4] = {{0.,1.,1.,0.},{1.,2.,2.,1.}};
+    const double ys[4] = {0.,0.,1.,1.};
+    for(int cell=0; cell<2; ++cell)
+      for(int node=0; node<4; ++node){
+        cell_nodes_host(cell,node,0) = xs[cell][node];
+        cell_nodes_host(cell,node,1) = ys[node];
+      }
+    Kokkos::deep_copy(mesh.cell_nodes,cell_nodes_host);
+
+    // Face 0 is the shared edge: side 1 of cell 0 and side 3 of cell 1
+    const int face_cells[7][2] = {{0,1},{0,-1},{0,-1},{0,-1},{1,-1},{1,-1},{1,-1}};
+    const int face_lidx[7][2]  = {{1,3},{0,-1},{2,-1},{3,-1},{0,-1},{1,-1},{2,-1}};
+    mesh.face_to_cells = PHX::View<panzer::LocalOrdinal*[2]>("face_to_cells",7);
+    mesh.face_to_lidx = PHX::View<panzer::LocalOrdinal*[2]>("face_to_lidx",7);
+    auto face_to_cells_host = Kokkos::create_mirror_view(mesh.face_to_cells);
+    auto face_to_lidx_host = Kokkos::create_mirror_view(mesh.face_to_lidx);
+    for(int face=0; face<7; ++face)
+      for(int i=0; i<2; ++i){
+        face_to_cells_host(face,i) = face_cells[face][i];
+        face_to_lidx_host(face,i) = face_lidx[face][i];
+      }
+    Kokkos::deep_copy(mesh.face_to_cells,face_to_cells_host);
+    Kokkos::deep_copy(mesh.face_to_lidx,face_to_lidx_host);
+
+    const int cell_faces[2][4] = {{1,0,2,3},{4,5,6,0}};
+    mesh.cell_to_faces = PHX::View<panzer::LocalOrdinal**>("cell_to_faces",2,4);
+    auto cell_to_faces_host = Kokkos::create_mirror_view(mesh.cell_to_faces);
+    for(int cell=0; cell<2; ++cell)
+      for(int side=0; side<4; ++side)
+        cell_to_faces_host(cell,side) = cell_faces[cell][side];
+    Kokkos::deep_copy(mesh.cell_to_faces,cell_to_faces_host);
+
+    panzer::MDFieldArrayFactory af("prefix_",true);
+    node_coordinates = af.buildStaticArray<double,Cell,NODE,Dim>("node_coordinates",2,4,2);
+    auto node_coordinates_host = Kokkos::create_mirror_view(node_coordinates.get_static_view());
+    for(int cell=0; cell<2; ++cell)
+      for(int node=0; node<4; ++node)
+        for(int dim=0; dim<2; ++dim)
+          node_coordinates_host(cell,node,dim) = cell_nodes_host(cell,node,dim);
+    Kokkos::deep_copy(node_coordinates.get_static_view(),node_coordinates_host);
+  }
+
+  TEUCHOS_UNIT_TEST(integration_values, surface_quadrature_lazy_alignment)
+  {
+    panzer::LocalMeshPartition mesh;
+    PHX::MDField<double,Cell,NODE,Dim> node_coordinates;
+    buildTwoQuadSurfaceMesh(mesh, node_coordinates);
+
+    auto connectivity = Teuchos::rcp(new panzer::FaceConnectivity);
+    connectivity->setup(mesh);
+
+    // Order 4 gives three points per edge
+    const auto id = panzer::IntegrationDescriptor(4, panzer::IntegrationDescriptor::SURFACE);
+    auto int_rule = Teuchos::rcp(new IntegrationRule(id, mesh.cell_topology, 2, 7));
+    const int num_points_per_face = int_rule->num_points / 4;
+    TEST_EQUALITY(num_points_per_face, 3);
+
+    // Reference values from the eager path
+    panzer::IntegrationValues2<double> eager("prefix_");
+    eager.setupArrays(int_rule);
+    eager.evaluateValues(node_coordinates,-1,connectivity,0);
+    const auto host = [](const auto & field){ return Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),field.get_static_view()); };
+    const auto eager_points = host(eager.getCubaturePoints());
+    const auto eager_ref_points = host(eager.getCubaturePointsRef());
+    const auto eager_jacobian = host(eager.getJacobian());
+    const auto eager_measure = host(eager.getWeightedMeasure());
+    const auto eager_normals = host(eager.getSurfaceNormals());
+    const auto eager_rotations = host(eager.getSurfaceRotationMatrices());
+
+    const auto original_cache_dependencies = getDefaultCacheDependencies();
+    for(const auto cache_dependencies : {CacheDependencies::Yes, CacheDependencies::No}){
+      for(const bool two_step_setup : {false, true}){
+        out << "CacheDependencies::" << (cache_dependencies == CacheDependencies::Yes ? "Yes" : "No")
+            << ", two step setup: " << two_step_setup << "\n";
+        setDefaultCacheDependencies(cache_dependencies);
+
+        panzer::IntegrationValues2<double> lazy("prefix_");
+        if(two_step_setup){
+          lazy.setup(int_rule, node_coordinates);
+          lazy.setupPermutations(connectivity, 0);
+        } else {
+          lazy.setup(int_rule, node_coordinates, -1, connectivity, 0);
+        }
+
+        // Request derived values before the points they depend on
+        const auto rotations = host(lazy.getSurfaceRotationMatrices());
+        const auto measure = host(lazy.getWeightedMeasure());
+        const auto normals = host(lazy.getSurfaceNormals());
+        const auto jacobian = host(lazy.getJacobian());
+        const auto points = host(lazy.getCubaturePoints());
+        const auto ref_points = host(lazy.getCubaturePointsRef());
+
+        // Points on the shared face must coincide and normals must be anti-parallel
+        const int lidx_0 = connectivity->localSubcellForSubcellHost(0,0);
+        const int lidx_1 = connectivity->localSubcellForSubcellHost(0,1);
+        for(int face_point=0; face_point<num_points_per_face; ++face_point){
+          const int point_0 = lidx_0*num_points_per_face + face_point;
+          const int point_1 = lidx_1*num_points_per_face + face_point;
+          for(int dim=0; dim<2; ++dim){
+            TEST_FLOATING_EQUALITY(points(0,point_0,dim), points(1,point_1,dim), 1.e-14);
+            TEST_FLOATING_EQUALITY(normals(0,point_0,dim), -normals(1,point_1,dim), 1.e-14);
+          }
+          TEST_FLOATING_EQUALITY(measure(0,point_0), measure(1,point_1), 1.e-14);
+        }
+
+        testFloatingEqualityRank3(eager_points, points, 1.e-14, out, success);
+        testFloatingEqualityRank3(eager_ref_points, ref_points, 1.e-14, out, success);
+        testFloatingEqualityRank4(eager_jacobian, jacobian, 1.e-14, out, success);
+        testFloatingEqualityRank2(eager_measure, measure, 1.e-14, out, success);
+        testFloatingEqualityRank3(eager_normals, normals, 1.e-14, out, success);
+        testFloatingEqualityRank4(eager_rotations, rotations, 1.e-14, out, success);
+      }
+    }
+    setDefaultCacheDependencies(original_cache_dependencies);
+  }
 }
