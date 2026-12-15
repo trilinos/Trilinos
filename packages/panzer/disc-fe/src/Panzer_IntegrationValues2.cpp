@@ -293,6 +293,19 @@ applyPermutation(PHX::MDField<Scalar,Cell,IP,Dim,Dim> field,
 }
 
 
+// True if every cell shares cell 0's permutation, the only case a uniform
+// <IP,...> reference array can represent
+bool
+isUniformPermutation(PHX::MDField<const int,Cell,IP> permutations)
+{
+  const auto host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),permutations.get_static_view());
+  for(int cell=1; cell<host.extent_int(0); ++cell)
+    for(int ip=0; ip<host.extent_int(1); ++ip)
+      if(host(cell,ip) != host(0,ip))
+        return false;
+  return true;
+}
+
 // Find the permutation that maps the set of points coords to other_coords. To
 // avoid possible finite precision issues, == is not used, but rather
 // min(norm(.)).
@@ -337,8 +350,8 @@ generatePermutations(const int num_cells,
           i_min = other_ip;
         }
       }
-      // Record the match.
-      permutation(cell,ip) = i_min;
+      // Slot i_min of the aligned ordering takes point ip (applyPermutation reads field(q) = scratch(permutation(q)))
+      permutation(cell,i_min) = ip;
       // This point is now taken.
       taken(cell,i_min) = 1;
     }
@@ -1158,8 +1171,11 @@ getUniformCubaturePointsRef(const CacheValues cache,
 
   PHX::ExecutionSpace().fence();
 
-  if(should_apply_permutation and requires_permutation_)
+  if(should_apply_permutation and requires_permutation_){
+    TEUCHOS_TEST_FOR_EXCEPT_MSG(not isUniformPermutation(permutations_),
+                                "IntegrationValues2::getUniformCubaturePointsRef : Cells use different point permutations, which a uniform array cannot represent. Use the per-cell reference points instead.");
     applyBasePermutation(aux, permutations_);
+  }
 
   if(cache == CacheValues::Yes and (should_apply_permutation == requires_permutation_)){
     cub_points = aux;
@@ -1212,8 +1228,11 @@ getUniformSideCubaturePointsRef(const CacheValues cache,
 
   PHX::ExecutionSpace().fence();
 
-  if(should_apply_permutation and requires_permutation_)
+  if(should_apply_permutation and requires_permutation_){
+    TEUCHOS_TEST_FOR_EXCEPT_MSG(not isUniformPermutation(permutations_),
+                                "IntegrationValues2::getUniformSideCubaturePointsRef : Cells use different point permutations, which a uniform array cannot represent. Use the per-cell reference points instead.");
     applyBasePermutation(aux, permutations_);
+  }
 
   if(cache == CacheValues::Yes and (should_apply_permutation == requires_permutation_)){
     side_cub_points = aux;
@@ -1262,8 +1281,11 @@ getUniformCubatureWeightsRef(const CacheValues cache,
 
   PHX::ExecutionSpace().fence();
 
-  if(should_apply_permutation and requires_permutation_)
+  if(should_apply_permutation and requires_permutation_){
+    TEUCHOS_TEST_FOR_EXCEPT_MSG(not isUniformPermutation(permutations_),
+                                "IntegrationValues2::getUniformCubatureWeightsRef : Cells use different point permutations, which a uniform array cannot represent. Use the per-cell reference points instead.");
     applyBasePermutation(aux, permutations_);
+  }
 
   if(cache == CacheValues::Yes and (should_apply_permutation == requires_permutation_)){
     cub_weights = aux;
@@ -1642,6 +1664,13 @@ getWeightedMeasure(const CacheValues cache,
                                                          force,
                                                          ApplyPermutation::No);
 
+    // With a permutation, unit weights give the bare measure and the weights are applied below
+    auto measure_weights = Kokkos::DynRankView<double,PHX::Device>("measure_weights",num_ip);
+    if(requires_permutation_)
+      Kokkos::deep_copy(measure_weights,1.);
+    else
+      Kokkos::deep_copy(measure_weights,cubature_weights.get_view());
+
     if (!int_rule->isSide()) {
 
       auto jacobian_determinant = getJacobianDeterminant(cache_dependencies == CacheDependencies::Yes ? CacheValues::Yes : CacheValues::No,
@@ -1649,7 +1678,7 @@ getWeightedMeasure(const CacheValues cache,
                                                          cache_dependencies);
       auto s_jac_det = Kokkos::subview(jacobian_determinant.get_view(),cell_range,Kokkos::ALL());
       Intrepid2::FunctionSpaceTools<PHX::Device>::
-      computeCellMeasure(s_weighted_measure, s_jac_det, cubature_weights.get_view());
+      computeCellMeasure(s_weighted_measure, s_jac_det, measure_weights);
 
     } else if(int_rule->spatial_dimension==3) {
 
@@ -1659,7 +1688,7 @@ getWeightedMeasure(const CacheValues cache,
       auto s_jac = Kokkos::subview(jacobian.get_view(),cell_range,Kokkos::ALL(),Kokkos::ALL(),Kokkos::ALL());
       auto scratch = af.template buildStaticArray<Scalar,Point>("scratch_for_compute_measure", num_evaluate_cells_*num_ip*num_space_dim*num_space_dim);
       Intrepid2::FunctionSpaceTools<PHX::Device>::
-      computeFaceMeasure(s_weighted_measure, s_jac, cubature_weights.get_view(),
+      computeFaceMeasure(s_weighted_measure, s_jac, measure_weights,
                          int_rule->side, *int_rule->topology,
                          scratch.get_view());
 
@@ -1671,7 +1700,7 @@ getWeightedMeasure(const CacheValues cache,
       auto s_jac = Kokkos::subview(jacobian.get_view(),cell_range,Kokkos::ALL(),Kokkos::ALL(),Kokkos::ALL());
       auto scratch = af.template buildStaticArray<Scalar,Point>("scratch_for_compute_measure", num_evaluate_cells_*num_ip*num_space_dim*num_space_dim);
       Intrepid2::FunctionSpaceTools<PHX::Device>::
-      computeEdgeMeasure(s_weighted_measure, s_jac, cubature_weights.get_view(),
+      computeEdgeMeasure(s_weighted_measure, s_jac, measure_weights,
                          int_rule->side,*int_rule->topology,
                          scratch.get_view());
 
@@ -1679,12 +1708,21 @@ getWeightedMeasure(const CacheValues cache,
       TEUCHOS_ASSERT(false);
     }
 
+    // The jacobian is already permuted, so pair each slot with the weight of its permuted point
+    if(requires_permutation_){
+      const auto permutations = permutations_;
+      Kokkos::MDRangePolicy<PHX::ExecutionSpace,Kokkos::Rank<2>> policy({0,0},{num_evaluate_cells_,num_ip});
+      Kokkos::parallel_for("apply weighted measure weights",policy,KOKKOS_LAMBDA (const int cell,const int point) {
+        aux(cell,point) *= cubature_weights(permutations(cell,point));
+      });
+    }
+
   }
 
   PHX::ExecutionSpace().fence();
 
-  // Surface measures are built from permuted inputs above
-  if(requires_permutation_ and int_rule->getType() != IntegrationDescriptor::SURFACE)
+  // Only control volume measures are built from unpermuted inputs
+  if(requires_permutation_ and int_rule->cv_type != "none")
     applyPermutation(aux, permutations_);
 
   if(cache == CacheValues::Yes){
@@ -2257,7 +2295,8 @@ evaluateEverything()
     getCubaturePoints(CacheValues::Yes);
     getCubaturePointsRef(CacheValues::Yes);
   } else {
-    if(not is_surface){
+    // Uniform arrays cannot represent a permutation that differs between cells
+    if(not is_surface and (not requires_permutation_ or isUniformPermutation(permutations_))){
       const auto apply_permutation = requires_permutation_ ? ApplyPermutation::Yes : ApplyPermutation::No;
       getUniformCubaturePointsRef(CacheValues::Yes, ForceRecompute::Yes, apply_permutation);
       getUniformCubatureWeightsRef(CacheValues::Yes, ForceRecompute::Yes, apply_permutation);
