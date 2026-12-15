@@ -98,7 +98,7 @@ template <typename ArgUplo> struct Chol<ArgUplo, Algo::OnDevice> {
 #endif
 
 #if defined(KOKKOS_ENABLE_SYCL)
-  // Direct call to oneAPI (instead of Lapack_External) to avoid conflics with MKL (which is include through oneAPI)
+  // Direct call to oneAPI (instead of Lapack_External) to avoid conflicts with MKL (which is included through oneAPI)
   template <typename ViewTypeA, typename ViewTypeW>
   inline static int oneapi_invoke(sycl::queue &handle, const ViewTypeA &A, const ViewTypeW &W) {
     typedef typename ViewTypeA::non_const_value_type value_type;

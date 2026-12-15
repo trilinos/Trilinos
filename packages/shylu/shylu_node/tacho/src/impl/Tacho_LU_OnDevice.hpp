@@ -71,7 +71,7 @@ template <> struct LU<Algo::OnDevice> {
 #endif
 
 #if defined(KOKKOS_ENABLE_SYCL)
-  // Direct call to oneAPI (instead of Lapack_External) to avoid conflics with MKL (which is include through oneAPI)
+  // Direct call to oneAPI (instead of Lapack_External) to avoid conflicts with MKL (which is included through oneAPI)
   template <typename ViewTypeA, typename ViewTypeP, typename ViewTypeW>
   inline static int oneapi_invoke(sycl::queue &handle, const ViewTypeA &A, const ViewTypeP &P,
                                   const ViewTypeW &W) {
