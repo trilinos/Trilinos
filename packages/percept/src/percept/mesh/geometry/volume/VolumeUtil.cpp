@@ -167,6 +167,7 @@
         case shards::Triangle<6>::key:
         case shards::ShellTriangle<6>::key:
           check_unhandled_topo(eMesh, topology_data);
+          break;
         case shards::ShellTriangle<3>::key:
         case shards::Triangle<3>::key:
           //n[0] = 0; n[1] = 0; n[2] = 1;
@@ -185,6 +186,7 @@
         case shards::ShellQuadrilateral<8>::key:
         case shards::ShellQuadrilateral<9>::key:
           check_unhandled_topo(eMesh, topology_data);
+          break;
         case shards::ShellQuadrilateral<4>::key:
         case shards::Quadrilateral<4>::key:
           //n[0] = 0; n[1] = 0; n[2] = 1;
@@ -209,6 +211,7 @@
         case shards::Tetrahedron<8>::key:
         case shards::Tetrahedron<11>::key:
           check_unhandled_topo(eMesh, topology_data);
+          break;
         case shards::Tetrahedron<4>::key:
           metric_valid = volume_matrix_tet_3D(m, m_J[0],
                                                 VERTEX(v_i[0]),
@@ -222,6 +225,7 @@
         case shards::Pyramid<13>::key:
         case shards::Pyramid<14>::key:
           check_unhandled_topo(eMesh, topology_data);
+          break;
         case shards::Pyramid<5>::key:
           {
             bool err=false;
@@ -297,6 +301,7 @@
         case shards::Wedge<15>::key:
         case shards::Wedge<18>::key:
           check_unhandled_topo(eMesh, topology_data);
+          break;
         case shards::Wedge<6>::key:
           {
             bool useApprox = true;
@@ -381,6 +386,7 @@
         case shards::Hexahedron<20>::key:
         case shards::Hexahedron<27>::key:
           check_unhandled_topo(eMesh, topology_data);
+          break;
         case shards::Hexahedron<8>::key:
           for (i = 0; i < 8; ++i) {
             metric_valid = volume_matrix_3D(m_detJ[i], m_J[i],

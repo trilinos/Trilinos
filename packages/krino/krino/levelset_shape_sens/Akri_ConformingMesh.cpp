@@ -250,7 +250,7 @@ void ConformingMesh::Impl::set_level_set_values(const GlobalNodeIDOrderedLevelSe
 
 stk::mesh::Selector ConformingMesh::Impl::cut_mesh_selector(const VoidPhaseOutput voidPhase) const
 {
-  const std::string voidPhaseInName = "_" + std::string(conforming_mesh_void_phase_name());
+  const std::string voidPhaseInName = '_' + std::string(conforming_mesh_void_phase_name());
   stk::mesh::PartVector outputParts;
   for (stk::mesh::Part * part : meta_data().get_parts())
   {

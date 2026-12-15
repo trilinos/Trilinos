@@ -378,7 +378,7 @@ public:
         
         const Kokkos::Array<int_type, numArgs+1> args {intArgs...,0}; // we pad with one extra entry (0) to avoid gcc compiler warnings about references beyond the bounds of the array (the [d+1]'s below)
         Kokkos::Array<int_type, 7> refEntry;
-        for (int d=0; d<numArgs; d++)
+        for (size_t d=0; d<numArgs; d++)
         {
           switch (variationType_[d])
           {

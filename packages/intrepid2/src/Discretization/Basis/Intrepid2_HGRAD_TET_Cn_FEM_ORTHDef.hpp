@@ -39,8 +39,9 @@ void OrthPolynomialTet<OutputViewType,inputViewType,workViewType,hasDeriv,0>::ge
 
   auto output0 = (hasDeriv) ? Kokkos::subview(output,  Kokkos::ALL(), Kokkos::ALL(),0) : Kokkos::subview(output,  Kokkos::ALL(), Kokkos::ALL());
 
+  KOKKOS_ASSERT(input.extent(0) <= maxNumPts);
   const ordinal_type
-  npts = input.extent(0);
+  npts = (input.extent(0) <= maxNumPts) ? input.extent(0) : maxNumPts;
 
   const auto z = input;
 

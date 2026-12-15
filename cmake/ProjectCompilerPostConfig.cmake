@@ -94,14 +94,6 @@ set(explicitly_disabled_warnings
     inline
 )
 set(upcoming_warnings
-    # Missing for -Wall
-    array-bounds=1
-    array-parameter=2
-    dangling-pointer=2
-    maybe-uninitialized
-    pessimizing-move
-    restrict
-
     # Missing for -Wextra
     # deprecated-copy  # lots of warnings
     implicit-fallthrough=3
@@ -111,11 +103,12 @@ set(upcoming_warnings
 set(promoted_warnings
 
     # All the warnings set by -Wall
+    all
     address
     aligned-new
-    # array-bounds=1
+    array-bounds=1
     array-compare
-    # array-parameter=2
+    array-parameter=2
     bool-compare
     bool-operation
     c++11-compat
@@ -127,7 +120,7 @@ set(promoted_warnings
     class-memaccess
     comment
     dangling-else
-    # dangling-pointer=2
+    dangling-pointer=2
     delete-non-virtual-dtor
     duplicate-decl-specifier
     enum-compare
@@ -148,7 +141,7 @@ set(promoted_warnings
     int-in-bool-context
     logical-not-parentheses
     main
-    # maybe-uninitialized
+    maybe-uninitialized
     memset-elt-size
     memset-transposed-args
     misleading-indentation
@@ -164,11 +157,11 @@ set(promoted_warnings
     overloaded-virtual=1
     packed-not-aligned
     parentheses
-    # pessimizing-move
+    pessimizing-move
     pointer-sign
     range-loop-construct
     reorder
-    # restrict
+    restrict
     return-type
     self-move
     sequence-point
