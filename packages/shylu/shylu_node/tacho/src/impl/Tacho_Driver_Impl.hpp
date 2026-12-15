@@ -119,6 +119,13 @@ void Driver<VT, DT>::setSolutionMethod(const int method) { // 0 - LDL nopivot, 1
     TACHO_TEST_FOR_EXCEPTION(method != LDL_nopiv && method != Cholesky && method != LDL && method != SymLU, std::logic_error,
                              ss.str().c_str());
   }
+#if defined(KOKKOS_ENABLE_SYCL)
+  {
+    std::stringstream ss;
+    ss << "Error: LDL (" << method << ") is not supported by oneAPI";
+    TACHO_TEST_FOR_EXCEPTION(method == LDL, std::logic_error, ss.str().c_str());
+  }
+#endif
   _method_setup = method;
   _method = method;
 }
@@ -189,8 +196,12 @@ void Driver<VT, DT>::setLevelSetOptionDeviceLevelCut(const ordinal_type device_l
 template <typename VT, typename DT>
 void Driver<VT, DT>::setLevelSetOptionDeviceFunctionThreshold(const ordinal_type device_factor_thres,
                                                               const ordinal_type device_solve_thres) {
-  _device_factor_thres = device_factor_thres;
-  _device_solve_thres = device_solve_thres;
+  if (device_factor_thres >= 0) {
+    _device_factor_thres = device_factor_thres;
+  }
+  if (device_solve_thres >= 0) {
+    _device_solve_thres = device_solve_thres;
+  }
 }
 
 template <typename VT, typename DT> void Driver<VT, DT>::setLevelSetOptionAlgorithmVariant(const ordinal_type variant) {

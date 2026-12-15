@@ -64,6 +64,54 @@ struct Trsm<ArgSide, ArgUplo, ArgTransA, Algo::OnDevice> {
   }
 #endif
 
+#if defined(KOKKOS_ENABLE_SYCL)
+  template <typename DiagType, typename ScalarType, typename ViewTypeA, typename ViewTypeB>
+  inline static int oneapi_invoke(sycl::queue &handle, const DiagType diagA, const ScalarType alpha,
+                                  const ViewTypeA &A, const ViewTypeB &B) {
+    typedef typename ViewTypeA::non_const_value_type value_type;
+    const ordinal_type m = B.extent(0), n = B.extent(1);
+    int r_val(0);
+    if (m > 0 && n > 0) {
+      try {
+        sycl::event ev;
+        ev = oneapi::mkl::blas::column_major::trsm(handle, ArgSide::oneapi_param, ArgUplo::oneapi_param, ArgTransA::oneapi_param, diagA.oneapi_param,
+                                                   m, n, alpha, A.data(), A.stride(1), B.data(), B.stride(1));
+        ev.wait_and_throw();
+      } catch (const oneapi::mkl::exception& e) {
+        std::cout << " oneAPI TRSM thwos: " << e.what() << std::endl;
+        r_val = -1;
+      } catch (const std::exception& e) {
+        std::cout << " TRSM throws: " << e.what() << std::endl;
+        r_val = -2;
+      }
+    }
+    return r_val;
+  }
+#endif
+
+#if defined(TACHO_HAVE_KOKKOS_KERNELS)
+  template <typename MemberType, typename DiagType, typename ScalarType, typename ViewTypeA, typename ViewTypeB>
+  inline static int KokkosKernels_invoke(MemberType &member, const DiagType diagA, const ScalarType alpha,
+                                         const ViewTypeA &A, const ViewTypeB &B) {
+    typedef typename ViewTypeA::execution_space exec_space;
+    const ordinal_type m = B.extent(0);
+    const ordinal_type n = B.extent(1);
+
+    int r_val(0);
+    if (m > 0 && n > 0)
+      try {
+        exec_space exec_instance;
+        ExecSpaceFactory<exec_space>::createInstance(member, exec_instance);
+        KokkosBlas::trsm(exec_instance, &ArgSide::param, &ArgUplo::param, &ArgTransA::param, &diagA.param,
+                         alpha, A, B);
+      } catch (const std::exception& e) {
+        std::cout << " KokkosLapack::trsm threw: " << e.what() << std::endl;
+        r_val = -1;
+      }
+    return r_val;
+  }
+#endif
+
   template <typename MemberType, typename DiagType, typename ScalarType, typename ViewTypeA, typename ViewTypeB>
   inline static int invoke(MemberType &member, const DiagType diagA, const ScalarType alpha, const ViewTypeA &A,
                            const ViewTypeB &B) {
@@ -80,16 +128,30 @@ struct Trsm<ArgSide, ArgUplo, ArgTransA, Algo::OnDevice> {
 
     static_assert(std::is_same<memory_space, memory_space_b>::value, "A and B do not have the same memory space.");
 
-    int r_val(0);
-    if (std::is_same<memory_space, Kokkos::HostSpace>::value)
+    int r_val(-1);
+    if (std::is_same<memory_space, Kokkos::HostSpace>::value) {
       r_val = blas_invoke(diagA, alpha, A, B);
+      return r_val;
+    }
 #if defined(KOKKOS_ENABLE_CUDA)
-    if (std::is_same<memory_space, Kokkos::CudaSpace>::value || std::is_same<memory_space, Kokkos::CudaUVMSpace>::value)
+    if (std::is_same<memory_space, Kokkos::CudaSpace>::value || std::is_same<memory_space, Kokkos::CudaUVMSpace>::value) {
       r_val = cublas_invoke(member, diagA, alpha, A, B);
-#endif
-#if defined(KOKKOS_ENABLE_HIP)
-    if (std::is_same<memory_space, Kokkos::HIPSpace>::value)
+      return r_val;
+    }
+#elif defined(KOKKOS_ENABLE_HIP)
+    if (std::is_same<memory_space, Kokkos::HIPSpace>::value) {
       r_val = rocblas_invoke(member, diagA, alpha, A, B);
+      return r_val;
+    }
+#elif defined(KOKKOS_ENABLE_SYCL)
+    if (std::is_same<memory_space, Kokkos::SYCLDeviceUSMSpace>::value) {
+      r_val = oneapi_invoke(member, diagA, alpha, A, B);
+      return r_val;
+    }
+#endif
+#if defined(TACHO_HAVE_KOKKOS_KERNELS)
+    // Default (in case all the above did not return)
+    r_val = KokkosKernels_invoke(member, diagA, alpha, A, B);
 #endif
     return r_val;
   }
