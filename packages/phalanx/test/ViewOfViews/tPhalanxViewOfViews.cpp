@@ -747,9 +747,11 @@ TEUCHOS_UNIT_TEST(PhalanxViewOfViews,CtorAndAssignmentWithFadData) {
     testVoV(vov2, out, success);
   }
 
-  // Test the move contructor
+  // Test the move contructor. Use a named object, a prvalue would be
+  // elided and never call the move ctor.
   {
-    VoV vov3(createVoV());
+    auto tmp = createVoV();
+    VoV vov3(std::move(tmp));
     initializeVoV(vov3);
     testVoV(vov3, out, success);
   }
