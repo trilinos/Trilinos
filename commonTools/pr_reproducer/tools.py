@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 def is_valid_pr_number(s):
     try:
         pr_number = int(s)
-        return pr_number >= 1
+        return pr_number >= 0
     except:
         return False
 
@@ -26,7 +26,7 @@ def convert_to_pr_number(v):
         pr_number = int(v)
     except:
         raise argparse.ArgumentTypeError(f"Cannot convert \"{v}\" to a valid PR number.")
-    if pr_number >= 1:
+    if pr_number >= 0:
         return pr_number
     else:
         raise argparse.ArgumentTypeError(f"Cannot convert \"{v}\" to a valid PR number.")
@@ -119,17 +119,18 @@ def parse_workflow(workflow_file, pr_number):
 
 
 def parse_workflows(source_dir, pr_number):
-    AT2_workflow = source_dir/'.github'/'workflows'/'AT2.yml'
-    assert AT2_workflow.exists()
-    builds = parse_workflow(AT2_workflow, pr_number)
+    if pr_number > 0:
+        AT2_workflow = source_dir/'.github'/'workflows'/'AT2.yml'
+        assert AT2_workflow.exists()
+        builds = parse_workflow(AT2_workflow, pr_number)
+    else:
+        nightly_workflow = source_dir/'.github'/'workflows'/'nightly.yml'
+        assert nightly_workflow.exists()
+        builds = parse_workflow(nightly_workflow, pr_number)
 
-    nightly_workflow = source_dir/'.github'/'workflows'/'nightly.yml'
-    assert nightly_workflow.exists()
-    builds.update(parse_workflow(nightly_workflow, pr_number))
-
-    weekly_workflow = source_dir/'.github'/'workflows'/'weekly.yml'
-    assert weekly_workflow.exists()
-    builds.update(parse_workflow(weekly_workflow, pr_number))
+        weekly_workflow = source_dir/'.github'/'workflows'/'weekly.yml'
+        assert weekly_workflow.exists()
+        builds.update(parse_workflow(weekly_workflow, pr_number))
 
     return builds
 

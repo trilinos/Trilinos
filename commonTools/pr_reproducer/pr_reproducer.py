@@ -131,7 +131,7 @@ else:
         pr_number_default = None
     logger.debug(f"pr_number_default = {pr_number_default}")
 
-    pr_number = questionary.text("What is the number of the PR that should be reproduced?",
+    pr_number = questionary.text("What is the number of the PR that should be reproduced? (Use 0 for nightly/weekly builds.)",
                                  default=str(pr_number_default) if pr_number_default is not None else "",
                                  validate=is_valid_pr_number).ask()
     pr_number = convert_to_pr_number(pr_number)
@@ -175,22 +175,25 @@ logger.debug(f"skipPackageEnables = {skipPackageEnables}")
 ##################################################
 # Retrieve PR information from Github
 
-g = Github()
-repo = g.get_repo(repo)
-pr = repo.get_pull(pr_number)
-pr_head_ref = pr.head.ref
-logger.debug(f"pr.head.sha = {pr.head.sha}")
-logger.debug(f"pr.merge_commit_sha = {pr.merge_commit_sha}")
-pr_base_ref = pr.base.ref
-logger.debug(f"pr_base_ref = {pr_base_ref}")
+is_pr = pr_number > 0
 
-if pr.head.sha != local_git_sha:
-    do_continue = questionary.confirm(f"The current commit SHA {local_git_sha} of the local repo does not match the SHA {pr.head.sha} of the PR. This might not be a problem if you made additional local changes. Continue?", default=True).ask()
-    if not do_continue:
-        exit()
-else:
-    logger.debug("Local commit SHA matches PR.")
-g.close()
+if is_pr:
+    g = Github()
+    repo = g.get_repo(repo)
+    pr = repo.get_pull(pr_number)
+    pr_head_ref = pr.head.ref
+    logger.debug(f"pr.head.sha = {pr.head.sha}")
+    logger.debug(f"pr.merge_commit_sha = {pr.merge_commit_sha}")
+    pr_base_ref = pr.base.ref
+    logger.debug(f"pr_base_ref = {pr_base_ref}")
+
+    if pr.head.sha != local_git_sha:
+        do_continue = questionary.confirm(f"The current commit SHA {local_git_sha} of the local repo does not match the SHA {pr.head.sha} of the PR. This might not be a problem if you made additional local changes. Continue?", default=True).ask()
+        if not do_continue:
+            exit()
+    else:
+        logger.debug("Local commit SHA matches PR.")
+        g.close()
 
 ##################################################
 # Generate packageEnables.cmake
@@ -203,12 +206,13 @@ if not skipPackageEnables:
             questionary.print("Not overwriting file. Aborting.")
             exit()
 
-logger.debug("Fetching target branch")
-subprocess.run(["git", "fetch", remote, f"{pr_base_ref}:{pr_number}-target"],
-               capture_output=True, cwd=trilinos_source, universal_newlines=True)
-logger.debug("Fetching merge branch")
-subprocess.run(["git", "fetch", remote, f"refs/pull/{pr_number}/merge:{pr_number}-merge"],
-               capture_output=True, cwd=trilinos_source, universal_newlines=True)
+if is_pr:
+    logger.debug("Fetching target branch")
+    subprocess.run(["git", "fetch", remote, f"{pr_base_ref}:{pr_number}-target"],
+                   capture_output=True, cwd=trilinos_source, universal_newlines=True)
+    logger.debug("Fetching merge branch")
+    subprocess.run(["git", "fetch", remote, f"refs/pull/{pr_number}/merge:{pr_number}-merge"],
+                       capture_output=True, cwd=trilinos_source, universal_newlines=True)
 
 if not skipPackageEnables:
     output = generate_package_enables(trilinos_source, packageEnablesFile, f"{pr_number}-target", f"{pr_number}-merge")
@@ -227,10 +231,11 @@ else:
 ##################################################
 # Summary
 
-questionary.print(f"PR number:          {pr_number}")
-questionary.print(f"Title:              {pr.title}")
-questionary.print(f"Head ref:           {pr_head_ref}")
-questionary.print(f"Base ref:           {pr_base_ref}")
+if is_pr:
+    questionary.print(f"PR number:          {pr_number}")
+    questionary.print(f"Title:              {pr.title}")
+    questionary.print(f"Head ref:           {pr_head_ref}")
+    questionary.print(f"Base ref:           {pr_base_ref}")
 questionary.print(f"Build:              {pr_build}")
 questionary.print(f"CDash build name:   {dashboard_build_name}")
 questionary.print(f"Container image:    {image}:{tag}")
