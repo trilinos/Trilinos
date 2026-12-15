@@ -1722,7 +1722,12 @@ void Relaxation<MatrixType>::
       // if it was necessary.
       X_colMap->doImport(*X_domainMap, *importer, Tpetra::INSERT);
     }
-    Tpetra::Details::ProfilingRegion regionCompute("Ifpack2::Relaxation::ApplyInverseSerialGS_CrsMatrix::local_apply");
+    constexpr std::string_view regionNameForward   = "Ifpack2::Relaxation::ApplyInverseSerialGS_CrsMatrix::local_apply_forward";
+    constexpr std::string_view regionNameBackward  = "Ifpack2::Relaxation::ApplyInverseSerialGS_CrsMatrix::local_apply_backward";
+    constexpr std::string_view regionNameSymmetric = "Ifpack2::Relaxation::ApplyInverseSerialGS_CrsMatrix::local_apply_symmetric";
+    Tpetra::Details::ProfilingRegion regionCompute(std::string(direction == Tpetra::Forward    ? regionNameForward
+                                                               : direction == Tpetra::Backward ? regionNameBackward
+                                                                                               : regionNameSymmetric));
     // Do local Gauss-Seidel (forward, backward or symmetric)
     serialGaussSeidel_->apply(*X_colMap, B, direction);
   }
