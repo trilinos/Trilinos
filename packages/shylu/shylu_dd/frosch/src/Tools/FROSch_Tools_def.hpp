@@ -1437,7 +1437,7 @@ namespace FROSch {
             const typename ScalarTraits<SC>::magnitudeType zero (0.0);
             if (tol >= zero) {
                 LO nnz = 0;
-                for (std::size_t j=0; j<values.size(); j++) {
+                for (decltype(values.size()) j=0; j<values.size(); j++) {
 
                     // Make sure std::abs comes from <cmath> (floats), not from <cstdlib> (integers).
                     // Otherwise, it would silently cast floats to integers.
