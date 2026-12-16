@@ -71,25 +71,6 @@ applyOrientationsImpl(const int num_cells,
     throw std::logic_error("applyOrientationsImpl : Unknown view of rank " + std::to_string(view.rank()));
 }
 
-template<typename Scalar>
-void
-applyOrientationsImpl(const int num_cells,
-                      Kokkos::DynRankView<Scalar, PHX::Device> view,
-                      const std::vector<Intrepid2::Orientation> & orientations,
-                      const typename BasisValues2<Scalar>::IntrepidBasis & basis)
-{
-
-  // Move orientations vector to device
-  Kokkos::DynRankView<Intrepid2::Orientation,PHX::Device> device_orientations("drv_orts", num_cells);
-  auto host_orientations = Kokkos::create_mirror_view(device_orientations);
-  for(int i=0; i < num_cells; ++i)
-    host_orientations(i) = orientations[i];
-  Kokkos::deep_copy(device_orientations,host_orientations);
-
-  // Call the device orientations applicator
-  applyOrientationsImpl(num_cells, view, device_orientations, basis);
-}
-
 }
 
 
@@ -655,6 +636,13 @@ setOrientations(const std::vector<Intrepid2::Orientation> & orientations,
     // Normally we would reset arrays here, but it seems to causes a lot of problems
   } else {
     orientations_ = orientations;
+
+    device_orientations_ = Kokkos::DynRankView<Intrepid2::Orientation,PHX::Device>("device_orientations", orientations_.size());
+    auto host_orientations = Kokkos::create_mirror_view(device_orientations_);
+    for(std::size_t i=0; i<orientations_.size(); ++i)
+      host_orientations(i) = orientations_[i];
+    Kokkos::deep_copy(device_orientations_, host_orientations);
+
     orientations_applied_ = true;
     // Setting orientations means that we need to reset our arrays
     resetArrays();
@@ -1358,7 +1346,7 @@ getBasisValues(const WeightBasis weighting,
     // the two construction paths in panzer. Unification should help
     // fix the logic.
     if(orientations_.size() > 0)
-      applyOrientationsImpl<Scalar>(num_orientations_cells_, tmp_basis_scalar.get_view(), orientations_, *intrepid_basis);
+      applyOrientationsImpl<Scalar>(num_orientations_cells_, tmp_basis_scalar.get_view(), device_orientations_, *intrepid_basis);
 
     // Store for later if cache is enabled
     PANZER_CACHE_FIELD_IF_ENABLED(basis_scalar);
@@ -1564,7 +1552,7 @@ getVectorBasisValues(const WeightBasis weighting,
     }
 
     if(orientations_.size() > 0)
-      applyOrientationsImpl<Scalar>(num_orientations_cells_, tmp_basis_vector.get_view(), orientations_, *intrepid_basis);
+      applyOrientationsImpl<Scalar>(num_orientations_cells_, tmp_basis_vector.get_view(), device_orientations_, *intrepid_basis);
 
     // Store for later if cache is enabled
     PANZER_CACHE_FIELD_IF_ENABLED(basis_vector);
@@ -1753,7 +1741,7 @@ getGradBasisValues(const WeightBasis weighting,
     }
 
     if(orientations_.size() > 0)
-      applyOrientationsImpl<Scalar>(num_orientations_cells_, tmp_grad_basis.get_view(), orientations_, *intrepid_basis);
+      applyOrientationsImpl<Scalar>(num_orientations_cells_, tmp_grad_basis.get_view(), device_orientations_, *intrepid_basis);
 
     // Store for later if cache is enabled
     PANZER_CACHE_FIELD_IF_ENABLED(grad_basis);
@@ -1942,7 +1930,7 @@ getCurl2DVectorBasis(const WeightBasis weighting,
     }
 
     if(orientations_.size() > 0)
-      applyOrientationsImpl<Scalar>(num_orientations_cells_, tmp_curl_basis_scalar.get_view(), orientations_, *intrepid_basis);
+      applyOrientationsImpl<Scalar>(num_orientations_cells_, tmp_curl_basis_scalar.get_view(), device_orientations_, *intrepid_basis);
 
     // Store for later if cache is enabled
     PANZER_CACHE_FIELD_IF_ENABLED(curl_basis_scalar);
@@ -2126,7 +2114,7 @@ getCurlVectorBasis(const WeightBasis weighting,
     }
 
     if(orientations_.size() > 0)
-      applyOrientationsImpl<Scalar>(num_orientations_cells_, tmp_curl_basis_vector.get_view(), orientations_, *intrepid_basis);
+      applyOrientationsImpl<Scalar>(num_orientations_cells_, tmp_curl_basis_vector.get_view(), device_orientations_, *intrepid_basis);
 
     // Store for later if cache is enabled
     PANZER_CACHE_FIELD_IF_ENABLED(curl_basis_vector);
@@ -2305,7 +2293,7 @@ getDivVectorBasis(const WeightBasis weighting,
     }
 
     if(orientations_.size() > 0)
-      applyOrientationsImpl<Scalar>(num_orientations_cells_, tmp_div_basis.get_view(), orientations_, *intrepid_basis);
+      applyOrientationsImpl<Scalar>(num_orientations_cells_, tmp_div_basis.get_view(), device_orientations_, *intrepid_basis);
 
     // Store for later if cache is enabled
     PANZER_CACHE_FIELD_IF_ENABLED(div_basis);

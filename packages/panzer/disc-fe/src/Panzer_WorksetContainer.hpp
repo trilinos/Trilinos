@@ -153,10 +153,19 @@ private:
    typedef std::unordered_map<WorksetDescriptor,Teuchos::RCP<std::vector<Workset> > > WorksetMap;
    typedef std::unordered_map<WorksetDescriptor,Teuchos::RCP<std::map<unsigned,Workset> > > SideMap;
 
-   /** Using the stored global indexer, set the orientations for a volume workset on a
-     * specified element block.
+   /** Using the stored global indexer, set the orientations for the volume worksets
+     * built for a descriptor.
      */
-   void applyOrientations(const std::string & eBlock,std::vector<Workset> & worksets) const;
+   void applyOrientations(const WorksetDescriptor & wd,std::vector<Workset> & worksets) const;
+
+   /** Orientations for the worksets built for a descriptor. Worksets that are not
+     * partitioned only have owned cells and use the container's local orientations.
+     * Partitioned worksets also have ghost cells, numbered the way OrientationsInterface
+     * numbers them, so they use the factory's interface or one built from the global
+     * indexer on first use. requiresPartitioning() is the same on every rank, so the
+     * collective build happens on all ranks together.
+     */
+   Teuchos::RCP<const OrientationsInterface> getOrientationsInterface(const WorksetDescriptor & wd) const;
 
    /** Using the stored global indexer, set the orientations for a side workset.
      */
@@ -193,6 +202,7 @@ private:
 
    Teuchos::RCP<const panzer::GlobalIndexer> globalIndexer_;
    Teuchos::RCP<const OrientationsInterface> orientations_interface_;
+   mutable Teuchos::RCP<const OrientationsInterface> partitioned_orientations_interface_;
 
    Teuchos::RCP<const std::vector<Intrepid2::Orientation> > orientations_;
 };

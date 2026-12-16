@@ -791,6 +791,23 @@ generateLocalMeshPartitions(const panzer::LocalMeshInfo & mesh_info,
 
 
 void
+fillOwnedAndGhostCellIDs(const Teuchos::RCP<const Teuchos::Comm<int>> & comm,
+                         panzer::ConnManager & conn,
+                         PHX::View<panzer::GlobalOrdinal*> & owned_cells,
+                         PHX::View<panzer::GlobalOrdinal*> & ghost_cells,
+                         PHX::View<panzer::GlobalOrdinal**> & owned_cell_to_nodes)
+{
+  // build cell to node map
+  buildCellToNodes(conn, owned_cell_to_nodes);
+
+  // Build the local to global cell ID map
+  buildCellGlobalIDs(conn, owned_cells);
+
+  // Get ghost cells
+  ghost_cells = buildGhostedCellOneRing(comm,owned_cells,owned_cell_to_nodes);
+}
+
+void
 fillLocalCellIDs(const Teuchos::RCP<const Teuchos::Comm<int>> & comm,
                  panzer::ConnManager & conn,
                  PHX::View<panzer::GlobalOrdinal*> & owned_cells,
@@ -800,15 +817,8 @@ fillLocalCellIDs(const Teuchos::RCP<const Teuchos::Comm<int>> & comm,
 
   using Teuchos::RCP;
 
-  // build cell to node map
   PHX::View<panzer::GlobalOrdinal**> owned_cell_to_nodes;
-  buildCellToNodes(conn, owned_cell_to_nodes);
-
-  // Build the local to global cell ID map
-  buildCellGlobalIDs(conn, owned_cells);
-
-  // Get ghost cells
-  ghost_cells = buildGhostedCellOneRing(comm,owned_cells,owned_cell_to_nodes);
+  fillOwnedAndGhostCellIDs(comm, conn, owned_cells, ghost_cells, owned_cell_to_nodes);
 
   // Build virtual cells
   // Note: virtual cells are currently defined by faces (only really used for FV/DG type discretizations)
