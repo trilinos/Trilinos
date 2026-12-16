@@ -29,28 +29,28 @@ struct SubviewND {
         _scalar_as_vector_if_needed = scalar_as_vector_if_needed; 
     }
 
-    auto get1DView(const int column_num) -> decltype(Kokkos::subview(_data_in, Kokkos::ALL, column_num)) {
+    auto get1DView(const int column_num) -> decltype(Kokkos::subview(_data_in, Kokkos::ALL(), column_num)) {
         if (!_scalar_as_vector_if_needed) {
             compadre_assert_debug(((size_t)column_num<_data_in.extent(1)) 
                     && "Subview asked for column > second dimension of input data.");
         }
         if ((size_t)column_num<_data_in.extent(1))
-            return Kokkos::subview(_data_in, Kokkos::ALL, column_num);
+            return Kokkos::subview(_data_in, Kokkos::ALL(), column_num);
         else // scalar treated as a vector (being reused for each component of the vector input that was expected)
-            return Kokkos::subview(_data_in, Kokkos::ALL, 0);
+            return Kokkos::subview(_data_in, Kokkos::ALL(), 0);
     }
 
-    auto get2DView(const int column_num, const int block_size) -> decltype(Kokkos::subview(_data_in, Kokkos::ALL, 
+    auto get2DView(const int column_num, const int block_size) -> decltype(Kokkos::subview(_data_in, Kokkos::ALL(), 
                 Kokkos::make_pair(column_num*block_size, (column_num+1)*block_size))) {
         if (!_scalar_as_vector_if_needed) {
             compadre_assert_debug(((size_t)((column_num+1)*block_size-1)<_data_in.extent(1)) 
                     && "Subview asked for column > second dimension of input data.");
         }
         if ((size_t)((column_num+1)*block_size-1)<_data_in.extent(1)) {
-            return Kokkos::subview(_data_in, Kokkos::ALL, Kokkos::make_pair(column_num*block_size, (column_num+1)*block_size));
+            return Kokkos::subview(_data_in, Kokkos::ALL(), Kokkos::make_pair(column_num*block_size, (column_num+1)*block_size));
         } else {
             compadre_assert_debug(((size_t)(block_size-1)<_data_in.extent(1)) && "Subview asked for column > second dimension of input data.");
-            return Kokkos::subview(_data_in, Kokkos::ALL, Kokkos::make_pair(0,block_size));
+            return Kokkos::subview(_data_in, Kokkos::ALL(), Kokkos::make_pair(0,block_size));
         }
     }
 
@@ -77,19 +77,19 @@ struct SubviewND<T, T2, enable_if_t<(T::rank<2)> >
         _scalar_as_vector_if_needed = scalar_as_vector_if_needed; 
     }
 
-    auto get1DView(const int column_num) -> decltype(Kokkos::subview(_data_in, Kokkos::ALL)) {
+    auto get1DView(const int column_num) -> decltype(Kokkos::subview(_data_in, Kokkos::ALL())) {
         // TODO: There is a valid use case for violating this assert, so in the future we may want
         // to add other logic to the evaluator function calling this so that it knows to do nothing with
         // this data.
         if (!_scalar_as_vector_if_needed) {
             compadre_assert_debug((column_num==0) && "Subview asked for column column_num!=0, but _data_in is rank 1.");
         }
-        return Kokkos::subview(_data_in, Kokkos::ALL);
+        return Kokkos::subview(_data_in, Kokkos::ALL());
     }
 
-    auto get2DView(const int column_num, const int block_size) -> decltype(Kokkos::subview(_data_in, Kokkos::ALL)) {
+    auto get2DView(const int column_num, const int block_size) -> decltype(Kokkos::subview(_data_in, Kokkos::ALL())) {
         compadre_assert_release((block_size==1) && "2D subview requested not compatible with one column.");
-        return Kokkos::subview(_data_in, Kokkos::ALL);
+        return Kokkos::subview(_data_in, Kokkos::ALL());
     }
 
     T2 copyToAndReturnOriginalView() {
@@ -440,7 +440,7 @@ public:
 
         compadre_assert_debug(target_output.extent(0)==(size_t)nla.getNumberOfTargets() 
                 && "First dimension of target_output is incorrect size.\n");
-        compadre_assert_debug(target_output.extent(1)==(size_t)output_dimensions 
+        compadre_assert_debug(((view_type_output_data::rank==1) ? (size_t)1 : target_output.extent(1))==(size_t)output_dimensions 
                 && "Second dimension of target_output is incorrect size.\n");
 
         // make sure input and output columns make sense under the target operation
@@ -519,7 +519,7 @@ public:
 
             compadre_assert_debug(ambient_target_output.extent(0)==(size_t)nla.getNumberOfTargets() 
                     && "First dimension of target_output is incorrect size.\n");
-            compadre_assert_debug(ambient_target_output.extent(1)==(size_t)global_dimensions 
+            compadre_assert_debug(((view_type_output_data::rank==1) ? (size_t)1 : ambient_target_output.extent(1))==(size_t)global_dimensions 
                     && "Second dimension of target_output is incorrect size.\n");
             auto transformed_output_subview_maker = CreateNDSliceOnDeviceView(ambient_target_output, false); 
             // output will always be the correct dimension
@@ -741,7 +741,7 @@ public:
                 && "First dimension of coefficient_output is incorrect size.\n");
         // determines the number of columns needed for output
         compadre_assert_debug(
-                coefficient_output.extent(1)==(size_t)output_dimension_of_reconstruction_space*_gmls->getPolynomialCoefficientsSize() 
+                ((view_type_coefficient_output::rank==1) ? (size_t)1 : coefficient_output.extent(1))==(size_t)output_dimension_of_reconstruction_space*_gmls->getPolynomialCoefficientsSize() 
                 /* number of coefficients */ && "Second dimension of coefficient_output is incorrect size.\n");
 
         // make sure input and output columns make sense under the target operation
