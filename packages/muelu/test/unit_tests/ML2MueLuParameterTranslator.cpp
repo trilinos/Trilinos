@@ -575,7 +575,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(ML2MueLuParameterTranslator, LevelAggregation_
       params.set("smoother: type", "none");
       params.set("coarse: type", "none");
       params.set("use kokkos refactor", false);
-      MueLu::ParameterListInterpreter mueluFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>(params, comm);
+      MueLu::ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node> mueluFactory(params, comm);
       RCP<Hierarchy> H = mueluFactory.CreateHierarchy();
       H->GetLevel(0)->Set("A", A);
       mueluFactory.SetupHierarchy(*H);
