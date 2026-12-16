@@ -18,6 +18,7 @@ NodeToSignsMap determine_node_signs(const stk::mesh::BulkData & mesh,
     const stk::mesh::Selector & elementSelector,
     const std::vector<stk::mesh::Selector> & perSurfaceElementSelector,
     const std::vector<const Surface*> & surfaces,
+    const DomainInfo & domainInfo,
     const NodeToCapturedDomainsMap & nodesToCapturedDomains);
 }
 

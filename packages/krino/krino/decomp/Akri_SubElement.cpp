@@ -6,27 +6,35 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <iterator>
+#include <memory>
+#include <numeric>
+#include <optional>
+
 #include <Akri_ContourTet.hpp>
 #include <Akri_ContourTri.hpp>
 #include <Akri_ContourUtils.hpp>
-#include <Akri_SubElement.hpp>
-#include <Akri_SubElementNodeAncestry.hpp>
 #include <Akri_DiagWriter.hpp>
-#include <stk_util/util/ReportHandler.hpp>
 #include <Akri_Element_Intersections.hpp>
 #include <Akri_FieldRef.hpp>
+#include <Akri_InterfaceGeometry.hpp>
 #include <Akri_Intersection_Points.hpp>
 #include <Akri_MathUtil.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshDebug.hpp>
+#include <Akri_TopologyData.hpp>
 #include <Akri_Phase_Support.hpp>
 #include <Akri_ProlongationData.hpp>
+#include <Akri_SubElement.hpp>
+#include <Akri_CaptureTolerance.hpp>
+#include <Akri_SubElementNodeAncestry.hpp>
+#include <Akri_SubElementNodeOrder.hpp>
 #include <Akri_Utility.hpp>
 #include <stk_math/StkVector.hpp>
-
 #include <stk_util/parallel/ParallelComm.hpp>
-
-#include <cmath>
-#include <memory>
+#include <stk_util/util/ReportHandler.hpp>
 
 namespace krino{
 
@@ -713,48 +721,24 @@ bool SubElementNode::higher_priority_by_score_then_ancestry(const SubElementNode
   if (float_less(b.get_node_score(), a.get_node_score())) return true;
   if (float_less(a.get_node_score(), b.get_node_score())) return false;
 
-  if (globalIDsAreParallelConsistent)
-    return SubElementNodeAncestry::compare(a.get_ancestry(), b.get_ancestry(), SubElementNode::less_by_entity_id);
-  return SubElementNodeAncestry::compare(a.get_ancestry(), b.get_ancestry(), SubElementNode::less_by_coordinates_then_by_entity_id);
+  return less_conditionally_by_coordinates_because_it_impacts_structure(
+      globalIDsAreParallelConsistent, a.get_ancestry(), b.get_ancestry());
 }
 
-bool SubElementNode::less_by_entity_id(const SubElementNode & a, const SubElementNode & b)
+bool SubElementNode::captures_intersection_point_domains(const DomainInfo & domainInfo, const DomainsOfPoint & intersectionPointDomains) const
 {
-  // lower id wins (this can be an issue because it is sensitive to the global ids provided by percept, which are dependent on the number of procs)
-  return a.entityId() < b.entityId();
+  return is_on_every_surface_of(domainInfo, my_node_domains, intersectionPointDomains);
 }
 
-bool SubElementNode::less_by_coordinates_then_by_entity_id(const SubElementNode & a, const SubElementNode & b)
+bool SubElementNode::captures_interface(const DomainInfo & domainInfo, const InterfaceID & interface) const
 {
-  const stk::math::Vector3d & aCoord = a.coordinates();
-  const stk::math::Vector3d & bCoord = b.coordinates();
-  if (float_less(aCoord[0], bCoord[0])) return true;
-  if (float_less(bCoord[0], aCoord[0])) return false;
-  if (float_less(aCoord[1], bCoord[1])) return true;
-  if (float_less(bCoord[1], aCoord[1])) return false;
-  if (float_less(aCoord[2], bCoord[2])) return true;
-  if (float_less(bCoord[2], aCoord[2])) return false;
-
-  // as a last resort, lower id wins (this can be an issue because it is sensitive to the global ids provided by percept, which are dependent on the number of procs)
-  return a.entityId() < b.entityId();
+  return is_on_surface(domainInfo, my_node_domains, interface.first_ls()) &&
+      is_on_surface(domainInfo, my_node_domains, interface.second_ls());
 }
 
-bool SubElementNode::captures_intersection_point_domains(const std::vector<int> & intersectionPointDomains) const
+void SubElementNode::add_node_domains(const DomainInfo & domainInfo, const DomainsOfPoint & domainsToAdd) const
 {
-  return first_sorted_vector_of_domains_contains_all_domains_in_second_vector(my_sorted_node_domains, intersectionPointDomains);
-}
-
-bool SubElementNode::captures_interface(const InterfaceID & interface) const
-{
-  if (interface.first_ls() == interface.second_ls())
-    return first_sorted_vector_of_domains_contains_all_domains_in_second_vector(my_sorted_node_domains, {interface.first_ls()});
-  return first_sorted_vector_of_domains_contains_all_domains_in_second_vector(my_sorted_node_domains, {interface.first_ls(),interface.second_ls()});
-}
-
-void SubElementNode::insert_node_domains(const std::vector<int> & domainsToAdd) const
-{
-  my_sorted_node_domains.insert(my_sorted_node_domains.end(), domainsToAdd.begin(), domainsToAdd.end());
-  stk::util::sort_and_unique(my_sorted_node_domains);
+  my_node_domains = merged_domains_of_point(domainInfo, my_node_domains, domainsToAdd);
 }
 
 void
@@ -858,6 +842,31 @@ SubElement::SubElement( const stk::topology topo,
   set_permutation();
 }
 
+// The ranks of the first numRanked nodes in id order (less_by_global_id_because_it_doesnt_impact_structure
+// on their ancestries), the same for nodes with the same ancestry; whether two have the same rank.
+static bool fill_ranks_of_nodes_by_id(const NodeVec & nodes, const size_t numRanked, std::vector<int> & ranks)
+{
+  const auto lessById = [&nodes](const size_t a, const size_t b)
+  { return less_by_global_id_because_it_doesnt_impact_structure(nodes[a]->get_ancestry(), nodes[b]->get_ancestry()); };
+  std::vector<size_t> nodesInOrder(numRanked);
+  std::iota(nodesInOrder.begin(), nodesInOrder.end(), 0);
+  std::sort(nodesInOrder.begin(), nodesInOrder.end(), lessById);
+  int rank = 0;
+  bool haveSameRank = false;
+  for (size_t i = 0; i < numRanked; ++i)
+  {
+    if (i > 0)
+    {
+      if (lessById(nodesInOrder[i - 1], nodesInOrder[i]))
+        ++rank;
+      else
+        haveSameRank = true;
+    }
+    ranks[nodesInOrder[i]] = rank;
+  }
+  return haveSameRank;
+}
+
 void
 SubElement::set_permutation()
 {
@@ -876,13 +885,15 @@ SubElement::set_permutation()
   }
   if (coincident_with_owner) return;
 
-  std::vector<SubElementNodeAncestry> node_ancestries;
-  node_ancestries.reserve(my_nodes.size());
-  for (auto&& node : my_nodes)
-  {
-    node_ancestries.emplace_back(node);
-  }
-  const unsigned permutation_index = topology().lexicographical_smallest_permutation(node_ancestries.data(), true); // only consider positive permutations (true means this)
+  // The permutation changes only the order of a subelement's nodes, so it is by id.  stk compares the
+  // nodes of every permutation, so they are compared as their ranks in that order: the same
+  // permutation, for far fewer comparisons of ancestries.  Every positive permutation orders the
+  // vertices differently, so unless two vertices have the same rank, the vertices decide, and only
+  // they are ranked.
+  std::vector<int> node_ranks(my_nodes.size(), 0);
+  const bool verticesHaveSameRank = fill_ranks_of_nodes_by_id(my_nodes, topology().base().num_nodes(), node_ranks);
+  if (verticesHaveSameRank) fill_ranks_of_nodes_by_id(my_nodes, my_nodes.size(), node_ranks);
+  const unsigned permutation_index = topology().lexicographical_smallest_permutation(node_ranks.data(), true); // only consider positive permutations (true means this)
 
   if (permutation_index == stk::mesh::DEFAULT_PERMUTATION) return;
 
@@ -1059,13 +1070,13 @@ SubElement::maximum_relative_angle() const
   const unsigned num_edges = topol.num_edges();
   for ( unsigned edge0 = 0; edge0 < num_edges; edge0++ )
   {
-    const unsigned * lnn0 = get_edge_node_ordinals(topol, edge0);
+    const NodeOrdinals lnn0 = get_edge_node_ordinals(topol, edge0);
     STK_ThrowAssert(
         2 == topol.edge_topology(edge0).num_nodes() || 3 == topol.edge_topology(edge0).num_nodes());
 
     for ( unsigned edge1 = edge0+1; edge1 < num_edges; edge1++ )
     {
-      const unsigned * lnn1 = get_edge_node_ordinals(topol, edge1);
+      const NodeOrdinals lnn1 = get_edge_node_ordinals(topol, edge1);
       STK_ThrowAssert(2 == topol.edge_topology(edge1).num_nodes() ||
           3 == topol.edge_topology(edge1).num_nodes());
 
@@ -1129,7 +1140,7 @@ SubElement::find_refined_edges(std::vector<unsigned> & refined_edges) const
   refined_edges.reserve(num_edges);
   for ( unsigned edge = 0; edge < num_edges; edge++ )
   {
-    const unsigned * edge_node_ordinals = get_edge_node_ordinals(topol, edge);
+    const NodeOrdinals edge_node_ordinals = get_edge_node_ordinals(topol, edge);
 
     const int num_edge_nodes = topol.edge_topology(edge).num_nodes();
     STK_ThrowRequire(2 == num_edge_nodes || 3 == num_edge_nodes);
@@ -1162,7 +1173,7 @@ SubElement::find_longest_bad_edge(std::vector<unsigned> & bad_edges) const
   {
     const unsigned edge = bad_edges[index];
 
-    const unsigned * const lnn = get_edge_node_ordinals(topol, edge);
+    const NodeOrdinals lnn = get_edge_node_ordinals(topol, edge);
     const int num_edge_nodes = topol.edge_topology(edge).num_nodes();
 
     const SubElementNode * const node0 = my_nodes[lnn[0]];
@@ -1261,7 +1272,7 @@ SubElement::debug() const
       if (NULL != node)
       {
         krinolog << "  SubNode[" << n << "]: coords=" << node->coordinates() << ": ["<< node->get_ancestry() << "] with domains { ";
-        for (int domain : node->get_sorted_node_domains()) krinolog << domain << " ";
+        for (const DomainId domain : node->get_node_domains().get_sorted_domains()) krinolog << domain << " ";
         krinolog << "}\n";
       }
     }
@@ -1337,26 +1348,66 @@ SubElement_Tri_3::build_quadratic_subelements(CDMesh & mesh)
   add_subelement( std::move(sub) );
 }
 
-void SubElement_Tri_3::cut_interior_intersection_point(CDMesh & mesh, const stk::math::Vector3d & pCoords, const std::vector<int> & sortedDomains)
+void SubElement_Tri_3::split_interior_at_node(const SubElementNode * node)
+{
+  STK_ThrowRequire(!have_subelements());
+  NodeVec lnodes = my_nodes;
+  lnodes.push_back(node);
+
+  handle_tri(lnodes, get_interface_signs(), 0, 1, 3, 0, -1, -1, false, false, false);
+  handle_tri(lnodes, get_interface_signs(), 1, 2, 3, 1, -1, -1, false, false, false);
+  handle_tri(lnodes, get_interface_signs(), 2, 0, 3, 2, -1, -1, false, false, false);
+}
+
+std::vector<stk::math::Vector3d> coordinates_of_nodes(const std::vector<const SubElementNode *> & nodes)
+{
+  std::vector<stk::math::Vector3d> coords;
+  coords.reserve(nodes.size());
+  for (auto * node : nodes)
+    coords.push_back(node->coordinates());
+  return coords;
+}
+
+std::optional<std::vector<stk::math::Vector3d>> coordinates_of_mesh_entity_holding(
+    const std::vector<const SubElementNode *> & nodes)
+{
+  if (std::all_of(nodes.begin(), nodes.end(), [](const SubElementNode * node) { return node->is_mesh_node(); }))
+    return std::nullopt;
+  NodeSet ancestors;
+  for (auto * node : nodes)
+    node->get_ancestors(ancestors);
+  std::vector<stk::math::Vector3d> coords;
+  coords.reserve(ancestors.size());
+  for (auto * ancestor : ancestors)
+    coords.push_back(ancestor->coordinates());
+  return coords;
+}
+
+// Whether a point in the simplex of leaves at these weights is within the capture tolerance of one of its facets,
+// relative to the mesh entity holding it, where cutting would make too small an element.
+static bool is_near_a_facet_of_simplex(const CaptureTolerance & tolerance,
+    const std::vector<const SubElementNode *> & nodes,
+    const std::vector<double> & weights)
+{
+  const std::vector<stk::math::Vector3d> simplexCoords = coordinates_of_nodes(nodes);
+  const auto meshEntityCoords = coordinates_of_mesh_entity_holding(nodes);
+  for (size_t j = 0; j < nodes.size(); ++j)
+    if (tolerance.is_near_facet_of_simplex(simplexCoords, weights, j, meshEntityCoords)) return true;
+  return false;
+}
+
+void SubElement_Tri_3::cut_interior_intersection_point(CDMesh & mesh, const stk::math::Vector3d & pCoords, const DomainsOfPoint & domains)
 {
   const std::vector<double> weights{1.-pCoords[0]-pCoords[1], pCoords[0], pCoords[1]};
 
-  bool badCut = false;
-  for (auto && weight : weights)
-  {
-    if(weight < mesh.get_snapper().get_edge_tolerance())
-    {
-      if (krinolog.shouldPrint(LOG_DEBUG))
-        krinolog << "Skipping cut of interior intersection point because of quality." << stk::diag::dendl;
-      badCut = true;
-      break;
-    }
-  }
+  const bool badCut = is_near_a_facet_of_simplex(mesh.get_capture_tolerance(), my_nodes, weights);
+  if (badCut && krinolog.shouldPrint(LOG_DEBUG))
+    krinolog << "Skipping cut of interior intersection point because of quality." << stk::diag::dendl;
 
   if (!badCut)
   {
     const SubElementNode * cutNode = mesh.create_child_internal_or_face_node( my_owner, my_nodes, weights );
-    cutNode->set_node_domains(sortedDomains);
+    cutNode->set_node_domains(domains);
 
     NodeVec lnodes = my_nodes;
     lnodes.push_back(cutNode);
@@ -1376,7 +1427,7 @@ SubElement_Tri_3::determine_node_signs(const CDMesh & mesh, const InterfaceID in
   setSignOnEdge |= determine_node_signs_on_edge( mesh, interface_key, 2,0 );
 
   if (!setSignOnEdge && myInterfaceSigns[my_owner->get_interface_index(interface_key)]==0)
-    set_node_signs_on_uncrossed_subelement(interface_key);
+    set_node_signs_on_uncrossed_subelement(mesh, interface_key);
 
 }
 
@@ -1423,7 +1474,7 @@ SubElement_Tri_3::fix_hanging_children(CDMesh & mesh, const InterfaceID & interf
   {
     for (auto && edge_with_child : edges_with_children)
     {
-      const unsigned * edge_node_ordinals = get_edge_node_ordinals(topology(), edge_with_child);
+      const NodeOrdinals edge_node_ordinals = get_edge_node_ordinals(topology(), edge_with_child);
       const int i0 = edge_node_ordinals[0];
       const int i1 = edge_node_ordinals[1];
       node_signs[i0] = my_nodes[i0]->get_node_sign();
@@ -1453,7 +1504,7 @@ SubElement_Tri_3::perform_decomposition(CDMesh & mesh, const InterfaceID interfa
     // away, so the node signs do not give the side: use the geometry.
     if (have_interface(interface_key))
       update_interface_signs(
-          interface_key, get_interface_sign_for_uncrossed_subelement(interface_key));
+          interface_key, get_interface_sign_for_uncrossed_subelement(mesh, interface_key));
     return;
   }
 
@@ -1551,10 +1602,7 @@ SubElement_Tri_3::determine_diagonal_for_cut_triangle(const Simplex_Generation_M
 
   if (simplexMethod == CUT_QUADS_BY_GLOBAL_IDENTIFIER)
   {
-    SubElementNodeAncestry ancestry1 = lnodes[i1]->get_ancestry();
-    SubElementNodeAncestry ancestry2 = lnodes[i2]->get_ancestry();
-
-    return ancestry2 < ancestry1;
+    return less_by_global_id_because_it_is_requested(lnodes[i2]->get_ancestry(), lnodes[i1]->get_ancestry());
   }
   else
   {
@@ -1662,54 +1710,77 @@ SubElement_Tet_4::SubElement_Tet_4(
 {
 }
 
-void SubElement_Tet_4::cut_face_intersection_point_with_permutation(CDMesh & mesh, const std::array<int,4> & permuteNodes, const std::array<int,4> & permuteSides, const std::vector<double> & faceNodeWeights, const std::vector<int> & sortedDomains)
+// For each face of a tet, its nodes in the order of the face then the node opposite it, and the
+// sides of the subelements joining the face's edges to the opposite node.
+static constexpr std::array<std::array<int, 4>, 4> tetFacePermuteNodes{
+    {{{0, 3, 1, 2}}, {{1, 3, 2, 0}}, {{0, 2, 3, 1}}, {{0, 1, 2, 3}}}};
+static constexpr std::array<std::array<int, 4>, 4> tetFacePermuteSides{
+    {{{2, 1, 3, 0}}, {{0, 2, 3, 1}}, {{3, 1, 0, 2}}, {{0, 1, 2, 3}}}};
+
+void SubElement_Tet_4::cut_face_intersection_point_with_permutation(CDMesh & mesh,
+    const std::array<int, 4> & permuteNodes,
+    const std::vector<double> & faceNodeWeights,
+    const DomainsOfPoint & domains)
 {
   const SubElementNode * cutNode = mesh.create_child_internal_or_face_node(my_owner,
       {my_nodes[permuteNodes[0]], my_nodes[permuteNodes[1]], my_nodes[permuteNodes[2]]},
       {faceNodeWeights[0], faceNodeWeights[1], faceNodeWeights[2]});
-  const auto & previousDomains = cutNode->get_sorted_node_domains();
-  STK_ThrowRequire(previousDomains.empty() || sortedDomains == previousDomains);
-  cutNode->set_node_domains(sortedDomains);
+  const DomainsOfPoint & previousDomains = cutNode->get_node_domains();
+  STK_ThrowRequire(previousDomains.is_empty() || domains == previousDomains);
+  cutNode->set_node_domains(domains);
 
-  NodeVec lnodes;
-  lnodes.reserve(5);
-  for (int i=0; i<4; ++i)
-    lnodes.push_back(my_nodes[permuteNodes[i]]);
-  lnodes.push_back(cutNode);
-
-  handle_tet(lnodes, get_interface_signs(), 0,1,4,3, permuteSides[0],-1,-1,permuteSides[3]);
-  handle_tet(lnodes, get_interface_signs(), 1,2,4,3, permuteSides[1],-1,-1,permuteSides[3]);
-  handle_tet(lnodes, get_interface_signs(), 2,0,4,3, permuteSides[2],-1,-1,permuteSides[3]);
+  split_face_at_node(permuteNodes[3], cutNode);
 }
 
-void SubElement_Tet_4::cut_interior_intersection_point(CDMesh & mesh, const stk::math::Vector3d & pCoords, const std::vector<int> & sortedDomains)
+void SubElement_Tet_4::split_face_at_node(const int oppositeNode, const SubElementNode * node)
+{
+  STK_ThrowRequire(!have_subelements());
+  for (size_t iFace = 0; iFace < tetFacePermuteNodes.size(); ++iFace)
+  {
+    const std::array<int, 4> & permuteNodes = tetFacePermuteNodes[iFace];
+    const std::array<int, 4> & permuteSides = tetFacePermuteSides[iFace];
+    if (permuteNodes[3] != oppositeNode) continue;
+
+    NodeVec lnodes;
+    lnodes.reserve(5);
+    for (int i = 0; i < 4; ++i)
+      lnodes.push_back(my_nodes[permuteNodes[i]]);
+    lnodes.push_back(node);
+
+    handle_tet(lnodes, get_interface_signs(), 0, 1, 4, 3, permuteSides[0], -1, -1, permuteSides[3]);
+    handle_tet(lnodes, get_interface_signs(), 1, 2, 4, 3, permuteSides[1], -1, -1, permuteSides[3]);
+    handle_tet(lnodes, get_interface_signs(), 2, 0, 4, 3, permuteSides[2], -1, -1, permuteSides[3]);
+    return;
+  }
+  STK_ThrowRequireMsg(false, "Invalid node opposite a face: " << oppositeNode);
+}
+
+void SubElement_Tet_4::split_interior_at_node(const SubElementNode * node)
+{
+  STK_ThrowRequire(!have_subelements());
+  NodeVec lnodes = my_nodes;
+  lnodes.push_back(node);
+
+  handle_tet(lnodes, get_interface_signs(), 0, 3, 1, 4, -1, -1, -1, 0);
+  handle_tet(lnodes, get_interface_signs(), 1, 3, 2, 4, -1, -1, -1, 1);
+  handle_tet(lnodes, get_interface_signs(), 0, 2, 3, 4, -1, -1, -1, 2);
+  handle_tet(lnodes, get_interface_signs(), 0, 1, 2, 4, -1, -1, -1, 3);
+}
+
+void SubElement_Tet_4::cut_interior_intersection_point(CDMesh & mesh, const stk::math::Vector3d & pCoords, const DomainsOfPoint & domains)
 {
   const std::vector<double> weights{1.-pCoords[0]-pCoords[1]-pCoords[2], pCoords[0], pCoords[1], pCoords[2]};
 
-  bool badCut = false;
-  for (auto && weight : weights)
-  {
-    if(weight < mesh.get_snapper().get_edge_tolerance())
-    {
-      if (krinolog.shouldPrint(LOG_DEBUG))
-        krinolog << "Skipping cut of interior intersection point because of quality." << stk::diag::dendl;
-      badCut = true;
-      break;
-    }
-  }
+  const bool badCut = is_near_a_facet_of_simplex(mesh.get_capture_tolerance(), my_nodes, weights);
+  if (badCut && krinolog.shouldPrint(LOG_DEBUG))
+    krinolog << "Skipping cut of interior intersection point because of quality." << stk::diag::dendl;
 
   if (!badCut)
   {
     const SubElementNode * cutNode = mesh.create_child_internal_or_face_node( my_owner, my_nodes, weights );
-    cutNode->set_node_domains(sortedDomains);
+    cutNode->set_node_domains(domains);
 
-    NodeVec lnodes = my_nodes;
-    lnodes.push_back(cutNode);
-
-    handle_tet(lnodes, get_interface_signs(), 0,3,1,4, -1,-1,-1,0);
-    handle_tet(lnodes, get_interface_signs(), 1,3,2,4, -1,-1,-1,1);
-    handle_tet(lnodes, get_interface_signs(), 0,2,3,4, -1,-1,-1,2);
-    handle_tet(lnodes, get_interface_signs(), 0,1,2,4, -1,-1,-1,3);
+    split_interior_at_node(cutNode);
   }
 }
 
@@ -1734,7 +1805,7 @@ SubElement_Tet_4::build_quadratic_subelements(CDMesh & mesh)
 
   for (unsigned edge_i=0; edge_i<tet10_topology.num_edges(); ++edge_i)
   {
-    const unsigned * tet10_edge_lnn = get_edge_node_ordinals(tet10_topology, edge_i);
+    const NodeOrdinals tet10_edge_lnn = get_edge_node_ordinals(tet10_topology, edge_i);
     sub_nodes[tet10_edge_lnn[2]] = mesh.create_midside_node(my_owner, my_nodes[tet10_edge_lnn[0]], my_nodes[tet10_edge_lnn[1]]);
   }
 
@@ -1768,38 +1839,29 @@ SubElement_Tet_4::cut_face_interior_intersection_points(CDMesh & mesh, int level
     return;
   }
 
-  static constexpr std::array<std::array<int,4>,4> permuteNodes{{ {{0,3,1,2}}, {{1,3,2,0}}, {{0,2,3,1}}, {{0,1,2,3}} }};
-  static constexpr std::array<std::array<int,4>,4> permuteSides{{ {{2,1,3,0}}, {{0,2,3,1}}, {{3,1,0,2}}, {{0,1,2,3}} }};
-
   std::vector<const SubElementNode*> faceNodes(3);
   // Note: this recursively cuts the first identified face interior intersection point
   for (unsigned iFace=0; iFace<topology().num_faces(); ++iFace)
   {
     for (int i=0; i<3; ++i)
-      faceNodes[i] = my_nodes[permuteNodes[iFace][i]];
+      faceNodes[i] = my_nodes[tetFacePermuteNodes[iFace][i]];
 
     std::vector<ElementIntersection> faceIntersections;
-    my_owner->fill_face_interior_intersections(faceNodes, faceIntersections);
+    my_owner->fill_face_interior_intersections(mesh.get_domain_info(), faceNodes, faceIntersections);
 
     for (auto && faceIntersection : faceIntersections)
     {
       const stk::math::Vector3d & faceCoords = faceIntersection.parametricCoords;
       const std::vector<double> faceNodeWeights{1.-faceCoords[0]-faceCoords[1], faceCoords[0], faceCoords[1]};
-      bool badCut = false;
-      for (auto && weight : faceNodeWeights)
-      {
-        if (weight < mesh.get_snapper().get_edge_tolerance())
-        {
-          if (krinolog.shouldPrint(LOG_DEBUG))
-            krinolog << "Skipping cut of interior face intersection point because of quality." << stk::diag::dendl;
-          badCut = true;
-          break;
-        }
-      }
+      const bool badCut =
+          is_near_a_facet_of_simplex(mesh.get_capture_tolerance(), faceNodes, faceNodeWeights);
+      if (badCut && krinolog.shouldPrint(LOG_DEBUG))
+        krinolog << "Skipping cut of interior face intersection point because of quality." << stk::diag::dendl;
       if (!badCut)
       {
         STK_ThrowRequireMsg(level < 8, "Face cut recursion level exceeded.");
-        cut_face_intersection_point_with_permutation(mesh, permuteNodes[iFace], permuteSides[iFace], faceNodeWeights, faceIntersection.sortedDomains);
+        cut_face_intersection_point_with_permutation(
+            mesh, tetFacePermuteNodes[iFace], faceNodeWeights, faceIntersection.domains);
         cut_face_interior_intersection_points(mesh, ++level);
         return;
       }
@@ -1857,7 +1919,7 @@ SubElement_Tet_4::fix_hanging_children(CDMesh & mesh, const InterfaceID & interf
     {
       for (auto && edge_with_child : edges_with_children)
       {
-        const unsigned * edge_node_ordinals = get_edge_node_ordinals(topology(), edge_with_child);
+        const NodeOrdinals edge_node_ordinals = get_edge_node_ordinals(topology(), edge_with_child);
         const int i0 = edge_node_ordinals[0];
         const int i1 = edge_node_ordinals[1];
         node_signs[i0] = my_nodes[i0]->get_node_sign();
@@ -1972,7 +2034,7 @@ SubElement_Tet_4::determine_node_signs(const CDMesh & mesh, const InterfaceID in
   setSignOnEdge |= determine_node_signs_on_edge( mesh, interface_key, 2,3 );
 
   if (!setSignOnEdge && myInterfaceSigns[my_owner->get_interface_index(interface_key)]==0)
-    set_node_signs_on_uncrossed_subelement(interface_key);
+    set_node_signs_on_uncrossed_subelement(mesh, interface_key);
 }
 
 void
@@ -2098,7 +2160,7 @@ SubElement_Tet_4::perform_decomposition(CDMesh & mesh, const InterfaceID interfa
     // away, so the node signs do not give the side: use the geometry.
     if (have_interface(interface_key))
       update_interface_signs(
-          interface_key, get_interface_sign_for_uncrossed_subelement(interface_key));
+          interface_key, get_interface_sign_for_uncrossed_subelement(mesh, interface_key));
     return;
   }
 
@@ -2251,7 +2313,7 @@ bool SubElement_Tet_4::determine_diagonal_for_cut_triangular_face(const Simplex_
 
   if (simplexMethod == CUT_QUADS_BY_GLOBAL_IDENTIFIER)
   {
-    return lnodes[i2]->get_ancestry() < lnodes[i1]->get_ancestry();
+    return less_by_global_id_because_it_is_requested(lnodes[i2]->get_ancestry(), lnodes[i1]->get_ancestry());
   }
   else
   {
@@ -2520,75 +2582,16 @@ SubElement_Tet_4::handle_wedge( CDMesh & mesh,
   }
 }
 
-double
-SubElement::parametric_distance( const SubElementNode * node0, const SubElementNode * node1 )
-{
-  if (node0->is_mesh_node() && node1->is_mesh_node())
-    return 1.0;
-
-  std::map<const krino::SubElementNode *, double> node0_stencil;
-  std::map<const krino::SubElementNode *, double> node1_stencil;
-  node0->build_stencil(node0_stencil);
-  node1->build_stencil(node1_stencil);
-
-  // parametric distance = sqrt(0.5*sum(dx_i^2))
-
-  double sum_sqr_dist = 0.;
-  for (auto && entry : node0_stencil)
-  {
-    const SubElementNode * parent = entry.first;
-    const double wt0 = entry.second;
-
-    auto it = node1_stencil.find(parent);
-    const double wt1 = (it == node1_stencil.end()) ? 0.0 : (it->second);
-
-    sum_sqr_dist += (wt0 - wt1)*(wt0 - wt1);
-  }
-  for (auto && entry : node1_stencil)
-  {
-    const SubElementNode * parent = entry.first;
-    const double wt1 = entry.second;
-
-    auto it = node0_stencil.find(parent);
-    if (it == node0_stencil.end())
-    {
-      sum_sqr_dist += wt1*wt1;
-    }
-  }
-
-  return std::sqrt(0.5*sum_sqr_dist);
-}
-
-void set_node_signs_for_edge(const InterfaceID /*interface*/, const SubElementNode * node1, const SubElementNode * node2, const int node1Sign, const int node2Sign, const double crossingLocation, const CDFEM_Snapper & snapper)
+// A crossing of the edge within the capture tolerance of an end is at that end.  The tolerance is relative to the
+// diameter of the mesh entity holding it, so on a mesh edge to the mesh edge, and the same in every element with the
+// edge.
+void set_node_signs_for_edge(const InterfaceID /*interface*/, const SubElementNode * node1, const SubElementNode * node2, const int node1Sign, const int node2Sign, const double crossingLocation, const CaptureTolerance & tolerance)
 {
   if (node1Sign != node2Sign)
   {
-    // determine tolerance for this edge that may have already been cut
-    const bool always_snap = snapper.always_snap();
-    const double edge_tol = always_snap ? 0.0 : snapper.get_edge_tolerance()/SubElement::parametric_distance(node1, node2);
-
-    if (always_snap || edge_tol > 0.5)
-    {
-      if (crossingLocation < 0.5)
-      {
-        node1->set_node_sign(0);
-      }
-      else
-      {
-        node2->set_node_sign(0);
-      }
-    }
-    else
-    {
-      if (crossingLocation < edge_tol)
-      {
-        node1->set_node_sign(0);
-      }
-      else if (crossingLocation > 1.-edge_tol)
-      {
-        node2->set_node_sign(0);
-      }
-    }
+    const std::optional<int> capturedEnd = tolerance.captured_end_of_edge_in_mesh_entity(
+        {{node1->coordinates(), node2->coordinates()}}, crossingLocation, coordinates_of_mesh_entity_holding({node1, node2}));
+    if (capturedEnd) (*capturedEnd == 0 ? node1 : node2)->set_node_sign(0);
   }
 
   node1->set_node_sign(node1Sign);
@@ -2604,9 +2607,9 @@ SubElement::determine_node_signs_on_edge( const CDMesh & mesh, const InterfaceID
     const SubElementNode * parent1 = my_nodes[i0];
     const SubElementNode * parent2 = my_nodes[i1];
 
-    if (parent1->captures_interface(interface))
+    if (parent1->captures_interface(mesh.get_domain_info(), interface))
       parent1->set_node_sign(0);
-    if (parent2->captures_interface(interface))
+    if (parent2->captures_interface(mesh.get_domain_info(), interface))
       parent2->set_node_sign(0);
 
     const int sign = myInterfaceSigns[my_owner->get_interface_index(interface)];
@@ -2615,7 +2618,7 @@ SubElement::determine_node_signs_on_edge( const CDMesh & mesh, const InterfaceID
       const auto [crossingSign, position] = my_owner->interface_edge_crossing_sign_and_position(interface, parent1, parent2);
       if (crossingSign != 0)
       {
-        set_node_signs_for_edge(interface, parent1, parent2, -crossingSign, crossingSign, position, mesh.get_snapper());
+        set_node_signs_for_edge(interface, parent1, parent2, -crossingSign, crossingSign, position, mesh.get_capture_tolerance());
         setSignOnEdge = true;
       }
     }
@@ -2623,16 +2626,19 @@ SubElement::determine_node_signs_on_edge( const CDMesh & mesh, const InterfaceID
   return setSignOnEdge;
 }
 
-int SubElement::get_interface_sign_for_uncrossed_subelement(const InterfaceID interface) const
+int SubElement::get_interface_sign_for_uncrossed_subelement(const CDMesh & mesh, const InterfaceID interface) const
 {
   std::vector<stk::math::Vector3d> nodeOwnerCoords;
   fill_node_owner_coords(my_owner, nodeOwnerCoords);
-  return my_owner->get_interface_sign_for_uncrossed_subelement(interface, nodeOwnerCoords);
+  std::vector<bool> isNodeOnInterface;
+  for (auto && node : my_nodes)
+    isNodeOnInterface.push_back(node->captures_interface(mesh.get_domain_info(), interface));
+  return my_owner->get_interface_sign_for_uncrossed_subelement(interface, nodeOwnerCoords, isNodeOnInterface);
 }
 
-void SubElement::set_node_signs_on_uncrossed_subelement(const InterfaceID interface)
+void SubElement::set_node_signs_on_uncrossed_subelement(const CDMesh & mesh, const InterfaceID interface)
 {
-  const int interfaceSign = get_interface_sign_for_uncrossed_subelement(interface);
+  const int interfaceSign = get_interface_sign_for_uncrossed_subelement(mesh, interface);
   for (auto && node : my_nodes)
     node->set_node_sign(interfaceSign);
 }
@@ -2655,6 +2661,14 @@ SubElement::process_edge( CDMesh & mesh, const InterfaceID interface, const int 
   {
     const auto [crossingSign, position] = my_owner->interface_edge_crossing_sign_and_position(interface, parent1, parent2);
     STK_ThrowRequireMsg(crossingSign!=0 && position > 0. && position < 1., "Error process_edge " << crossingSign << " " << position << " " << parent1->get_node_sign() << " " << parent2->get_node_sign() << " " << parent1->get_ancestry() << " " << parent2->get_ancestry());
+    if (my_owner->get_cutter())
+    {
+      const stk::math::Vector3d crossingOwnerCoords =
+          (1. - position) * parent1->owner_coords(my_owner) +
+          position * parent2->owner_coords(my_owner);
+      if (!my_owner->get_cutter()->interface_crossing_is_real(interface, crossingOwnerCoords))
+        mesh.count_fake_crossing_cut();
+    }
 
     std::unique_ptr<SubElementNode> newNode = std::make_unique<SubElementEdgeNode>(my_owner, position, parent1, parent2);
     subnode = mesh.add_managed_node(std::move(newNode));
@@ -2720,7 +2734,7 @@ SubElement::get_edges_with_children(const InterfaceID & /*interface*/) const
 
   for ( int edge = 0; edge < num_edges; ++edge )
   {
-    const unsigned * edge_node_ordinals = get_edge_node_ordinals(Top, edge);
+    const NodeOrdinals edge_node_ordinals = get_edge_node_ordinals(Top, edge);
 
     const SubElementNode * node0 = my_nodes[edge_node_ordinals[0]];
     const SubElementNode * node1 = my_nodes[edge_node_ordinals[1]];
@@ -2779,6 +2793,125 @@ SubElement::cut_face_interior_intersection_points(CDMesh & /*mesh*/, int /*level
     return;
 
   STK_ThrowRequireMsg(false, "This subelement type does not support cut_face_interior_intersection_points: " << topology());
+}
+
+// Used for the topologies that are not cut by rank, such as shells. Unlike the cutting by rank,
+// this cuts every multiple crossing: it does not remove close crossings or treat a crossing near an
+// end as that end (multiple_crossing_positions_to_cut). Only analytic and faceted surfaces report
+// multiple crossings, and no test cuts these topologies with them.
+bool SubElement::cut_first_multiple_edge_crossing(CDMesh & mesh)
+{
+  if (have_subelements()) return false;
+
+  const stk::topology topo = topology();
+  std::array<unsigned, 2> edgeNodeOrdinals;
+  std::vector<double> positions;
+  for (auto && interface : my_owner->get_sorted_cutting_interfaces())
+  {
+    for (unsigned iEdge = 0; iEdge < topo.num_edges(); ++iEdge)
+    {
+      topo.edge_node_ordinals(iEdge, edgeNodeOrdinals.data());
+      const SubElementNode * node0 = my_nodes[edgeNodeOrdinals[0]];
+      const SubElementNode * node1 = my_nodes[edgeNodeOrdinals[1]];
+      my_owner->fill_multiple_edge_crossing_positions(interface, node0, node1, positions);
+      if (positions.empty()) continue;
+
+      // A neighbor sharing the edge finds the same crossing, and so the same node.
+      const SubElementNode * edgeNode =
+          mesh.create_edge_node(my_owner, node0, node1, positions.front());
+      const stk::math::Vector3d crossingCoords =
+          (1. - positions.front()) * node0->coordinates() + positions.front() * node1->coordinates();
+      edgeNode->set_node_domains(my_owner->get_cutter()->domains_of_interface_crossing(interface, crossingCoords));
+      bisect_edge(edgeNodeOrdinals[0], edgeNodeOrdinals[1], edgeNode);
+      return true;
+    }
+  }
+  return false;
+}
+
+void SubElement::bisect_edge(
+    const int /*i0*/, const int /*i1*/, const SubElementNode * /*edgeNode*/)
+{
+  STK_ThrowRequireMsg(false, "This subelement type does not support bisect_edge: " << topology());
+}
+
+void SubElement::split_interior_at_node(const SubElementNode * /*node*/)
+{
+  STK_ThrowRequireMsg(
+      false, "This subelement type does not support split_interior_at_node: " << topology());
+}
+
+void SubElement::split_face_at_node(const int /*oppositeNode*/, const SubElementNode * /*node*/)
+{
+  STK_ThrowRequireMsg(
+      false, "This subelement type does not support split_face_at_node: " << topology());
+}
+
+// The parent sides of the sides of the half of a simplex where its node replace is replaced by a
+// node on its edge to keep: the side opposite keep is new (inside the simplex), the others keep
+// the simplex's sides.
+static std::vector<int>
+sides_of_simplex_half(const stk::topology topo, const int keep, const int replace)
+{
+  std::vector<int> sides(topo.num_sides());
+  std::vector<unsigned> sideNodeOrdinals(topo.side_topology(0).num_nodes());
+  for (unsigned iSide = 0; iSide < topo.num_sides(); ++iSide)
+  {
+    topo.side_node_ordinals(iSide, sideNodeOrdinals.data());
+    const bool hasKeep =
+        std::find(sideNodeOrdinals.begin(), sideNodeOrdinals.end(), unsigned(keep)) !=
+        sideNodeOrdinals.end();
+    const bool hasReplace =
+        std::find(sideNodeOrdinals.begin(), sideNodeOrdinals.end(), unsigned(replace)) !=
+        sideNodeOrdinals.end();
+    sides[iSide] = (hasReplace && !hasKeep) ? -1 : int(iSide);
+  }
+  return sides;
+}
+
+void SubElement_Tet_4::bisect_edge(const int i0, const int i1, const SubElementNode * edgeNode)
+{
+  NodeVec lnodes = my_nodes;
+  lnodes.push_back(edgeNode);
+  for (const auto & [keep, replace] : {std::array<int, 2>{i0, i1}, std::array<int, 2>{i1, i0}})
+  {
+    std::array<int, 4> nodes{{0, 1, 2, 3}};
+    nodes[replace] = 4;
+    const std::vector<int> sides = sides_of_simplex_half(topology(), keep, replace);
+    handle_tet(lnodes,
+        get_interface_signs(),
+        nodes[0],
+        nodes[1],
+        nodes[2],
+        nodes[3],
+        sides[0],
+        sides[1],
+        sides[2],
+        sides[3]);
+  }
+}
+
+void SubElement_Tri_3::bisect_edge(const int i0, const int i1, const SubElementNode * edgeNode)
+{
+  NodeVec lnodes = my_nodes;
+  lnodes.push_back(edgeNode);
+  for (const auto & [keep, replace] : {std::array<int, 2>{i0, i1}, std::array<int, 2>{i1, i0}})
+  {
+    std::array<int, 3> nodes{{0, 1, 2}};
+    nodes[replace] = 3;
+    const std::vector<int> sides = sides_of_simplex_half(topology(), keep, replace);
+    handle_tri(lnodes,
+        get_interface_signs(),
+        nodes[0],
+        nodes[1],
+        nodes[2],
+        sides[0],
+        sides[1],
+        sides[2],
+        false,
+        false,
+        false);
+  }
 }
 
 bool

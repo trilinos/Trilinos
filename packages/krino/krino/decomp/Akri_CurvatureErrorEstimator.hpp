@@ -93,6 +93,14 @@ std::unique_ptr<CurvatureErrorEstimator> build_curvature_error_estimator(const R
     const InterfaceGeometry & interfaceGeometry,
     const stk::diag::Timer & parentTimer);
 
+// Whether interface refinement estimates the error (to refine between the minimum and maximum interface refinement
+// levels) with an estimator from build_curvature_error_estimator.
+bool does_interface_refinement_use_error_estimator(const RefinementSupport & refinementSupport);
+
+// Whether that estimator compares the interface normals of side neighbors (the chordal error and facet angle
+// estimators), which on more than one processor needs the aura.
+bool does_interface_refinement_error_estimator_need_aura(const RefinementSupport & refinementSupport);
+
 }
 
 #endif /* KRINO_KRINO_KRINO_LIB_AKRI_CURVATUREERRORESTIMATOR_HPP_ */

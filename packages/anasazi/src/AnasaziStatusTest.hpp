@@ -30,7 +30,7 @@ namespace Anasazi {
 
   //@}
 
-/// \example LOBPCGCustomStatusTest.cpp
+/// \example CustomStatusTest/LOBPCGCustomStatusTest.cpp
 /// \brief Use LOBPCG with Tpetra, with custom StatusTest.
 ///
 /// This example shows how to define a custom StatusTest so that

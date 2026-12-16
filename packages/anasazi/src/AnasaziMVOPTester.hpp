@@ -11,12 +11,11 @@
 #define ANASAZI_MVOPTESTER_HPP
 
 // Assumptions that I have made:
-// * I assume/verify that a multivector must have at least one vector. This seems 
-//   to be consistent with Epetra_MultiVec.
+// * I assume/verify that a multivector must have at least one vector.
 // * I do not assume that an operator is deterministic; I do assume that the
 //   operator, applied to 0, will return 0.
 
-/** \example MVOPTester/MVOPTesterEx.cpp 
+/** \example MVOPTester/cxx_main_complex.cpp
     This is an example of how to use the Anasazi::TestMultiVecTraits() and Anasazi::TestOperatorTraits() methods.
  */
 
@@ -646,7 +645,7 @@ namespace Anasazi {
                 This ensures the user is correctly accessing and filling the SDM.
 
         Note 2: Should we really require that C is correctly sized already?
-                Epetra does (and crashes if it isn't.)
+                Tpetra does (and crashes if it isn't.)
     *********************************************************************/
     {
       const int p = 7;

@@ -672,16 +672,11 @@ namespace phalanx_test {
   // Check that an empty view can still return size and extents.
   TEUCHOS_UNIT_TEST(kokkos, EmptyView)
   {
-    // Rank 2 view has zero size for first two extents, then 1 for the
-    // invalid extents
+    // Rank 2 view has zero size for first two extents
     Kokkos::View<double**> a;
     TEST_EQUALITY(a.size(), 0);
     TEST_EQUALITY(a.extent(0),0);
     TEST_EQUALITY(a.extent(1),0);
-    TEST_EQUALITY(a.extent(2),1);
-    TEST_EQUALITY(a.extent(3),1);
-    TEST_EQUALITY(a.extent(4),1);
-    TEST_EQUALITY(a.extent(5),1);
   }
 
   class FillJacobian {

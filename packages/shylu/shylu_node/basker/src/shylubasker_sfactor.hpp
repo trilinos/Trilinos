@@ -152,11 +152,11 @@ int Basker<Int, Entry, Exe_Space>::sfactor()
   {
     #ifdef BASKER_PARALLEL_INIT_FACTOR
     kokkos_sfactor_init_factor<Int,Entry,Exe_Space>
-      iF(this);
-    Kokkos::parallel_for(TeamPolicy(num_threads,1), iF);
+      init_factor_functor(this);
+    Kokkos::parallel_for(TeamPolicy(num_leaves,1), init_factor_functor);
     Kokkos::fence();
     #else
-    for (Int p = 0; p < num_threads; p++) {
+    for (Int p = 0; p < num_leaves; p++) {
       this->t_init_factor(p);
     }
     #endif
@@ -171,8 +171,8 @@ int Basker<Int, Entry, Exe_Space>::sfactor()
     #ifdef BASKER_PARALLEL_INIT_WORKSPACE
     typedef Kokkos::TeamPolicy<Exe_Space>      TeamPolicy;
     kokkos_sfactor_init_workspace<Int,Entry,Exe_Space>
-      iWS(setup_flag, this);
-    Kokkos::parallel_for(TeamPolicy(num_threads,1), iWS);
+      init_workspace_functorS(setup_flag, this);
+    Kokkos::parallel_for(TeamPolicy(num_threads,1), init_workspace_functor);
     Kokkos::fence();
     #else
     for (Int p = 0; p < num_threads; p++) {
@@ -222,9 +222,7 @@ int Basker<Int, Entry, Exe_Space>::sfactor()
     timer.reset();
     #endif
 
-    //printf("N-lvls: %d \n", tree.nlvls);
-    //printf("p/2: %d \n", num_threads/2);
-    Int split_num = num_threads/2;
+    Int split_num = num_leaves/2;
     if(split_num == 0)
     { 
       split_num = 1;
@@ -236,7 +234,7 @@ int Basker<Int, Entry, Exe_Space>::sfactor()
     BASKER_ASSERT(split_num > 0, "Basker symmetric_sfactor assert: split_num > 0 failed");
     //MALLOC_INT_2DARRAY(gSrow, tree.nlvls);
     MALLOC_INT_2DARRAY(gSrow, split_num);
-    split_num = num_threads/2;
+    split_num = num_leaves/2;
     //for(Int ii=0; ii < tree.nlvls; ii++)
     for(Int ii=0; ii < split_num; ii++)
     {
@@ -279,13 +277,13 @@ int Basker<Int, Entry, Exe_Space>::sfactor()
       printf("\n");
     }
     //#define SHYLU_BASKER_STREE_LIST
-    std::vector <BASKER_SYMBOLIC_TREE> stree_list (num_threads);
+    std::vector <BASKER_SYMBOLIC_TREE> stree_list (num_leaves);
     #ifdef SHYLU_BASKER_STREE_LIST
     Kokkos::parallel_for(
-      "permute_col", num_threads,
+      "permute_col", num_leaves,
       BASKER_LAMBDA(const int p)
     #else
-    for(Int p = 0; p < num_threads; ++p)
+    for(Int p = 0; p < num_leaves; ++p)
     #endif
     {
       Int blk = S(0)(p);
@@ -380,7 +378,7 @@ int Basker<Int, Entry, Exe_Space>::sfactor()
       printf("\n --------------- OVER OFF-DIAGS ---------------\n");
       printf("\n");
     }
-    for(Int p = 0; p < num_threads; ++p)
+    for(Int p = 0; p < num_leaves; ++p)
     {
       if(Options.verbose == BASKER_TRUE)
       {

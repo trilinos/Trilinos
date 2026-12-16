@@ -8,9 +8,13 @@
 
 #include <Akri_Region_Parser.hpp>
 
+#include <algorithm>
+#include <string>
+
 #include <Akri_CDFEM_Options_Parser.hpp>
 #include <Akri_CSG_Surface.hpp>
-#include <Akri_Faceted_Surface.hpp>
+#include <Akri_FeatureCapture_Parser.hpp>
+#include <Akri_MeshFacetedSurface.hpp>
 #include <Akri_IC_Alg.hpp>
 #include <Akri_IO_Helpers.hpp>
 #include <Akri_LevelSet.hpp>
@@ -99,6 +103,43 @@ static void default_watertight_bounding_boxes_from_explicit_domain(const std::st
       default_watertight_bounding_box_from_domain(ls->get_IC_alg().get_initialization_surface().get_subsurfaces(), domainBox);
 }
 
+InitialMeshSmoothing Region_Parser::parse_initial_mesh_smoothing(const Parser::Node & regionNode)
+{
+  return parse_initial_mesh_smoothing(regionNode, FeatureCapture_Parser::parse(regionNode).featureAngleInDegrees);
+}
+
+InitialMeshSmoothing Region_Parser::parse_initial_mesh_smoothing(const Parser::Node & regionNode,
+    const std::optional<double> & sharpFeatureAngleInDegrees)
+{
+  InitialMeshSmoothing smoothing;
+  const Parser::Node smoothNode = regionNode.get_if_present("smooth_initial_mesh");
+  if (!smoothNode) return smoothing;
+
+  if (smoothNode.is_scalar() && !smoothNode.is_empty_scalar())
+  {
+    smoothing.smooth = smoothNode.as<bool>();
+    return smoothing;
+  }
+
+  smoothing.smooth = true;
+  const Parser::Node options = regionNode.get_options_if_present("smooth_initial_mesh");
+
+  std::string boundaryNodes;
+  if (options.get_if_present("boundary_nodes", boundaryNodes))
+  {
+    std::transform(boundaryNodes.begin(), boundaryNodes.end(), boundaryNodes.begin(), ::tolower);
+    if (boundaryNodes == "fixed")
+      smoothing.boundaryNodesSlide = false;
+    else if (boundaryNodes == "slide_respecting_domain_junctions_and_sharp_features")
+      smoothing.sharpFeatureAngleInDegrees = sharpFeatureAngleInDegrees;
+    else if (boundaryNodes != "slide_respecting_domain_junctions")
+      stk::RuntimeDoomedAdHoc() << "boundary_nodes for smooth_initial_mesh must be fixed, slide_respecting_domain_junctions "
+                                   "or slide_respecting_domain_junctions_and_sharp_features, not "
+                                << boundaryNodes << ". " << options.info() << "\n";
+  }
+  return smoothing;
+}
+
 void
 Region_Parser::parse(const Parser::Node & simulation_node, Simulation & simulation)
 {
@@ -133,6 +174,9 @@ Region_Parser::parse(const Parser::Node & simulation_node, Simulation & simulati
       stk::RuntimeDoomedAdHoc() << "Blank or missing finite element model for region " << region_name << "\n";
     }
     region->associate_input_mesh(fem_model_name, use_32bit_ids, force_64bit_ids);
+
+    const FeatureCaptureOptions featureCapture = FeatureCapture_Parser::parse(region_node);
+    region->set_initial_mesh_smoothing(parse_initial_mesh_smoothing(region_node, featureCapture.featureAngleInDegrees));
 
     stk::mesh::MetaData & meta = region->mesh_meta_data();
     RefinementSupport & refinementSupport = RefinementSupport::get(meta);
@@ -234,8 +278,9 @@ Region_Parser::parse(const Parser::Node & simulation_node, Simulation & simulati
 
     LevelSet_Parser::parse(region_node, meta, regionTimer);
     default_watertight_bounding_boxes_from_explicit_domain(fem_model_name, meta);
-    BoundingSurface_Parser::parse(region_node, meta, regionTimer);
-    CDFEM_Options_Parser::parse(region_node, meta);
+    const FacetedBoundingSurfaceFeatures facetedFeatures =
+        BoundingSurface_Parser::parse(region_node, meta, regionTimer, featureCapture);
+    CDFEM_Options_Parser::parse(region_node, meta, featureCapture, facetedFeatures);
     ResultsOutput_Parser::parse(region_node, *region);
     ResultsSurfaceShellOutput_Parser::parse(region_node, *region);
   }

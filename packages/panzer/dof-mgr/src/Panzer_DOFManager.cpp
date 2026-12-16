@@ -371,8 +371,7 @@ DOFManager::getGIDFieldOffsetsKokkos(const std::string & blockID, int fieldNum) 
   if(fa_fps_[bid]!=Teuchos::null)
     return fa_fps_[bid]->localOffsetsKokkos(fieldNum);
 
-  static const PHX::View<int*> empty("panzer::DOFManager::getGIDFieldOffsetsKokkos() empty",0);
-  return empty;
+  return emptyOffsets_;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -662,6 +661,10 @@ void DOFManager::buildGlobalUnknowns(const Teuchos::RCP<const FieldPattern> & ge
   }
 
   buildConnectivityRun_ = true;
+
+  // Returned for blocks without a field pattern. A member, not a static, so it
+  // is freed with the DOFManager instead of after Kokkos::finalize.
+  emptyOffsets_ = PHX::View<int*>("panzer::DOFManager::getGIDFieldOffsetsKokkos() empty",0);
 
   // build orientations if required
   if(requireOrientations_) {

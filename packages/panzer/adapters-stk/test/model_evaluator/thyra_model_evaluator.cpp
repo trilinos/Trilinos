@@ -50,6 +50,7 @@ using Teuchos::rcp;
 #include "Panzer_WorksetContainer.hpp"
 #include "Panzer_PauseToAttach.hpp"
 #include "Panzer_ResponseEvaluatorFactory_Functional.hpp"
+#include "Panzer_ResponseEvaluatorFactory_ExtremeValue.hpp"
 #include "Panzer_ParameterLibraryUtilities.hpp"
 #include "Panzer_ThyraObjContainer.hpp"
 #include "Panzer_DOFManager.hpp"
@@ -911,6 +912,139 @@ namespace panzer {
 
       TEST_ASSERT(a || b || c);
     }
+  }
+
+  // A model with a response that has no derivative (an extreme value response)
+  // alongside one that does. Requesting dg/dp of a distributed parameter for
+  // the differentiable response must not touch the unsupported DgDp(i,p) slot
+  // of the other response (see Trilinos issue #14959).
+  TEUCHOS_UNIT_TEST(thyra_model_evaluator, distro_parameters_dgdp_mixed_derivative_support)
+  {
+    typedef Thyra::ModelEvaluatorBase MEB;
+    typedef Thyra::VectorBase<double> VectorType;
+    typedef Thyra::SpmdVectorBase<double> SpmdVectorType;
+    typedef Thyra::ModelEvaluatorBase::InArgs<double> InArgs;
+    typedef Thyra::ModelEvaluatorBase::OutArgs<double> OutArgs;
+    typedef panzer::ModelEvaluator<double> PME;
+
+    using Teuchos::RCP;
+    using Teuchos::rcp_dynamic_cast;
+
+    bool parameter_on = true;
+    bool distr_param_on = true;
+    AssemblyPieces ap;
+    buildAssemblyPieces(parameter_on,distr_param_on,ap);
+
+    std::vector<Teuchos::RCP<Teuchos::Array<std::string> > > p_names;
+    std::vector<Teuchos::RCP<Teuchos::Array<double> > > p_values;
+    bool build_transient_support = true;
+    RCP<PME> me
+        = Teuchos::rcp(new PME(ap.fmb,ap.rLibrary,ap.lof,p_names,p_values,Teuchos::null,ap.gd,build_transient_support,0.0));
+
+    std::vector<panzer::WorksetDescriptor> blocks;
+    blocks.push_back(panzer::blockDescriptor("eblock-0_0"));
+    blocks.push_back(panzer::blockDescriptor("eblock-1_0"));
+
+    // differentiable response: integral of the density
+    int rFunc = -1;
+    {
+      RCP<panzer::FunctionalResponse_Builder<int,int> > builder
+        = Teuchos::rcp(new panzer::FunctionalResponse_Builder<int,int>);
+      builder->comm = MPI_COMM_WORLD;
+      builder->cubatureDegree = 1;
+      builder->requiresCellIntegral = true;
+      builder->quadPointField = "";
+      rFunc = me->addFlexibleResponse("DENSITY",blocks,builder);
+    }
+
+    // non-differentiable response, added last as in the issue: minimum density
+    int rMin = -1;
+    {
+      RCP<panzer::ExtremeValueResponse_Builder<int,int> > builder
+        = Teuchos::rcp(new panzer::ExtremeValueResponse_Builder<int,int>);
+      builder->comm = MPI_COMM_WORLD;
+      builder->cubatureDegree = 1;
+      builder->requiresCellExtreme = true;
+      builder->useMax = false;
+      builder->quadPointField = "DENSITY";
+      builder->prefix = "MIN_"; // keep the cell field distinct from the functional's
+      rMin = me->addFlexibleResponse("MIN DENSITY",blocks,builder);
+    }
+
+    int pIndex = -1;
+    {
+      RCP<const ThyraObjFactory<double> > th_param_lof = rcp_dynamic_cast<const ThyraObjFactory<double> >(ap.param_lof);
+      RCP<VectorType> param_density = Thyra::createMember(th_param_lof->getThyraDomainSpace());
+      Thyra::assign(param_density.ptr(),3.7);
+      pIndex = me->addDistributedParameter("DENSITY",th_param_lof->getThyraDomainSpace(),
+                                           ap.param_ged,param_density,ap.param_dofManager);
+    }
+
+    me->setupModel(ap.wkstContainer,ap.physicsBlocks,ap.bcs,
+                   *ap.eqset_factory,
+                   *ap.bc_factory,
+                   ap.cm_factory,
+                   ap.cm_factory,
+                   ap.closure_models,
+                   ap.user_data,false,"");
+
+    // only the functional advertises derivatives
+    {
+      OutArgs outArgs = me->createOutArgs();
+      TEST_EQUALITY(outArgs.Ng(),2);
+      TEST_ASSERT(outArgs.supports(MEB::OUT_ARG_DgDx,rFunc).supports(MEB::DERIV_MV_GRADIENT_FORM));
+      TEST_ASSERT(outArgs.supports(MEB::OUT_ARG_DgDp,rFunc,pIndex).supports(MEB::DERIV_MV_GRADIENT_FORM));
+      TEST_ASSERT(outArgs.supports(MEB::OUT_ARG_DgDx,rMin).none());
+      TEST_ASSERT(outArgs.supports(MEB::OUT_ARG_DgDp,rMin,pIndex).none());
+    }
+
+    RCP<Thyra::VectorBase<double> > x = Thyra::createMember(me->get_x_space());
+    Thyra::put_scalar(1.0,x.ptr());
+
+    InArgs in_args = me->createInArgs();
+    in_args.set_x(x);
+
+    RCP<VectorType> gFunc = Thyra::createMember(*me->get_g_space(rFunc));
+    RCP<VectorType> gMin  = Thyra::createMember(*me->get_g_space(rMin));
+    RCP<VectorType> DgDp  = Thyra::createMember(*me->get_p_space(pIndex));
+    RCP<VectorType> DgDx  = Thyra::createMember(me->get_x_space());
+
+    // evaluate both responses, plus dg/dp and dg/dx of the functional only
+    {
+      OutArgs out_args = me->createOutArgs();
+      out_args.set_g(rFunc,gFunc);
+      out_args.set_g(rMin,gMin);
+      out_args.set_DgDp(rFunc,pIndex,MEB::Derivative<double>(DgDp,MEB::DERIV_MV_GRADIENT_FORM));
+      out_args.set_DgDx(rFunc,MEB::Derivative<double>(DgDx,MEB::DERIV_MV_GRADIENT_FORM));
+
+      TEST_NOTHROW(me->evalModel(in_args, out_args));
+    }
+
+    // the density is the distributed parameter, constant 3.7 over a unit square
+    {
+      Teuchos::ArrayRCP<const double> g_data;
+      rcp_dynamic_cast<SpmdVectorType>(gFunc)->getLocalData(Teuchos::ptrFromRef(g_data));
+      TEST_FLOATING_EQUALITY(g_data[0],3.7,1e-12);
+
+      rcp_dynamic_cast<SpmdVectorType>(gMin)->getLocalData(Teuchos::ptrFromRef(g_data));
+      TEST_FLOATING_EQUALITY(g_data[0],3.7,1e-12);
+    }
+
+    // dg/dp is the integral of each nodal basis function, as in distro_parameters_dgdp
+    {
+      Teuchos::ArrayRCP<const double> DgDp_data;
+      rcp_dynamic_cast<const SpmdVectorType>(DgDp)->getLocalData(Teuchos::ptrFromRef(DgDp_data));
+      double int_phi = 1.0/192.0;
+      for(int i=0;i<DgDp_data.size();i++) {
+        bool a = std::fabs(DgDp_data[i]-int_phi)/int_phi            <= 1e-14;
+        bool b = std::fabs(DgDp_data[i]-2.0*int_phi)/(2.0*int_phi)  <= 1e-14;
+        bool c = std::fabs(DgDp_data[i]-4.0*int_phi)/(4.0*int_phi)  <= 1e-14;
+        TEST_ASSERT(a || b || c);
+      }
+    }
+
+    // the density does not depend on x
+    TEST_COMPARE(Thyra::norm_inf(*DgDx),<=,1e-14);
   }
 
   // Testing Parameter Support

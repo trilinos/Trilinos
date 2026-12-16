@@ -461,9 +461,11 @@ class AdditiveSchwarz : virtual public Preconditioner<typename MatrixType::scala
   ///
   /// Accepted parameters include the following:
   ///   - "inner preconditioner name" or "subdomain solver name" or
-  ///     "schwarz: subdomain solver name" or "schwarz: inner
-  ///     preconditioner name" (\c std::string): the name of the
-  ///     subdomain solver.  See discussion below.
+  ///     "schwarz: inner preconditioner name" or "schwarz: subdomain
+  ///     solver name" (\c std::string): the name of the subdomain
+  ///     solver.  "inner solver name" and "schwarz: inner solver name"
+  ///     are accepted as aliases.  If several are set, the first in
+  ///     this order wins.  See discussion below.
   ///   - "inner preconditioner parameters" or "subdomain solver
   ///     parameters" or "schwarz: subdomain solver parameters" or
   ///     "schwarz: inner preconditioner parameters" (sublist):

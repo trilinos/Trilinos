@@ -5,7 +5,7 @@
 #include <stk_mesh/base/MetaData.hpp>
 
 #include <Akri_FieldRef.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_ChildNodeCreator.hpp>
 
 namespace krino {
 

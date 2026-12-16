@@ -10,7 +10,8 @@
 
 #include <stk_mesh/base/Entity.hpp>
 #include <stk_mesh/base/BulkData.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_TopologyData.hpp>
 
 namespace krino {
 
@@ -51,7 +52,7 @@ void append_entity_edges(const stk::mesh::BulkData & mesh, const stk::topology e
 
   for (unsigned iEdge = 0; iEdge < numEdges; ++iEdge)
   {
-    const unsigned * edgeNodeOrdinals = get_edge_node_ordinals(entityTopology, iEdge);
+    const NodeOrdinals edgeNodeOrdinals = get_edge_node_ordinals(entityTopology, iEdge);
     entityEdges.push_back(edge_from_edge_nodes(mesh, entityNodes[edgeNodeOrdinals[0]], entityNodes[edgeNodeOrdinals[1]]));
   }
 }

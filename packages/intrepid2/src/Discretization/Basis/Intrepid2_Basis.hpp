@@ -19,6 +19,7 @@
 #include "Intrepid2_ConfigDefs.hpp"
 #include "Intrepid2_Types.hpp"
 #include "Intrepid2_Utils.hpp"
+#include "Intrepid2_Concepts.hpp"
 
 #include "Intrepid2_BasisValues.hpp"
 #include "Intrepid2_CellTopologyTags.hpp"
@@ -88,6 +89,7 @@ using HostBasisPtr = BasisPtr<typename Kokkos::HostSpace::device_type, OutputTyp
            typename outputValueType,
            typename pointValueType>
   class Basis {
+    INTREPID2_CHECK_SAME_REFERENCE_VALUE_TYPE(outputValueType, pointValueType);
   public:
     /**  \brief (Kokkos) Device type on which Basis is templated.  Does not necessarily return true for Kokkos::is_device (may be Kokkos::Serial, for example).
      */
@@ -250,11 +252,12 @@ using HostBasisPtr = BasisPtr<typename Kokkos::HostSpace::device_type, OutputTyp
                             const ordinal_type       posScDim,
                             const ordinal_type       posScOrd,
                             const ordinal_type       posDfOrd ) {
-      // Create ordinalToTag
-      ordinalToTag = OrdinalTypeView2D("ordinalToTag", basisCard, tagSize);
+      // The tables are host views, filled here with plain loops rather than with Kokkos::deep_copy(): Basis_TensorBasis
+      // calls this lazily from const queries, which may come from inside an OpenMP parallel region, where dispatching a
+      // kernel on the OpenMP execution space (as deep_copy() of a nonzero value does) aborts.
 
-      // Initialize with -1
-      Kokkos::deep_copy( ordinalToTag, -1 );
+      // Create ordinalToTag; every entry is set below
+      ordinalToTag = OrdinalTypeView2D(Kokkos::view_alloc("ordinalToTag", Kokkos::WithoutInitializing), basisCard, tagSize);
 
       // Copy tags
       for (ordinal_type i=0;i<basisCard;++i)
@@ -280,11 +283,12 @@ using HostBasisPtr = BasisPtr<typename Kokkos::HostSpace::device_type, OutputTyp
           maxDfOrd = tags(i*tagSize + posDfOrd);
       ++maxDfOrd;
 
-      // Create tagToOrdinal
-      tagToOrdinal = OrdinalTypeView3D("tagToOrdinal", maxScDim, maxScOrd, maxDfOrd);
-
-      // Initialize with -1
-      Kokkos::deep_copy( tagToOrdinal, -1 );
+      // Create tagToOrdinal, and initialize with -1
+      tagToOrdinal = OrdinalTypeView3D(Kokkos::view_alloc("tagToOrdinal", Kokkos::WithoutInitializing), maxScDim, maxScOrd, maxDfOrd);
+      for (ordinal_type i=0;i<maxScDim;++i)
+        for (ordinal_type j=0;j<maxScOrd;++j)
+          for (ordinal_type k=0;k<maxDfOrd;++k)
+            tagToOrdinal(i, j, k) = -1;
 
       // Overwrite elements of the array corresponding to tags with local DoF Id's, leave all other = -1
       for (ordinal_type i=0;i<basisCard;++i)

@@ -356,13 +356,12 @@ namespace Intrepid2 {
   template <class DataType, class... Properties>
   KOKKOS_INLINE_FUNCTION auto
   as_scalar_1d_view(const Kokkos::View<DataType, Properties...> &view) {
-    using view_t = Kokkos::View<DataType, Properties...>;
 #ifdef HAVE_INTREPID2_SACADO
-    if constexpr (Sacado::is_view_fad<view_t>::value) {
-      return Sacado::as_scalar_view(view);
-    } else
-#endif
+    return Sacado::as_scalar_view(view);
+#else
+    using view_t = Kokkos::View<DataType, Properties...>;
     return Kokkos::View<typename view_t::value_type*, Properties...>(view.data(), view.mapping().required_span_size());
+#endif
   }
 
   template <class... Args>
@@ -446,13 +445,7 @@ namespace Intrepid2 {
     createMatchingUnmanagedView(const InViewType &view, const CtorProp &data, const Dims... dims)
     {
   #ifdef HAVE_INTREPID2_SACADO
-      if constexpr (Sacado::is_view_fad<InViewType>::value)
-      {
-        const int derivative_dimension = get_dimension_scalar(view);
-        return OutViewType(data, dims..., derivative_dimension);
-      }
-      else
-        return OutViewType(data, dims...);
+      return Sacado::createViewWithType<OutViewType>(view, data, dims...);
   #else
       (void)view;
       return OutViewType(data, dims...);
@@ -477,22 +470,6 @@ namespace Intrepid2 {
   } //Impl namespace
 
   
-  //! \brief Creates and returns a view that matches the provided view in Kokkos Layout. DEPRECATED, use Impl::createMatchingDynRankView instead
-  //! \param [in] view  - the view to match
-  //! \param [in] label - a string label for the view to be created
-  //! \param [in] dims  - dimensions to use for the view (the logical dimensions; this method handles adding the derivative dimension required for Fad types).
-  //!
-  //! This method is particularly useful because we use LayoutStride as the Kokkos Layout in a number of places, and LayoutStride
-  //! views cannot be instantiated without also providing stride information.
-  //!
-  template<class ViewType, class ... DimArgs>
-  inline
-  Kokkos::DynRankView<typename ViewType::value_type, typename DeduceLayout< ViewType >::result_layout, typename ViewType::device_type >
-  getMatchingViewWithLabel(const ViewType &view, const std::string &label, DimArgs... dims)
-  {
-    return Impl::createMatchingDynRankView(view, label, dims...);
-  }
-
   using std::enable_if_t;
 
   /**

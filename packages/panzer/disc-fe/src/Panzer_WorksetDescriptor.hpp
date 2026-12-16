@@ -266,18 +266,14 @@ private:
 //! Equality operation for use with hash tables and maps
 inline bool operator==(const WorksetDescriptor & a,const WorksetDescriptor & b)
 {
-  if(a.useSideset())
-    // if side set is in use, check all fields
-    return    a.getElementBlock()==b.getElementBlock()
-        && a.getSideset()==b.getSideset()
-        && a.sideAssembly()==b.sideAssembly()
-        && a.useSideset()==b.useSideset();
-  else
-    // otherwise check that both descriptor don't use side sets
-    // and check the element block (the remaining fields are allowed
-    // to be unset)
-    return    a.getElementBlock()==b.getElementBlock()
-        && a.useSideset()==b.useSideset();
+  return    a.getElementBlock()==b.getElementBlock()
+      && a.getElementBlock(1)==b.getElementBlock(1)
+      && a.getSideset()==b.getSideset()
+      && a.getSideset(1)==b.getSideset(1)
+      && a.getWorksetSize()==b.getWorksetSize()
+      && a.requiresPartitioning()==b.requiresPartitioning()
+      && a.applyOrientations()==b.applyOrientations()
+      && a.sideAssembly()==b.sideAssembly();
 }
 
 //! Hash function that satisifies the stl hash interface
@@ -286,11 +282,13 @@ inline std::size_t hash_value(const WorksetDescriptor & wd)
   std::size_t seed = 0;
 
   panzer::hash_combine(seed,wd.getElementBlock());
-  if(wd.useSideset()) {
-    // optionally hash on side set and side assembly
-    panzer::hash_combine(seed,wd.getSideset());
-    panzer::hash_combine(seed,wd.sideAssembly());
-  }
+  panzer::hash_combine(seed,wd.getElementBlock(1));
+  panzer::hash_combine(seed,wd.getSideset());
+  panzer::hash_combine(seed,wd.getSideset(1));
+  panzer::hash_combine(seed,wd.getWorksetSize());
+  panzer::hash_combine(seed,wd.requiresPartitioning());
+  panzer::hash_combine(seed,wd.applyOrientations());
+  panzer::hash_combine(seed,wd.sideAssembly());
 
   return seed;
 }
@@ -338,18 +336,7 @@ struct hash<panzer::WorksetDescriptor>
 {
   std::size_t operator()(const panzer::WorksetDescriptor& wd) const
   {
-    std::size_t seed = 0;
-
-    panzer::hash_combine(seed,wd.getElementBlock());
-    panzer::hash_combine(seed,wd.requiresPartitioning());
-    panzer::hash_combine(seed,wd.getWorksetSize());
-    if(wd.useSideset()) {
-      // optionally hash on side set and side assembly
-      panzer::hash_combine(seed,wd.getSideset());
-      panzer::hash_combine(seed,wd.sideAssembly());
-    }
-
-    return seed;
+    return panzer::hash_value(wd);
   }
 };
 

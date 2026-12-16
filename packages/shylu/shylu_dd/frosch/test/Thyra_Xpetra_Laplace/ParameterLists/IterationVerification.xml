@@ -1,0 +1,5 @@
+<ParameterList name="Thyra Xpetra Laplace test settings">
+    <!-- Set to false to skip iteration-count checks for every test using this file.
+         Solver convergence is always checked. Expected counts are specified in CMakeLists.txt. -->
+    <Parameter name="Verify iteration count" type="bool" value="true"/>
+</ParameterList>

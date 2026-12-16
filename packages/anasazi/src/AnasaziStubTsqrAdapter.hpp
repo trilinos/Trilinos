@@ -37,7 +37,7 @@ namespace details {
   /// The specialization of MultiVecTraits for MV refers to its
   /// corresponding adapter class as its \c tsqr_adaptor_type [sic;
   /// sorry about the lack of standard spelling of "adapter"] typedef.
-  /// For examples, please refer to the Epetra_MultiVector and
+  /// For examples, please refer to the 
   /// Tpetra::MultiVector specializations of Anasazi::MultiVecTraits.
   ///
   /// Nevertheless, there may be multivector types for which a TSQR

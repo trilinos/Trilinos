@@ -8,7 +8,7 @@
 
 #include <gtest/gtest.h>
 
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_MeshSizeMetric.hpp>
 #include <Akri_MeshSpecs.hpp>
 #include <Akri_MetricTensorUtils.hpp>
@@ -19,6 +19,7 @@
 #include <cmath>
 #include <utility>
 #include <vector>
+#include <Akri_FieldRef.hpp>
 
 namespace krino {
 

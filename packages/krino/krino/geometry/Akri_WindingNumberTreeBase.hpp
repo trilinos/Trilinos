@@ -16,6 +16,7 @@
 
 #include <stk_math/StkVector.hpp>
 #include <stk_util/util/ReportHandler.hpp>
+#include <algorithm>
 #include <Akri_BoundingBox.hpp>
 #include <Akri_WindingNumberCalcs.hpp>
 #include <Akri_WindingNumberFacetOps.hpp>
@@ -52,6 +53,20 @@ BoundingBox_T<double, 3> compute_range_aabb(
   }
 
   return bbox;
+}
+
+// The order of the median split along axis: by the centroid coordinate along
+// axis, ties broken by x, then y, then z, so that which facets fall on each side
+// depends only on the facets, not on their order (up to facets with the same
+// centroid).
+inline bool is_centroid_before_in_split(
+    const stk::math::Vector3d & lhsCentroid,
+    const stk::math::Vector3d & rhsCentroid,
+    const unsigned axis)
+{
+  if (lhsCentroid[axis] != rhsCentroid[axis])
+    return lhsCentroid[axis] < rhsCentroid[axis];
+  return std::lexicographical_compare(lhsCentroid.data(), lhsCentroid.data() + 3, rhsCentroid.data(), rhsCentroid.data() + 3);
 }
 
 // Static-storage default for a stateless facet-ops policy. The trees keep only a

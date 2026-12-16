@@ -11,7 +11,9 @@
 
 #include <Akri_YAML.hpp>
 #include <stk_util/util/ReportHandler.hpp>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace krino { class Simulation; }
 
@@ -62,6 +64,9 @@ public:
   // this node (key has no value).  Returns the node holding the options, or an empty node if key is
   // absent; dooms if key has any other value.
   Node get_options_if_present(const std::string& key) const;
+
+  // The keys of this map, in order (none if it is not a map).
+  std::vector<std::string> keys() const;
 
   template<typename T>
   bool get_if_present(const std::string& key, T& result) const
@@ -159,6 +164,8 @@ public:
   Node get_scalar_if_present(const std::string& key) const { return Node(); }
   Node get_options_if_present(const std::string& key) const { return Node(); }
 
+  std::vector<std::string> keys() const { return {}; }
+
   template<typename T>
   bool get_if_present(const std::string& key, T& result) const { return false; }
 
@@ -174,6 +181,10 @@ public:
 inline Node ConstNodeIterator::operator*() const { return Node(); }
 
 #endif
+
+// The boolean a value spells (true, yes, on or 1; false, no, off or 0, in any case), if it spells one.  Plain string
+// parsing, so also in builds without YAML.
+std::optional<bool> parse_boolean(std::string value);
 
 void parse(Simulation & simulation);
 

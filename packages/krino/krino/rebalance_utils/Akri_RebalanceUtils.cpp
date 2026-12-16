@@ -6,7 +6,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshOwnership.hpp>
 #include <Akri_RebalanceUtils.hpp>
 #include <Akri_RebalanceUtils_Impl.hpp>
 #include <Akri_config.hpp>

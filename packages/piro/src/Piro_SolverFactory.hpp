@@ -33,6 +33,7 @@ public:
    *  - Piro::NOXSolver (<tt>"NOX"</tt>)
    *  - Piro::LOCASolver (<tt>"LOCA"</tt>)
    *  - Piro::TrapezoidRuleSolver (<tt>"Trapezoid Rule"</tt>)
+   *  - Piro::NewmarkSolver (<tt>"Newmark"</tt>)
    *  - Piro::TempusSolver (<tt>"Tempus"</tt>)
    */
   template <typename Scalar>

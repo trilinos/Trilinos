@@ -32,6 +32,19 @@ IF (Piro_ENABLE_NOX)
       PASS_REGULAR_EXPRESSION "TEST PASSED"
     )
 
+  TRIBITS_ADD_EXECUTABLE_AND_TEST(
+      NewmarkSolver_UnitTests
+      SOURCES
+      Piro_NewmarkSolver_UnitTests.cpp
+      ${TEUCHOS_STD_UNIT_TEST_MAIN}
+      MockModelEval_C_Tpetra.cpp
+      MockModelEval_C_Tpetra.hpp
+      MatrixBased_LOWS.hpp
+      MatrixBased_LOWS.cpp
+      NUM_MPI_PROCS 1
+      STANDARD_PASS_OUTPUT
+    )
+
   IF (Piro_ENABLE_Tempus)
     #IF (TPL_ENABLE_MPI)
       TRIBITS_ADD_EXECUTABLE_AND_TEST(
@@ -497,6 +510,7 @@ TRIBITS_COPY_FILES_TO_BINARY_DIR(copyTestInputFiles
         input_Tempus_BackwardEuler_SinCos.xml 
         input_tempus_be_nox_solver.yaml
         input_Solve_TR_Thyra.xml
+        input_Solve_Newmark_Thyra.xml
   SOURCE_DIR   ${PACKAGE_SOURCE_DIR}/test
   SOURCE_PREFIX "_"
   EXEDEPS ${ThyraSolverTpetra_EXENAME} ${AnalysisDriverTpetra_EXENAME}

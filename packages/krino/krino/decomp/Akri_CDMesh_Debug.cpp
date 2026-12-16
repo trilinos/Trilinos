@@ -12,15 +12,16 @@
 #include <Akri_FieldRef.hpp>
 #include <Akri_DiagWriter.hpp>
 #include <Akri_Element.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_MeshDebug.hpp>
 #include <stk_io/IossBridge.hpp>
+#include <stk_mesh/base/FEMHelpers.hpp>
 
 namespace krino {
 
 void
 debug_elem_parts_and_relations(const stk::mesh::BulkData & mesh, const Mesh_Element & elem)
 {
-  const stk::mesh::MetaData & meta = mesh.mesh_meta_data();
   stk::mesh::Entity elem_obj = elem.entity();
 
   krinolog << "Elem: id=" << mesh.identifier(elem_obj) << "\n";
@@ -42,7 +43,7 @@ debug_elem_parts_and_relations(const stk::mesh::BulkData & mesh, const Mesh_Elem
   std::vector<stk::mesh::Entity> side_nodes;
   for (unsigned s = 0; s < topology.num_sides(); ++s)
   {
-    stk::mesh::Entity side_obj = find_entity_by_ordinal(mesh, elem_obj, meta.side_rank(), s);
+    stk::mesh::Entity side_obj = stk::mesh::get_side_entity_for_elem_side_pair(mesh, elem_obj, s);
     if (!mesh.is_valid(side_obj)) continue;
     krinolog << "  Elem side: side=" << s << ", id=" << mesh.identifier(side_obj);
     krinolog << ", side node ids: ";
@@ -104,7 +105,7 @@ debug_elem_parts_and_relations(const stk::mesh::BulkData & mesh, const Mesh_Elem
 
       for (unsigned s = 0; s < topology.num_sides(); ++s)
       {
-        stk::mesh::Entity side_obj = find_entity_by_ordinal(mesh, subelem_obj, meta.side_rank(), s);
+        stk::mesh::Entity side_obj = stk::mesh::get_side_entity_for_elem_side_pair(mesh, subelem_obj, s);
         if (!mesh.is_valid(side_obj)) continue;
         krinolog << "    Subelem side: side=" << s << ", id=" << mesh.identifier(side_obj);
         krinolog << ", side node ids: ";

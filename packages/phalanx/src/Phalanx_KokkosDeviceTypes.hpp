@@ -57,22 +57,6 @@ namespace PHX {
                 "Phalanx_ENABLE_SHARED_SPACE, which replaces the memory space "
                 "with Kokkos::SharedSpace.");
 
-  // Earlier names for the two types above.  Phalanx accumulated several
-  // spellings of each; they all mean what ExecutionSpace and MemorySpace mean.
-  // Deprecated -- see packages/phalanx/scripts/migrate_phx_device.py.
-  // Configure with Phalanx_HIDE_DEPRECATED_CODE=ON to build as though they
-  // were already gone, which is how to check that code no longer needs them.
-#ifndef PHALANX_HIDE_DEPRECATED_CODE
-  using exec_space PHALANX_DEPRECATED_MSG("Use PHX::ExecutionSpace") =
-      PHX::ExecutionSpace;
-  using mem_space PHALANX_DEPRECATED_MSG("Use PHX::MemorySpace") =
-      PHX::MemorySpace;
-  using ExecSpace PHALANX_DEPRECATED_MSG("Use PHX::ExecutionSpace") =
-      PHX::ExecutionSpace;
-  using MemSpace PHALANX_DEPRECATED_MSG("Use PHX::MemorySpace") =
-      PHX::MemorySpace;
-#endif
-
 }
 
 // ***************************************

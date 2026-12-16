@@ -42,14 +42,8 @@
 #  endif
 #endif // defined(HAVE_TEUCHOSCORE_CXX11)
 
-/** \example epetra/example/GCRODR/GCRODREpetraExFile.cpp
-    This is an example of how to use the Belos::GCRODRSolMgr solver manager using Epetra.
-*/
 /** \example tpetra/example/GCRODR/GCRODRTpetraExFile.cpp
     This is an example of how to use the Belos::GCRODRSolMgr solver manager using Tpetra.
-*/
-/** \example epetra/example/GCRODR/PrecGCRODREpetraExFile.cpp
-    This is an example of how to use the Belos::GCRODRSolMgr solver manager with an Ifpack preconditioner.
 */
 
 namespace Belos {
@@ -226,7 +220,7 @@ Systems," SIAM Journal on Scientific Computing, 28(5), pp. 1651-1674,
      *   blocks allocated for the Krylov basis. Default: 5.
      * - "Maximum Iterations": an \c int specifying the maximum number
      *   of iterations the underlying solver is allowed to
-     *   perform. Default: 5000.
+     *   perform. Default: 1000.
      * - "Maximum Restarts": an \c int specifying the maximum number
      *   of restarts the underlying solver is allowed to
      *   perform. Default: 100.

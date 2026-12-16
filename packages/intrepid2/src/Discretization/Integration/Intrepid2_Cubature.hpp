@@ -21,6 +21,7 @@
 #include "Intrepid2_TensorPoints.hpp"
 #include "Intrepid2_Types.hpp"
 #include "Intrepid2_Utils.hpp"
+#include "Intrepid2_Concepts.hpp"
 
 namespace Intrepid2 {
 
@@ -89,6 +90,7 @@ namespace Intrepid2 {
            typename pointValueType = double,
            typename weightValueType = double>
   class Cubature {
+    INTREPID2_CHECK_SAME_REFERENCE_VALUE_TYPE(pointValueType, weightValueType);
   public:
     using ExecSpaceType = typename DeviceType::execution_space;
     using PointViewType             = Kokkos::DynRankView<pointValueType,Kokkos::LayoutStride,DeviceType>;

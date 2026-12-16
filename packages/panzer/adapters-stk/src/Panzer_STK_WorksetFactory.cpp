@@ -12,6 +12,7 @@
 
 #include <Panzer_SetupPartitionedWorksetUtilities.hpp>
 #include "Panzer_STK_WorksetFactory.hpp"
+#include "Panzer_Workset_Utilities.hpp"
 
 #include "Panzer_LocalMeshInfo.hpp"
 
@@ -37,7 +38,12 @@ getSideWorksets(const panzer::WorksetDescriptor & desc,
 {
   TEUCHOS_ASSERT(desc.useSideset());
 
-  return panzer_stk::buildBCWorksets(*mesh_,needs,desc.getElementBlock(0),desc.getSideset());
+  return panzer_stk::buildBCWorksets(*mesh_,
+                                     needs,
+                                     desc.getElementBlock(0),
+                                     desc.getSideset(),
+                                     panzer::useLazyWorksetEvaluation(),
+                                     this->getOrientationsInterface());
 }
 
 Teuchos::RCP<std::map<unsigned,panzer::Workset> > WorksetFactory::
@@ -68,28 +74,30 @@ getWorksets(const panzer::WorksetDescriptor & worksetDesc,
 
     auto worksets = panzer::buildPartitionedWorksets(*mesh_info_, worksetDesc, this->getOrientationsInterface());
 
-    // Fill in whatever is in the needs object
+    // Classic mode builds every value up front; lazy mode builds them on request
     // FIXME: This will just get optimized out... Adding volatile to the calls makes the worksets pretty ugly
-    for(auto & workset : *worksets){
+    if(not panzer::useLazyWorksetEvaluation()) {
+      for(auto & workset : *worksets){
 
-      // Initialize IntegrationValues from integration descriptors
-      for(const auto & id : needs.getIntegrators())
-        workset.getIntegrationValues(id);
-
-      // Initialize PointValues from point descriptors
-      for(const auto & pd : needs.getPoints())
-        workset.getPointValues(pd);
-
-      // Initialize BasisValues
-      for(const auto & bd : needs.getBases()){
-
-        // Initialize BasisValues from integrators
+        // Initialize IntegrationValues from integration descriptors
         for(const auto & id : needs.getIntegrators())
-          workset.getBasisValues(bd,id);
+          workset.getIntegrationValues(id);
 
-        // Initialize BasisValues from points
+        // Initialize PointValues from point descriptors
         for(const auto & pd : needs.getPoints())
-          workset.getBasisValues(bd,pd);
+          workset.getPointValues(pd);
+
+        // Initialize BasisValues
+        for(const auto & bd : needs.getBases()){
+
+          // Initialize BasisValues from integrators
+          for(const auto & id : needs.getIntegrators())
+            workset.getBasisValues(bd,id);
+
+          // Initialize BasisValues from points
+          for(const auto & pd : needs.getPoints())
+            workset.getBasisValues(bd,pd);
+        }
       }
     }
 
@@ -102,7 +110,11 @@ getWorksets(const panzer::WorksetDescriptor & worksetDesc,
     // from classic mode, we need to create a copy of needs and
     // override the workset size with values from WorksetDescription.
     if (worksetDesc.getWorksetSize() == panzer::WorksetSizeType::CLASSIC_MODE)
-      return panzer_stk::buildWorksets(*mesh_,worksetDesc.getElementBlock(), needs);
+      return panzer_stk::buildWorksets(*mesh_,
+                                       worksetDesc.getElementBlock(),
+                                       needs,
+                                       panzer::useLazyWorksetEvaluation(),
+                                       this->getOrientationsInterface());
     else {
       int worksetSize = worksetDesc.getWorksetSize();
       if (worksetSize == panzer::WorksetSizeType::ALL_ELEMENTS) {
@@ -112,7 +124,11 @@ getWorksets(const panzer::WorksetDescriptor & worksetDesc,
       }
       panzer::WorksetNeeds tmpNeeds(needs);
       tmpNeeds.cellData = panzer::CellData(worksetSize,needs.cellData.getCellTopology());
-      return panzer_stk::buildWorksets(*mesh_,worksetDesc.getElementBlock(), tmpNeeds);
+      return panzer_stk::buildWorksets(*mesh_,
+                                       worksetDesc.getElementBlock(),
+                                       tmpNeeds,
+                                       panzer::useLazyWorksetEvaluation(),
+                                       this->getOrientationsInterface());
     }
   }
   else if(worksetDesc.useSideset() && worksetDesc.sideAssembly()) {

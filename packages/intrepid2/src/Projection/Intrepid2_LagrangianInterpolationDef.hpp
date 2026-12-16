@@ -310,6 +310,7 @@ LagrangianInterpolation<DeviceType>::getBasisCoeffs(basisCoeffsViewType basisCoe
     const funcViewType functionValsAtDofCoords,
     const BasisType* cellBasis,
     const ortViewType  orts){
+  INTREPID2_CHECK_SAME_VALUE_TYPE(typename basisCoeffsViewType::value_type, typename funcViewType::value_type);
   using scalarType = typename BasisType::scalarType;
   using ScalarViewType = Kokkos::DynRankView<scalarType, DeviceType>;
   auto dofCoeffs = (functionValsAtDofCoords.rank() == 3) ? 

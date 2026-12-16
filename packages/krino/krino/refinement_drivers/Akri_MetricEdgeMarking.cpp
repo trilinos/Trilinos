@@ -10,7 +10,8 @@
 #include <Akri_DiagWriter.hpp>
 #include <Akri_Edge.hpp>
 #include <Akri_EdgeMarker.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_MeshSizeMetric.hpp>
 #include <Akri_Refinement.hpp>
 #include <stk_mesh/base/BulkData.hpp>

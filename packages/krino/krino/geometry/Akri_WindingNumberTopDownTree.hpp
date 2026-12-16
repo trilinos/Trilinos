@@ -225,7 +225,7 @@ std::size_t WindingNumberTopDownTree<FacetOps>::build_node(
         const stk::math::Vector3d lhsCentroid = myOps->get_centroid(facets[lhs]);
         const stk::math::Vector3d rhsCentroid = myOps->get_centroid(facets[rhs]);
 
-        return lhsCentroid[axis] < rhsCentroid[axis];
+        return detail::is_centroid_before_in_split(lhsCentroid, rhsCentroid, axis);
       });
 
   const std::size_t leftIndex = build_node(begin, mid);

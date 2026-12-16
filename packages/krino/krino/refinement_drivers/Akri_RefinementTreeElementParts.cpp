@@ -7,7 +7,7 @@
 // license that can be found in the LICENSE file.
 
 #include <Akri_RefinementTreeElementParts.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshParts.hpp>
 #include <Akri_RefinementManager.hpp>
 #include <stk_mesh/base/BulkData.hpp>
 #include <stk_mesh/base/MetaData.hpp>

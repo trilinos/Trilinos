@@ -13,8 +13,6 @@
 
 #cmakedefine PHX_ENABLE_KOKKOS_AMT
 
-#cmakedefine PHX_DEPRECATED_DEVICE_AS_EXECUTION_SPACE
-
 #cmakedefine PHX_ENABLE_SHARED_SPACE
 
 #cmakedefine PHX_MEMORY_SPACE_IS_NOT_EXECUTION_SPACE_MEMORY_SPACE
@@ -27,11 +25,7 @@ namespace PHX {
   // PHX::ExecutionSpace or PHX::MemorySpace when you want one of the two
   // spaces on its own; a Kokkos::Device provides only execution_space,
   // memory_space and device_type.
-#if defined(PHX_DEPRECATED_DEVICE_AS_EXECUTION_SPACE)
-  using Device = PHX::DefaultExecutionSpace;
-#else
   using Device = Kokkos::Device<PHX::DefaultExecutionSpace,PHX::DefaultMemorySpace>;
-#endif
   using index_size_type = @PHX_INDEX_SIZE_TYPE_CXX@;
   using index_t = index_size_type;
 }

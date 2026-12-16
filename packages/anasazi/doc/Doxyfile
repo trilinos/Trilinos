@@ -51,7 +51,7 @@ EXCLUDE_PATTERNS       = *.x *.o *.out
 #
 # Set up paths and patterns for examples
 #
-EXAMPLE_PATH           = ../tpetra/example
+EXAMPLE_PATH           = ../tpetra/example ../tpetra/test ../test
 EXAMPLE_RECURSIVE      = YES
 EXAMPLE_PATTERNS       = *.cpp *.hpp
 #

@@ -9,7 +9,9 @@
 #include <gtest/gtest.h>
 
 #include <Akri_Edge.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshCommunication.hpp>
+#include <Akri_MeshConnectivity.hpp>
+#include <Akri_MeshFieldAccess.hpp>
 #include <Akri_MeshSpecs.hpp>
 #include <Akri_MeshSizeMetric.hpp>
 #include <Akri_MetricEdgeMarking.hpp>
@@ -20,6 +22,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <Akri_FieldRef.hpp>
 
 namespace krino {
 

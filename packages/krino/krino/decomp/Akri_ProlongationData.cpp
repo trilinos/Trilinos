@@ -13,7 +13,9 @@
 #include <Akri_Element.hpp>
 #include <Akri_ParametricElementLibrary.hpp>
 #include <Akri_MathUtil.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshDebug.hpp>
+#include <Akri_MeshParts.hpp>
+#include <Akri_StkMeshEntities.hpp>
 #include <Akri_FieldRef.hpp>
 
 #include <stk_mesh/base/CommunicateMeshTypes.hpp>

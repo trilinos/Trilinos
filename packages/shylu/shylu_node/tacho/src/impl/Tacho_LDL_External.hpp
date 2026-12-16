@@ -24,10 +24,10 @@ namespace Tacho {
 template <> struct LDL<Uplo::Lower, Algo::External> {
   template <typename ViewTypeA, typename ViewTypeP, typename ViewTypeW>
   inline static int invoke(const ViewTypeA &A, const ViewTypeP &P, const ViewTypeW &W) {
-    int r_val = 0;
 
     static constexpr bool runOnHost = run_tacho_on_host_v<typename ViewTypeA::execution_space>;
 
+    int r_val = 0;
     if constexpr(runOnHost) {
       typedef typename ViewTypeA::non_const_value_type value_type;
 
@@ -55,21 +55,21 @@ template <> struct LDL<Uplo::Lower, Algo::External> {
 
     static constexpr bool runOnHost = run_tacho_on_host_v<typename ViewTypeA::execution_space>;
 
+    int r_val = 0;
     if constexpr(runOnHost) {
-      int r_val = 0;
       r_val = invoke(A, P, W);
-      return r_val;
     } else {
       TACHO_TEST_FOR_ABORT(true, ">> This function is only allowed in host space.");
     }
+    return r_val;
   }
 
   template <typename ViewTypeA, typename ViewTypeP, typename ViewTypeD>
   inline static int modify(const ViewTypeA &A, const ViewTypeP &P, const ViewTypeD &D) {
-    int r_val = 0;
 
     static constexpr bool runOnHost = run_tacho_on_host_v<typename ViewTypeA::execution_space>;
 
+    int r_val = 0;
     if constexpr(runOnHost) {
       typedef typename ViewTypeA::non_const_value_type value_type;
 
@@ -157,17 +157,28 @@ template <> struct LDL<Uplo::Lower, Algo::External> {
 
     static constexpr bool runOnHost = run_tacho_on_host_v<typename ViewTypeA::execution_space>;
 
+    int r_val = 0;
     if constexpr(runOnHost) {
-      int r_val = 0;
       r_val = modify(A, P, D);
-      return r_val;
     } else {
       TACHO_TEST_FOR_ABORT(true, ">> This function is only allowed in host space.");
     }
+    return r_val;
   }
 };
 
 template <typename ArgUplo> struct LDL_nopiv<ArgUplo, Algo::External> {
+  // just call serial for now
+  template <typename ViewTypeA>
+  inline static int invoke(const double tol, const ViewTypeA &A, const bool conjugate) {
+
+    static constexpr bool runOnHost = run_tacho_on_host_v<typename ViewTypeA::execution_space>;
+    if constexpr(runOnHost) {
+      return LDL_nopiv<ArgUplo, Algo::Serial>::invoke(tol, A, conjugate);
+    }
+    return 0;
+  }
+
   // just call serial for now
   template <typename MemberType, typename ViewTypeA>
   KOKKOS_INLINE_FUNCTION static int invoke(MemberType &member, const double tol, const ViewTypeA &A, const bool conjugate) {

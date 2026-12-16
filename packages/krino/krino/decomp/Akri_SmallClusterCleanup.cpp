@@ -10,7 +10,7 @@
 #include <Akri_CDMesh_Utils.hpp>
 #include <Akri_DiagWriter.hpp>
 #include <Akri_Phase_Support.hpp>
-#include <Akri_MeshHelpers.hpp>
+#include <Akri_MeshModification.hpp>
 #include <Akri_SideAttachedElements.hpp>
 #include <stk_mesh/base/Selector.hpp>
 #include <stk_util/parallel/ParallelReduceBool.hpp>

@@ -286,9 +286,11 @@ public:
    { endFill(ghostContainer); }
 
 private:
+   // The builders return a CloneableEvaluator, and that is all this class uses.
+   template <typename> using CloneableEvaluatorSlot = panzer::CloneableEvaluator;
    typedef PHX::TemplateManager<typename Traits::EvalTypes,
-                                panzer::CloneableEvaluator,
-                                PHX::EvaluatorDerived<_,Traits> >
+                                CloneableEvaluatorSlot,
+                                panzer::CloneableEvaluator>
            Evaluator_TemplateManager;
 
    // managers to build the scatter/gather evaluators

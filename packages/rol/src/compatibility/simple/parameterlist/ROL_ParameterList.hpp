@@ -69,24 +69,29 @@ public:
     return values_.at(key);
   }
 
-  virtual int get_level() const = 0;
-
-  friend std::ostream& operator << ( std::ostream& os,
-                                     const PList& plist ) {
-    for( auto it=plist.values_.begin();
-              it != plist.values_.end(); ++it )
-      os << std::string(2*(plist.get_level()),' ') <<
+  std::ostream& display( std::ostream& os,
+                         const int level ) const {
+    for( auto it=values_.begin();
+              it != values_.end(); ++it )
+      os << std::string(2*(level),' ') <<
             it->first << " : " << it->second << std::endl;
     return os;
   }
 
   const std::map<key_type,value_type>& get_values() const { return values_; }
 
+  friend void swap(PList& first, PList& second) {
+    std::swap(first.values_, second.values_);
+  }
 private:
   std::map<key_type,value_type> values_;
 
 }; // class detail::PList
 
+template<typename T>
+void swapPList(detail::PList<T>& first, detail::PList<T>& second) {
+  swap(first, second);
+}
 
 
 template<typename...ValueTypes>
@@ -98,8 +103,6 @@ public:
   // True if type can be converted to any of the ParameterList value types
   template<typename value_type>
   static constexpr bool is_valid_type_v = disjunction_v<std::is_convertible<value_type,ValueTypes>...>;
-
-  ParameterList( int level = 0 ) : level_(level) {}
 
   template<typename value_type>
   inline void set( key_type   key,
@@ -132,17 +135,14 @@ public:
     return PList<value_type>::get(key,value);
   }
 
-
-private:
-  int level_ = 0;
-
 }; // class detail::ParameterList
 
 template<typename...ValueTypes>
 inline void display( std::ostream& os,
+                     const int level,
                      const ParameterList<ValueTypes...>& parlist ) {
   using expander = int[];
-  (void)expander{0, (void( os << static_cast<const PList<ValueTypes>&>(parlist) ),0) ... };
+  (void)expander{0, (void( static_cast<const PList<ValueTypes>&>(parlist).display(os, level) ),0) ... };
 }
 
 } // namespace detail
@@ -197,8 +197,27 @@ public:
     }
   }
 
-  //ParameterList& sublist( key_type key,
-  //                        bool     mustAlreadyExist=false );
+  friend void swap(ParameterList& first, ParameterList& second) {
+    detail::swapPList<bool>(first, second);
+    detail::swapPList<int>(first, second);
+    detail::swapPList<double>(first, second);
+    detail::swapPList<std::string>(first, second);
+    detail::swapPList<std::vector<int>>(first, second);
+    detail::swapPList<std::vector<double>>(first, second);
+    detail::swapPList<std::vector<std::string>>(first, second);
+
+    std::swap(first.level_, second.level_);
+    std::swap(first.sublists_, second.sublists_);
+  }
+
+  ParameterList& operator=( ParameterList rhs ) {
+    swap(*this, rhs);
+    return *this;
+  }
+
+  ParameterList( ParameterList&& other ) : ParameterList() {
+    swap(*this, other);
+  }
 
   ParameterList& sublist( std::string key, 
                           bool                    mustAlreadyExist=false ) {
@@ -208,17 +227,6 @@ public:
     
     return *(sublists_.at(key));
   }
-//  template<typename value_type>
-//  inline value_type get( key_type key ) {
-//    static_assert( is_valid_type_v<value_type>, "" );
-//    return PList<value_type>::get( key );
-//  }
-//
-//  template<typename value_type>
-//  inline value_type get( key_type key, value_type default_value ) {
-//    static_assert( is_valid_type_v<value_type>, "" );
-//    return PList<value_type>::get( key,default_value );
-//  }
 
   inline bool isSublist( key_type key ) {
     return sublists_.find(key) != sublists_.end();
@@ -257,11 +265,11 @@ public:
            hasKey<std::vector<std::string>>(key);
   }
 
-  int get_level() const override { return level_; }
+  int get_level() const { return level_; }
 
   friend std::ostream& operator << ( std::ostream&  os,
                                      const ParameterList& parlist ) {
-    detail::display( os , parlist );
+    detail::display( os , parlist.get_level(), parlist );
     os << std::endl;
     for( auto it=parlist.sublists_.begin(); it != parlist.sublists_.end(); ++it )
       os << std::string(2*parlist.get_level(),' ') <<

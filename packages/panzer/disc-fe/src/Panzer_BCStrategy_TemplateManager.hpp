@@ -30,8 +30,8 @@ namespace panzer {
   template<typename Traits>
     class BCStrategy_TemplateManager :
     public PHX::TemplateManager<typename Traits::EvalTypes,
-				panzer::BCStrategyBase,
-                                panzer::BCStrategy<_> > {
+                                panzer::BCStrategy,
+                                panzer::BCStrategyBase> {
 
   public:
 

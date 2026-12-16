@@ -29,14 +29,6 @@ namespace Anasazi {
 					 typename MultiVectorType::node_type > adaptor_type;
   };
 
-  // FIXME mfh 14 Jul 2010: this belongs in ../epetra/src
-  // template <>
-  // class TsqrAdaptor< double, Epetra_MultiVector >
-  // {
-  // public:
-  //   typedef TsqrEpetraAdaptor adaptor_type;
-  // };
-
 } // namespace Anasazi
 
 #endif // __Anasazi_TsqrAdaptor_hpp

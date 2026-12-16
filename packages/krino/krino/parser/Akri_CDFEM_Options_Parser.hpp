@@ -10,11 +10,19 @@
 #define Akri_CDFEM_Options_Parser_h
 
 namespace krino { namespace Parser { class Node; } }
+namespace krino { struct FeatureCaptureOptions; }
+namespace krino { struct FacetedBoundingSurfaceFeatures; }
 namespace stk { namespace mesh { class MetaData; } }
 
 namespace krino {
 namespace CDFEM_Options_Parser {
+  // The region's cdfem_options, with its sharp features (FeatureCapture_Parser) parsed here.
   void parse(const Parser::Node & node, stk::mesh::MetaData & meta);
+  // The same, with its sharp features as the region parsed them, and what its faceted bounding surfaces have.
+  void parse(const Parser::Node & node,
+      stk::mesh::MetaData & meta,
+      const FeatureCaptureOptions & featureCapture,
+      const FacetedBoundingSurfaceFeatures & facetedFeatures);
 }
 }
 

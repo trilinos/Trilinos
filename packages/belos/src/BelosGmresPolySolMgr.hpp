@@ -28,10 +28,6 @@
 #include "Teuchos_TimeMonitor.hpp"
 #endif
 
-/** \example epetra/example/BlockGmres/BlockGmresPolyEpetraExFile.cpp
-    This is an example of how to use the Belos::GmresPolySolMgr with Epetra.
-*/
-
 namespace Belos {
 
 //! @name GmresPolySolMgr Exceptions
@@ -77,10 +73,10 @@ class GmresPolySolMgrPolynomialFailure : public BelosError {public:
 ///
 /// Here is a list of all the parameters that this solver accepts:
 ///   - "Polynomial Type" (\c std::string): The desired polynomial type: 
-///      Roots, Arnoldi, or Gmres.  Default: "Roots"
+///      Roots, Arnoldi, or Gmres.  Default: "Arnoldi"
 ///   - "Polynomial Tolerance" (\c MagnitudeType): The level that
 ///     residual norms must reach to decide convergence. Default:
-///     1e-8.
+///     1e-12.
 ///   - "Maximum Degree" (\c int): Requested maximum degree for the polynomial. 
 ///      The preconditioned problem Ap(A) will have this degree, while the polynomial
 ///       p(A) will have degree deg-1.  Default: 25

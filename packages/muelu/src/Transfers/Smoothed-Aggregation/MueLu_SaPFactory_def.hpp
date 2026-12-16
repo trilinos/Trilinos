@@ -102,7 +102,6 @@ void SaPFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::BuildP(Level& fineLe
 
   const std::string prefix = "MueLu::SaPFactory(" + levelIDs + "): ";
 
-  typedef typename Teuchos::ScalarTraits<SC>::coordinateType Coordinate;
   typedef typename Teuchos::ScalarTraits<SC>::magnitudeType MT;
 
   // Get default tentative prolongator factory
@@ -183,7 +182,6 @@ void SaPFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::BuildP(Level& fineLe
         lambdaMax = A->GetMaxEigenvalueEstimate();
         if (lambdaMax == -Teuchos::ScalarTraits<SC>::one() || estimateMaxEigen) {
           GetOStream(Statistics1) << "Calculating max eigenvalue estimate now (max iters = " << maxEigenIterations << ((useAbsValueRowSum) ? ", use rowSumAbs diagonal)" : ", use point diagonal)") << std::endl;
-          Coordinate stopTol = 1e-4;
           if (useAbsValueRowSum) {
             const bool returnReciprocal = true;
             invDiag                     = Utilities::GetLumpedMatrixDiagonal(*A, returnReciprocal,
@@ -193,9 +191,10 @@ void SaPFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::BuildP(Level& fineLe
                                                                              useAutomaticDiagTol);
             TEUCHOS_TEST_FOR_EXCEPTION(invDiag.is_null(), Exceptions::RuntimeError,
                                        "SaPFactory: eigenvalue estimate: diagonal reciprocal is null.");
-            lambdaMax = Utilities::PowerMethod(*A, invDiag, maxEigenIterations, stopTol);
-          } else
-            lambdaMax = Utilities::PowerMethod(*A, true, maxEigenIterations, stopTol, diagonalReplacementTolerance);
+            lambdaMax = Utilities::PowerMethod(*A, invDiag, GetOStream(Statistics2), maxEigenIterations);
+          } else {
+            lambdaMax = Utilities::PowerMethod(*A, GetOStream(Statistics2), true, maxEigenIterations, diagonalReplacementTolerance);
+          }
           A->SetMaxEigenvalueEstimate(lambdaMax);
         } else {
           GetOStream(Statistics1) << "Using cached max eigenvalue estimate" << std::endl;
@@ -299,7 +298,6 @@ void SaPFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::BuildP(Level& fineLe
         lambdaMax = CurlCurl->GetMaxEigenvalueEstimate();
         if (lambdaMax == -Teuchos::ScalarTraits<SC>::one() || estimateMaxEigen) {
           GetOStream(Statistics1) << "Calculating max eigenvalue estimate now (max iters = " << maxEigenIterations << ((useAbsValueRowSum) ? ", use rowSumAbs diagonal)" : ", use point diagonal)") << std::endl;
-          Coordinate stopTol = 1e-4;
           if (useAbsValueRowSum) {
             const bool returnReciprocal = true;
             invDiag                     = Utilities::GetLumpedMatrixDiagonal(*CurlCurl, returnReciprocal,
@@ -309,9 +307,10 @@ void SaPFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::BuildP(Level& fineLe
                                                                              useAutomaticDiagTol);
             TEUCHOS_TEST_FOR_EXCEPTION(invDiag.is_null(), Exceptions::RuntimeError,
                                        "SaPFactory: eigenvalue estimate: diagonal reciprocal is null.");
-            lambdaMax = Utilities::PowerMethod(*CurlCurl, invDiag, maxEigenIterations, stopTol);
-          } else
-            lambdaMax = Utilities::PowerMethod(*CurlCurl, true, maxEigenIterations, stopTol, diagonalReplacementTolerance);
+            lambdaMax = Utilities::PowerMethod(*CurlCurl, invDiag, GetOStream(Statistics2), maxEigenIterations);
+          } else {
+            lambdaMax = Utilities::PowerMethod(*CurlCurl, GetOStream(Statistics2), true, maxEigenIterations, diagonalReplacementTolerance);
+          }
           CurlCurl->SetMaxEigenvalueEstimate(lambdaMax);
         } else {
           GetOStream(Statistics1) << "Using cached max eigenvalue estimate" << std::endl;
@@ -420,9 +419,9 @@ void SaPFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::SatisfyPConstraintsN
   Teuchos::ArrayRCP<Scalar> ConstraintViolationSum(nPDEs);
   Teuchos::ArrayRCP<Scalar> Rsum(nPDEs);
   Teuchos::ArrayRCP<size_t> nPositive(nPDEs);
-  for (size_t k = 0; k < (size_t)nPDEs; k++) ConstraintViolationSum[k] = zero;
-  for (size_t k = 0; k < (size_t)nPDEs; k++) Rsum[k] = zero;
-  for (size_t k = 0; k < (size_t)nPDEs; k++) nPositive[k] = 0;
+  for (LO k = 0; k < nPDEs; k++) ConstraintViolationSum[k] = zero;
+  for (LO k = 0; k < nPDEs; k++) Rsum[k] = zero;
+  for (LO k = 0; k < nPDEs; k++) nPositive[k] = 0;
 
   for (size_t i = 0; i < as<size_t>(P->getRowMap()->getLocalNumElements()); i++) {
     Teuchos::ArrayView<const LocalOrdinal> indices;

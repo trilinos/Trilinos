@@ -87,8 +87,7 @@ namespace TSQR {
       /// constructor of a pure virtual class.
       ///
       /// \param mv [in] Only used to extract the underlying
-      ///   communication object (e.g., Epetra_Comm or
-      ///   Teuchos::Comm<int>).
+      ///   communication object (e.g. Teuchos::Comm<int>).
       /// \param pGen [in/out] Pointer to generator of pseudorandom
       ///   normal(0,1) sequence.
       void 

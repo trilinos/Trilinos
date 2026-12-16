@@ -37,6 +37,10 @@
 #include <dirent.h>
 #endif
 
+using suplib_cpp::copyright;
+using suplib_cpp::FileInfo;
+using suplib_cpp::GetLongOption;
+
 namespace {
   bool str_equal(const std::string &s1, const std::string &s2)
   {
@@ -499,7 +503,7 @@ bool Excn::SystemInterface::parse_options(int argc, char **argv)
       FileInfo file(basename_);
       auto     path = file.pathname();
       if (path.empty()) {
-        path = ".";
+        path = '.';
       }
 #if defined(__SUP_WINDOWS__)
       rootDirectory_ = _fullpath(nullptr, path.c_str(), _MAX_PATH);

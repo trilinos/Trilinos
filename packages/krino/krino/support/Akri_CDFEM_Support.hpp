@@ -11,7 +11,7 @@
 
 #include <Akri_FieldRef.hpp>
 #include <Akri_AuxMetaData.hpp>
-#include <Akri_CDFEM_Snapper.hpp>
+#include <Akri_CaptureTolerance.hpp>
 // TEMPORARY COMPATIBILITY INCLUDE -- REMOVE ME.
 // Before the krino library modularization, LS_Field was visible transitively
 // wherever the CDFEM/levelset headers were included.  External callers
@@ -22,13 +22,14 @@
 // Akri_LS_Field.hpp live in krino_interface_geometry, so pulling it in here is
 // layering-safe.  The permanent fix is for those callers to include
 // <Akri_LS_Field.hpp> directly, then drop this include.
-#include <Akri_LS_Field.hpp>
-
-#include <stk_util/diag/Timer.hpp>
 #include <map>
+#include <optional>
+
+#include <Akri_LS_Field.hpp>
 #include <stk_mesh/base/Field.hpp>
 #include <stk_mesh/base/MetaData.hpp>
 #include <stk_mesh/base/Selector.hpp>
+#include <stk_util/diag/Timer.hpp>
 
 namespace krino {
 
@@ -55,6 +56,20 @@ enum Edge_Degeneracy_Handling
   SNAP_TO_NODE=0,
   SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE,
   MAX_EDGE_DEGENERACY_HANDLING_TYPE
+};
+
+// How snapping to the interface chooses among the snaps that pass the quality filter.
+// QUALITY: by snap rank (face and volume intersection points before edges), then the quality after
+//   the snap.
+// PREDICTABLE: by snap rank, then the snap distance, then (for edge intersection points) the rate
+//   at which the snap distance grows with the level set at the node, then location.  The choice
+//   for a small increase of the level set is then the one predicted at the current design, so a
+//   snapped node on the interface, which does not move, moves along a predictable edge; used for
+//   the shape sensitivities with snapping.
+enum class Snap_Selection
+{
+  QUALITY,
+  PREDICTABLE
 };
 
 enum Resnap_Method
@@ -108,6 +123,8 @@ public:
   void set_simplex_generation_method(const Simplex_Generation_Method & method);
   bool get_global_ids_are_parallel_consistent() const { return myGlobalIDsAreParallelConsistent; }
   void set_global_ids_are_NOT_parallel_consistent() { myGlobalIDsAreParallelConsistent = false; }
+  Snap_Selection get_snap_selection() const { return mySnapSelection; }
+  void set_snap_selection(const Snap_Selection selection) { mySnapSelection = selection; }
   void set_snapping_sharp_feature_angle_in_degrees(const double snappingSharpFeatureAngleInDegrees) { mySnappingSharpFeatureAngleInDegrees = snappingSharpFeatureAngleInDegrees; }
   double get_snapping_sharp_feature_angle_in_degrees() const { return mySnappingSharpFeatureAngleInDegrees; }
   void set_is_transient(const bool isTransient) { myFlagIsTransient = isTransient; }
@@ -187,12 +204,43 @@ public:
   bool use_facets_instead_of_levelset_fields() const { return myFlagUseFacetsInsteadOfLsFields; }
 
   Edge_Degeneracy_Handling get_cdfem_edge_degeneracy_handling() const { return my_cdfem_edge_degeneracy_handling; }
+  // Whether the sharp features of the surfaces (corners, sharp edges, and the lines and points
+  // where three or more phases meet) are captured at all: not with the region's
+  // cdfem_options: surface_feature_capture: off.  Unless set, they are.
+  void set_cut_sharp_features_before_surfaces(const bool flag)
+  {
+    myCutSharpFeaturesBeforeSurfaces = flag;
+  }
+  bool cut_sharp_features_before_surfaces() const
+  {
+    return myCutSharpFeaturesBeforeSurfaces.value_or(true);
+  }
+  // Whether the sharp features are captured only by snapping to them (surface_feature_capture:
+  // only_during_snapping): the cutting before the surfaces then cuts only the multiple edge crossings,
+  // not the corners, the sharp-edge crossings, or the lines and points where three or more phases
+  // meet, which remain candidates for snapping.  Unless set, it is false.  It matters only when the
+  // features are captured (cut_sharp_features_before_surfaces).
+  void set_capture_sharp_features_only_during_snapping(const bool flag)
+  {
+    myCaptureSharpFeaturesOnlyDuringSnapping = flag;
+  }
+  bool capture_sharp_features_only_during_snapping() const { return myCaptureSharpFeaturesOnlyDuringSnapping; }
+  // Whether the sharp features are cut before the surfaces (surface_feature_capture: on): captured,
+  // and not only during snapping.
+  bool cuts_sharp_features() const
+  {
+    return cut_sharp_features_before_surfaces() && !capture_sharp_features_only_during_snapping();
+  }
   void set_cdfem_edge_degeneracy_handling( const Edge_Degeneracy_Handling type );
 
   stk::diag::Timer & get_timer_cdfem() const { return my_timer_cdfem; }
 
-  void set_cdfem_edge_tol( const double tol ) { my_cdfem_snapper.set_edge_tolerance(tol); }
-  const CDFEM_Snapper & get_snapper() const { return my_cdfem_snapper; }
+  // When a crossing is close enough to a node, edge or face to be captured by it: the tolerance set,
+  // or, with a capture length scale (capture_length_scale), its fraction of that length instead of
+  // the mesh entity's size, in whichever order they are set.
+  void set_capture_tolerance(const CaptureTolerance & tolerance);
+  void set_capture_length_scale(const double lengthScale);
+  const CaptureTolerance & get_capture_tolerance() const { return myCaptureTolerance; }
   double get_cdfem_dof_edge_tol() const { return my_cdfem_dof_edge_tol; }
   void set_cdfem_dof_edge_tol( const double tol ) { my_cdfem_dof_edge_tol = tol; }
   double get_max_edge_snap() const { return myMaxEdgeSnap; }
@@ -264,7 +312,9 @@ private:
   int my_post_cdfem_refinement_levels;
   std::vector<std::string> my_post_cdfem_refinement_blocks;
   Edge_Degeneracy_Handling my_cdfem_edge_degeneracy_handling;
-  CDFEM_Snapper my_cdfem_snapper;
+  CaptureTolerance mySetCaptureTolerance{CaptureTolerance::relative(1.e-3)};
+  std::optional<double> myCaptureLengthScale;
+  CaptureTolerance myCaptureTolerance{mySetCaptureTolerance};
   double my_cdfem_dof_edge_tol;
   double myMaxEdgeSnap{1.0};
   double my_internal_face_stabilization_multiplier;
@@ -275,8 +325,11 @@ private:
   bool my_flag_constrain_CDFEM_to_XFEM_space;
   bool my_flag_use_nonconformal_element_size;
   bool myFlagUseFacetsInsteadOfLsFields{false};
+  std::optional<bool> myCutSharpFeaturesBeforeSurfaces;
+  bool myCaptureSharpFeaturesOnlyDuringSnapping = false;
   bool myFlagUseVelocityToEvaluateInterfaceCFL;
   Resnap_Method myResnapMethod{RESNAP_AFTER_USING_ALE_TO_UNSNAP};
+  Snap_Selection mySnapSelection{Snap_Selection::QUALITY};
   bool myFlagPerformVolumeCorrectionAfterLsSolve{false};
   bool myFlagIsTransient{false};
   mutable stk::diag::Timer my_timer_cdfem;

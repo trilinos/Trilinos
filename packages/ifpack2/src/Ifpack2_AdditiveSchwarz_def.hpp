@@ -133,21 +133,25 @@ void writeLocalMatrixMarketPerRank(const Teuchos::RCP<RowMatrixType>& A_local,
   }
 }
 
+// Every accepted spelling of the subdomain solver name, in priority order. "inner solver name" and
+// "schwarz: inner solver name" are aliases: Ifpack2's list of valid parameters (Ifpack2_Parameters.cpp)
+// has always declared them, so they must not be silently ignored.
+const char* const innerPrecNameOptions[] = {
+    "inner preconditioner name",
+    "subdomain solver name",
+    "schwarz: inner preconditioner name",
+    "schwarz: subdomain solver name",
+    "inner solver name",
+    "schwarz: inner solver name"};
+
 }  // namespace
 
 namespace Ifpack2 {
 
 template <class MatrixType, class LocalInverseType>
 bool AdditiveSchwarz<MatrixType, LocalInverseType>::hasInnerPrecName() const {
-  const char* options[4] = {
-      "inner preconditioner name",
-      "subdomain solver name",
-      "schwarz: inner preconditioner name",
-      "schwarz: subdomain solver name"};
-  const int numOptions = 4;
-  bool match           = false;
-  for (int k = 0; k < numOptions && !match; ++k) {
-    if (List_.isParameter(options[k])) {
+  for (const char* option : innerPrecNameOptions) {
+    if (List_.isParameter(option)) {
       return true;
     }
   }
@@ -156,33 +160,22 @@ bool AdditiveSchwarz<MatrixType, LocalInverseType>::hasInnerPrecName() const {
 
 template <class MatrixType, class LocalInverseType>
 void AdditiveSchwarz<MatrixType, LocalInverseType>::removeInnerPrecName() {
-  const char* options[4] = {
-      "inner preconditioner name",
-      "subdomain solver name",
-      "schwarz: inner preconditioner name",
-      "schwarz: subdomain solver name"};
-  const int numOptions = 4;
-  for (int k = 0; k < numOptions; ++k) {
-    List_.remove(options[k], false);
+  for (const char* option : innerPrecNameOptions) {
+    List_.remove(option, false);
   }
 }
 
 template <class MatrixType, class LocalInverseType>
 std::string
 AdditiveSchwarz<MatrixType, LocalInverseType>::innerPrecName() const {
-  const char* options[4] = {
-      "inner preconditioner name",
-      "subdomain solver name",
-      "schwarz: inner preconditioner name",
-      "schwarz: subdomain solver name"};
-  const int numOptions = 4;
   std::string newName;
   bool match = false;
 
   // As soon as one parameter option matches, ignore all others.
-  for (int k = 0; k < numOptions && !match; ++k) {
+  for (const char* option : innerPrecNameOptions) {
+    if (match) break;
     const Teuchos::ParameterEntry* paramEnt =
-        List_.getEntryPtr(options[k]);
+        List_.getEntryPtr(option);
     if (paramEnt != nullptr && paramEnt->isType<std::string>()) {
       newName = Teuchos::getValue<std::string>(*paramEnt);
       match   = true;

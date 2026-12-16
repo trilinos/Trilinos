@@ -31,8 +31,8 @@ namespace panzer {
   template<typename Traits>
   class EquationSet_TemplateManager :
     public PHX::TemplateManager<typename Traits::EvalTypes,
-				panzer::EquationSetBase,
-                                panzer::EquationSet<_> > {
+                                panzer::EquationSet,
+                                panzer::EquationSetBase> {
 
   public:
 

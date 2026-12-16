@@ -293,6 +293,19 @@ applyPermutation(PHX::MDField<Scalar,Cell,IP,Dim,Dim> field,
 }
 
 
+// True if every cell shares cell 0's permutation, the only case a uniform
+// <IP,...> reference array can represent
+bool
+isUniformPermutation(PHX::MDField<const int,Cell,IP> permutations)
+{
+  const auto host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),permutations.get_static_view());
+  for(int cell=1; cell<host.extent_int(0); ++cell)
+    for(int ip=0; ip<host.extent_int(1); ++ip)
+      if(host(cell,ip) != host(0,ip))
+        return false;
+  return true;
+}
+
 // Find the permutation that maps the set of points coords to other_coords. To
 // avoid possible finite precision issues, == is not used, but rather
 // min(norm(.)).
@@ -337,8 +350,8 @@ generatePermutations(const int num_cells,
           i_min = other_ip;
         }
       }
-      // Record the match.
-      permutation(cell,ip) = i_min;
+      // Slot i_min of the aligned ordering takes point ip (applyPermutation reads field(q) = scratch(permutation(q)))
+      permutation(cell,i_min) = ip;
       // This point is now taken.
       taken(cell,i_min) = 1;
     }
@@ -545,6 +558,256 @@ generateSurfacePermutations(const int num_cells,
   return permutation;
 }
 
+// The surface kernels below are stateless: they compute from their inputs
+// only, so they can build unpermuted geometry without touching any cache.
+
+// Unpermuted reference points for a surface rule, one face at a time
+template <typename Scalar>
+PHX::MDField<Scalar,Cell,IP,Dim>
+buildSurfaceCubaturePointsRef(const std::string & prefix,
+                              const IntegrationRule & int_rule,
+                              const int num_cells,
+                              const int num_evaluate_cells)
+{
+  const auto & cell_topology = *int_rule.topology;
+  const int cell_dim = cell_topology.getDimension();
+  const int num_sides = (cell_dim==1) ? 2 : cell_topology.getSideCount();
+  const int subcell_dim = cell_dim-1;
+  const int num_ip = int_rule.num_points;
+  const int num_points_on_face = num_ip / num_sides;
+  const int order = int_rule.getOrder();
+
+  MDFieldArrayFactory af(prefix,true);
+  Intrepid2::CellTools<PHX::Device> cell_tools;
+  Intrepid2::DefaultCubatureFactory cubature_factory;
+
+  auto aux = af.template buildStaticArray<Scalar,Cell,IP,Dim>("ref_ip_coordinates",num_cells, num_ip, cell_dim);
+
+  // Scratch space for storing the points for each side of the cell
+  auto side_cub_points2 = af.template buildStaticArray<Scalar,IP,Dim>("side_cub_points",num_points_on_face,cell_dim);
+
+  for(int side=0; side<num_sides; ++side) {
+
+    const int point_offset = side*num_points_on_face;
+
+    if(cell_dim==1){
+      // In 1D the surface point is either on the left side of the cell, or the right side
+      auto side_cub_points_host = Kokkos::create_mirror_view(side_cub_points2.get_view());
+      side_cub_points_host(0,0) = (side==0)? -1. : 1.;
+      Kokkos::deep_copy(side_cub_points2.get_view(),side_cub_points_host);
+    } else {
+      const shards::CellTopology face_topology(cell_topology.getCellTopologyData(subcell_dim,side));
+      auto ic = cubature_factory.create<PHX::Device,double,double>(face_topology,order);
+      auto tmp_side_cub_weights = Kokkos::DynRankView<double,PHX::Device>("tmp_side_cub_weights",num_points_on_face);
+      auto tmp_side_cub_points = Kokkos::DynRankView<double,PHX::Device>("tmp_side_cub_points",num_points_on_face,subcell_dim);
+      ic->getCubature(tmp_side_cub_points, tmp_side_cub_weights);
+      cell_tools.mapToReferenceSubcell(side_cub_points2.get_view(), tmp_side_cub_points, subcell_dim, side, cell_topology);
+    }
+
+    PHX::ExecutionSpace().fence();
+
+    Kokkos::MDRangePolicy<PHX::ExecutionSpace,Kokkos::Rank<3>> policy({0,0,0},{num_evaluate_cells,num_points_on_face, cell_dim});
+    Kokkos::parallel_for("copy values",policy,KOKKOS_LAMBDA (const int cell,const int point, const int dim) {
+      aux(cell,point_offset + point,dim) = side_cub_points2(point,dim);
+    });
+    PHX::ExecutionSpace().fence();
+  }
+
+  return aux;
+}
+
+// Map per-cell reference points to physical space
+template <typename Scalar>
+PHX::MDField<Scalar,Cell,IP,Dim>
+mapCellPointsToPhysicalFrame(const std::string & prefix,
+                             const IntegrationRule & int_rule,
+                             PHX::MDField<const Scalar,Cell,IP,Dim> ref_coord_field,
+                             PHX::MDField<const Scalar,Cell,BASIS,Dim> node_coord_field,
+                             const int num_cells,
+                             const int num_evaluate_cells)
+{
+  MDFieldArrayFactory af(prefix,true);
+  const int num_space_dim = int_rule.topology->getDimension();
+  auto aux = af.template buildStaticArray<Scalar,Cell,IP,Dim>("ip_coordinates",num_cells, int_rule.num_points, num_space_dim);
+
+  auto ref_coord = PHX::getNonConstDynRankViewFromConstMDField(ref_coord_field);
+  auto node_coord = PHX::getNonConstDynRankViewFromConstMDField(node_coord_field);
+
+  const auto cell_range = std::make_pair(0,num_evaluate_cells);
+  auto s_coord      = Kokkos::subview(aux.get_view(),cell_range,Kokkos::ALL(),Kokkos::ALL());
+  auto s_node_coord = Kokkos::subview(node_coord,    cell_range,Kokkos::ALL(),Kokkos::ALL());
+  auto s_ref_coord  = Kokkos::subview(ref_coord,     cell_range,Kokkos::ALL(),Kokkos::ALL());
+
+  Intrepid2::CellTools<PHX::Device> cell_tools;
+  cell_tools.mapToPhysicalFrame(s_coord, s_ref_coord, s_node_coord, *(int_rule.topology));
+  PHX::ExecutionSpace().fence();
+
+  return aux;
+}
+
+// Jacobian at per-cell reference points
+template <typename Scalar>
+PHX::MDField<Scalar,Cell,IP,Dim,Dim>
+buildJacobianAtCellPoints(const std::string & prefix,
+                          const IntegrationRule & int_rule,
+                          PHX::MDField<const Scalar,Cell,IP,Dim> ref_coord_field,
+                          PHX::MDField<const Scalar,Cell,BASIS,Dim> node_coord_field,
+                          const int num_cells,
+                          const int num_evaluate_cells)
+{
+  MDFieldArrayFactory af(prefix,true);
+  const int num_space_dim = int_rule.topology->getDimension();
+  auto aux = af.template buildStaticArray<Scalar,Cell,IP,Dim,Dim>("jac",num_cells, int_rule.num_points, num_space_dim, num_space_dim);
+
+  // Intrepid2 rejects an empty cell range in debug builds (e.g. empty worksets)
+  if(num_evaluate_cells == 0)
+    return aux;
+
+  auto ref_coord = PHX::getNonConstDynRankViewFromConstMDField(ref_coord_field);
+  auto node_coord = PHX::getNonConstDynRankViewFromConstMDField(node_coord_field);
+
+  const auto cell_range = std::make_pair(0,num_evaluate_cells);
+  auto s_ref_coord  = Kokkos::subview(ref_coord,     cell_range,Kokkos::ALL(),Kokkos::ALL());
+  auto s_node_coord = Kokkos::subview(node_coord,    cell_range,Kokkos::ALL(),Kokkos::ALL());
+  auto s_jac        = Kokkos::subview(aux.get_view(),cell_range,Kokkos::ALL(),Kokkos::ALL(),Kokkos::ALL());
+
+  Intrepid2::CellTools<PHX::Device> cell_tools;
+  cell_tools.setJacobian(s_jac, s_ref_coord, s_node_coord, *(int_rule.topology));
+  PHX::ExecutionSpace().fence();
+
+  return aux;
+}
+
+// Unit outward normals for a surface rule, including the virtual cell correction
+template <typename Scalar>
+PHX::MDField<Scalar,Cell,IP,Dim>
+buildSurfaceNormals(const std::string & prefix,
+                    const IntegrationRule & int_rule,
+                    PHX::MDField<const Scalar,Cell,IP,Dim,Dim> jacobian,
+                    PHX::MDField<const Scalar,Cell,BASIS,Dim> node_coordinates_field,
+                    const int num_cells,
+                    const int num_evaluate_cells,
+                    const SubcellConnectivity & face_connectivity,
+                    const int num_virtual_cells)
+{
+  Intrepid2::CellTools<PHX::Device> cell_tools;
+  MDFieldArrayFactory af(prefix,true);
+
+  const shards::CellTopology & cell_topology = *(int_rule.topology);
+  const int cell_dim = cell_topology.getDimension();
+  const int subcell_dim = cell_topology.getDimension()-1;
+  const int num_subcells = cell_topology.getSubcellCount(subcell_dim);
+  const int num_ip = int_rule.num_points;
+  const int num_points_on_face = num_ip / num_subcells;
+
+  auto aux = af.template buildStaticArray<Scalar,Cell,IP,Dim>("surface_normals",num_cells,num_ip,cell_dim);
+
+  for(int subcell_index=0; subcell_index<num_subcells; ++subcell_index) {
+
+    const int point_offset = subcell_index * num_points_on_face;
+
+    auto side_normals = Kokkos::DynRankView<Scalar,PHX::Device>("side_normals",num_evaluate_cells,num_points_on_face,cell_dim);
+    if(cell_dim == 1){
+
+      const int other_subcell_index = (subcell_index==0) ? 1 : 0;
+      auto in_node_coordinates_k = node_coordinates_field.get_view();
+      const auto min = std::numeric_limits<typename Sacado::ScalarType<Scalar>::type>::min();
+
+      Kokkos::parallel_for("compute normals 1D",num_evaluate_cells,KOKKOS_LAMBDA (const int cell) {
+        Scalar norm = (in_node_coordinates_k(cell,subcell_index,0) - in_node_coordinates_k(cell,other_subcell_index,0));
+        side_normals(cell,0,0) = norm / fabs(norm + min);
+      });
+
+    } else {
+
+      Kokkos::MDRangePolicy<PHX::ExecutionSpace,Kokkos::Rank<2>> policy({0,0},{num_evaluate_cells,num_points_on_face});
+
+      auto side_jacobian = Kokkos::DynRankView<Scalar,PHX::Device>("side_jac",num_evaluate_cells,num_points_on_face,cell_dim,cell_dim);
+      Kokkos::parallel_for("Copy jacobian to side jacobian",policy,KOKKOS_LAMBDA (const int cell,const int point) {
+        for(int dim=0;dim<cell_dim;++dim)
+          for(int dim1=0;dim1<cell_dim;++dim1)
+            side_jacobian(cell,point,dim,dim1) = jacobian(cell,point_offset+point,dim,dim1);
+      });
+
+      cell_tools.getPhysicalSideNormals(side_normals,side_jacobian,subcell_index,cell_topology);
+
+      Kokkos::parallel_for("Normalize the normals",policy,KOKKOS_LAMBDA (const int cell,const int point) {
+        Scalar n = 0.;
+        for(int dim=0;dim<cell_dim;++dim){
+          n += side_normals(cell,point,dim)*side_normals(cell,point,dim);
+        }
+        // If n is zero then this is - hopefully - a virtual cell
+        if(n > 0.){
+          n = Kokkos::sqrt(n);
+          for(int dim=0;dim<cell_dim;++dim)
+            side_normals(cell,point,dim) /= n;
+        }
+      });
+    }
+
+    PHX::ExecutionSpace().fence();
+
+    Kokkos::MDRangePolicy<PHX::ExecutionSpace,Kokkos::Rank<2>> policy({0,0},{num_evaluate_cells,num_points_on_face});
+    Kokkos::parallel_for("copy surface normals", policy,KOKKOS_LAMBDA (const int cell,const int point) {
+      for(int dim=0;dim<cell_dim;++dim)
+        aux(cell,point_offset + point,dim) = side_normals(cell,point,dim);
+    });
+    PHX::ExecutionSpace().fence();
+  }
+
+  // Virtual cell normals need to be reversed
+  if(num_virtual_cells > 0)
+    correctVirtualNormals(aux, num_evaluate_cells - num_virtual_cells, num_virtual_cells, cell_topology, face_connectivity);
+
+  return aux;
+}
+
+// Rotation matrices (normal, transverse, binormal) from unit surface normals
+template <typename Scalar>
+PHX::MDField<Scalar,Cell,IP,Dim,Dim>
+buildSurfaceRotationMatrices(const std::string & prefix,
+                             const IntegrationRule & int_rule,
+                             PHX::MDField<const Scalar,Cell,IP,Dim> normals_field,
+                             const int num_cells,
+                             const int num_evaluate_cells,
+                             const SubcellConnectivity & face_connectivity,
+                             const int num_virtual_cells)
+{
+  MDFieldArrayFactory af(prefix,true);
+
+  const int num_ip = int_rule.num_points;
+  const int cell_dim = int_rule.topology->getDimension();
+
+  auto normals = normals_field.get_static_view();
+  auto aux = af.template buildStaticArray<Scalar,Cell,IP,Dim,Dim>("surface_rotation_matrices",num_cells, num_ip, 3, 3);
+
+  Kokkos::MDRangePolicy<PHX::ExecutionSpace,Kokkos::Rank<2>> policy({0,0},{num_evaluate_cells,num_ip});
+  Kokkos::parallel_for("create surface rotation matrices",policy,KOKKOS_LAMBDA (const int cell,const int point) {
+    Scalar normal[3];
+    for(int i=0;i<3;i++)
+      normal[i]=0.;
+    for(int dim=0; dim<cell_dim; ++dim)
+      normal[dim] = normals(cell,point,dim);
+
+    Scalar transverse[3];
+    Scalar binormal[3];
+    panzer::convertNormalToRotationMatrix(normal,transverse,binormal);
+
+    for(int dim=0; dim<3; ++dim){
+      aux(cell,point,0,dim) = normal[dim];
+      aux(cell,point,1,dim) = transverse[dim];
+      aux(cell,point,2,dim) = binormal[dim];
+    }
+  });
+  PHX::ExecutionSpace().fence();
+
+  // Virtual cell rotation matrices need to be reversed
+  if(num_virtual_cells > 0)
+    correctVirtualRotationMatrices(aux, num_evaluate_cells - num_virtual_cells, num_virtual_cells, *int_rule.topology, face_connectivity);
+
+  return aux;
+}
+
 } // end anonymous namespace
 
 //template<typename DataType>
@@ -586,8 +849,73 @@ resetArrays()
   norm_contravarient_evaluated_ = false;
   ip_coordinates_evaluated_ = false;
   ref_ip_coordinates_evaluated_ = false;
+}
 
-  // TODO: We need to clear the views
+template <typename Scalar>
+void
+IntegrationValues2<Scalar>::
+print(std::ostream & os) const
+{
+  if(cub_points_evaluated_)
+    os << "    cub_points:" << std::endl << cub_points << std::endl;
+  if(side_cub_points_evaluated_)
+    os << "    side_cub_points:" << std::endl << side_cub_points << std::endl;
+  if(cub_weights_evaluated_)
+    os << "    cub_weights:" << std::endl << cub_weights << std::endl;
+  if(node_coordinates_evaluated_)
+    os << "    node_coordinates:" << std::endl << node_coordinates << std::endl;
+  if(ref_ip_coordinates_evaluated_)
+    os << "    ref_ip_coordinates:" << std::endl << ref_ip_coordinates << std::endl;
+  if(ip_coordinates_evaluated_)
+    os << "    ip_coordinates:" << std::endl << ip_coordinates << std::endl;
+  if(jac_evaluated_)
+    os << "    jac:" << std::endl << jac << std::endl;
+  if(jac_inv_evaluated_)
+    os << "    jac_inv:" << std::endl << jac_inv << std::endl;
+  if(jac_det_evaluated_)
+    os << "    jac_det:" << std::endl << jac_det << std::endl;
+  if(weighted_measure_evaluated_)
+    os << "    weighted_measure:" << std::endl << weighted_measure << std::endl;
+  if(weighted_normals_evaluated_)
+    os << "    weighted_normals:" << std::endl << weighted_normals << std::endl;
+  if(surface_normals_evaluated_)
+    os << "    surface_normals:" << std::endl << surface_normals << std::endl;
+  if(surface_rotation_matrices_evaluated_)
+    os << "    surface_rotation_matrices:" << std::endl << surface_rotation_matrices << std::endl;
+  if(covarient_evaluated_)
+    os << "    covarient:" << std::endl << covarient << std::endl;
+  if(contravarient_evaluated_)
+    os << "    contravarient:" << std::endl << contravarient << std::endl;
+  if(norm_contravarient_evaluated_)
+    os << "    norm_contravarient:" << std::endl << norm_contravarient << std::endl;
+}
+
+template <typename Scalar>
+void
+IntegrationValues2<Scalar>::
+releaseCachedData()
+{
+  resetArrays();
+
+  cub_points = Array_IPDim();
+  side_cub_points = Array_IPDim();
+  cub_weights = Array_IP();
+
+  // Node coordinates are not released: they are setup state that the
+  // point and Jacobian getters need to rebuild cached data on demand.
+
+  jac = Array_CellIPDimDim();
+  jac_inv = Array_CellIPDimDim();
+  jac_det = Array_CellIP();
+  weighted_measure = Array_CellIP();
+  weighted_normals = Array_CellIPDim();
+  surface_normals = Array_CellIPDim();
+  surface_rotation_matrices = Array_CellIPDimDim();
+  covarient = Array_CellIPDimDim();
+  contravarient = Array_CellIPDimDim();
+  norm_contravarient = Array_CellIP();
+  ip_coordinates = Array_CellIPDim();
+  ref_ip_coordinates = Array_CellIPDim();
 }
 
 template <typename Scalar>
@@ -677,7 +1005,7 @@ template <typename Scalar>
 void
 IntegrationValues2<Scalar>::
 evaluateValues(const PHX::MDField<Scalar,Cell,NODE,Dim>& in_node_coordinates,
-               const PHX::MDField<Scalar,Cell,IP,Dim>& other_ip_coordinates,
+               const PHX::MDField<const Scalar,Cell,IP,Dim>& other_ip_coordinates,
                const int in_num_cells)
 {
   PANZER_FUNC_TIME_MONITOR_DIFF("panzer::integrationValues2::evaluateValues(no virtual cells)",eval_vals_no_virts);
@@ -703,25 +1031,44 @@ setupPermutations(const Teuchos::RCP<const SubcellConnectivity> & face_connectiv
   TEUCHOS_ASSERT(face_connectivity != Teuchos::null);
   TEUCHOS_TEST_FOR_EXCEPT_MSG(int_rule->getType() != panzer::IntegrationDescriptor::SURFACE,
                               "IntegrationValues2::setupPermutations : Face connectivity based permutations are only required for surface integration schemes");
-  TEUCHOS_TEST_FOR_EXCEPT_MSG(num_virtual_cells_ >= 0,
+  TEUCHOS_TEST_FOR_EXCEPT_MSG(num_virtual_cells < 0,
                               "IntegrationValues2::setupPermutations : Number of virtual cells for surface permuations must be >= 0");
   resetArrays();
   side_connectivity_ = face_connectivity;
   num_virtual_cells_ = num_virtual_cells;
   requires_permutation_ = false;
-  permutations_ = generateSurfacePermutations<Scalar>(num_evaluate_cells_,*face_connectivity, getCubaturePoints(false,true), getSurfaceRotationMatrices(false,true));
+
+  // No cells means no points to align
+  if(num_evaluate_cells_ == 0)
+    return;
+
+  // Build the unpermuted geometry with stateless kernels so no getter caches
+  // values before the permutation exists
+  const auto & rule = *int_rule;
+  const auto node_coords = getNodeCoordinates();
+  const auto ref_points = buildSurfaceCubaturePointsRef<Scalar>(prefix_, rule, num_cells_, num_evaluate_cells_);
+  const auto points = mapCellPointsToPhysicalFrame<Scalar>(prefix_, rule, ref_points, node_coords, num_cells_, num_evaluate_cells_);
+  ConstArray_CellIPDimDim jacobian;
+  if(rule.topology->getDimension() != 1)
+    jacobian = buildJacobianAtCellPoints<Scalar>(prefix_, rule, ref_points, node_coords, num_cells_, num_evaluate_cells_);
+  const auto normals = buildSurfaceNormals<Scalar>(prefix_, rule, jacobian, node_coords, num_cells_, num_evaluate_cells_,
+                                                   *face_connectivity, num_virtual_cells_);
+  const auto rotation_matrices = buildSurfaceRotationMatrices<Scalar>(prefix_, rule, normals, num_cells_, num_evaluate_cells_,
+                                                                      *face_connectivity, num_virtual_cells_);
+
+  permutations_ = generateSurfacePermutations<Scalar>(num_evaluate_cells_, *face_connectivity, points, rotation_matrices);
   requires_permutation_ = true;
 }
 
 template <typename Scalar>
 void
 IntegrationValues2<Scalar>::
-setupPermutations(const PHX::MDField<Scalar,Cell,IP,Dim> & other_ip_coordinates)
+setupPermutations(const PHX::MDField<const Scalar,Cell,IP,Dim> & other_ip_coordinates)
 {
   PANZER_FUNC_TIME_MONITOR_DIFF("panzer::integrationValues2::setupPermutations(other_coords)",setup_perms_coords);
   resetArrays();
   requires_permutation_ = false;
-  permutations_ = generatePermutations<Scalar>(num_evaluate_cells_, getCubaturePoints(false,true), other_ip_coordinates);
+  permutations_ = generatePermutations<Scalar>(num_evaluate_cells_, getCubaturePoints(CacheValues::No, ForceRecompute::Yes), other_ip_coordinates);
   requires_permutation_ = true;
 }
 
@@ -765,13 +1112,27 @@ setup(const Teuchos::RCP<const panzer::IntegrationRule>& ir,
 }
 
 template <typename Scalar>
+void
+IntegrationValues2<Scalar>::
+setup(const Teuchos::RCP<const panzer::IntegrationRule>& ir,
+      const PHX::MDField<Scalar,Cell,NODE,Dim> & cell_node_coordinates,
+      const int num_cells,
+      const Teuchos::RCP<const SubcellConnectivity> & face_connectivity,
+      const int num_virtual_cells)
+{
+  setup(ir, cell_node_coordinates, num_cells);
+  setupPermutations(face_connectivity, num_virtual_cells);
+}
+
+template <typename Scalar>
 typename IntegrationValues2<Scalar>::ConstArray_IPDim
 IntegrationValues2<Scalar>::
-getUniformCubaturePointsRef(const bool cache,
-                            const bool force,
-                            const bool apply_permutation) const
+getUniformCubaturePointsRef(const CacheValues cache,
+                            const ForceRecompute force,
+                            const ApplyPermutation apply_permutation) const
 {
-  if(cub_points_evaluated_ and (apply_permutation == requires_permutation_) and not force)
+  const bool should_apply_permutation = apply_permutation == ApplyPermutation::Yes;
+  if(cub_points_evaluated_ and (should_apply_permutation == requires_permutation_) and force != ForceRecompute::Yes)
     return cub_points;
 
   // Only log time if values computed (i.e. don't log if values are already cached)
@@ -810,10 +1171,13 @@ getUniformCubaturePointsRef(const bool cache,
 
   PHX::ExecutionSpace().fence();
 
-  if(apply_permutation and requires_permutation_)
+  if(should_apply_permutation and requires_permutation_){
+    TEUCHOS_TEST_FOR_EXCEPT_MSG(not isUniformPermutation(permutations_),
+                                "IntegrationValues2::getUniformCubaturePointsRef : Cells use different point permutations, which a uniform array cannot represent. Use the per-cell reference points instead.");
     applyBasePermutation(aux, permutations_);
+  }
 
-  if(cache and (apply_permutation == requires_permutation_)){
+  if(cache == CacheValues::Yes and (should_apply_permutation == requires_permutation_)){
     cub_points = aux;
     cub_points_evaluated_ = true;
   }
@@ -825,11 +1189,12 @@ getUniformCubaturePointsRef(const bool cache,
 template <typename Scalar>
 typename IntegrationValues2<Scalar>::ConstArray_IPDim
 IntegrationValues2<Scalar>::
-getUniformSideCubaturePointsRef(const bool cache,
-                                const bool force,
-                                const bool apply_permutation) const
+getUniformSideCubaturePointsRef(const CacheValues cache,
+                                const ForceRecompute force,
+                                const ApplyPermutation apply_permutation) const
 {
-  if(side_cub_points_evaluated_ and (apply_permutation == requires_permutation_) and not force)
+  const bool should_apply_permutation = apply_permutation == ApplyPermutation::Yes;
+  if(side_cub_points_evaluated_ and (should_apply_permutation == requires_permutation_) and force != ForceRecompute::Yes)
     return side_cub_points;
 
   // Only log time if values computed (i.e. don't log if values are already cached)
@@ -863,10 +1228,13 @@ getUniformSideCubaturePointsRef(const bool cache,
 
   PHX::ExecutionSpace().fence();
 
-  if(apply_permutation and requires_permutation_)
+  if(should_apply_permutation and requires_permutation_){
+    TEUCHOS_TEST_FOR_EXCEPT_MSG(not isUniformPermutation(permutations_),
+                                "IntegrationValues2::getUniformSideCubaturePointsRef : Cells use different point permutations, which a uniform array cannot represent. Use the per-cell reference points instead.");
     applyBasePermutation(aux, permutations_);
+  }
 
-  if(cache and (apply_permutation == requires_permutation_)){
+  if(cache == CacheValues::Yes and (should_apply_permutation == requires_permutation_)){
     side_cub_points = aux;
     side_cub_points_evaluated_ = true;
   }
@@ -877,11 +1245,12 @@ getUniformSideCubaturePointsRef(const bool cache,
 template <typename Scalar>
 typename IntegrationValues2<Scalar>::ConstArray_IP
 IntegrationValues2<Scalar>::
-getUniformCubatureWeightsRef(const bool cache,
-                             const bool force,
-                             const bool apply_permutation) const
+getUniformCubatureWeightsRef(const CacheValues cache,
+                             const ForceRecompute force,
+                             const ApplyPermutation apply_permutation) const
 {
-  if(cub_weights_evaluated_ and (apply_permutation == requires_permutation_) and not force)
+  const bool should_apply_permutation = apply_permutation == ApplyPermutation::Yes;
+  if(cub_weights_evaluated_ and (should_apply_permutation == requires_permutation_) and force != ForceRecompute::Yes)
     return cub_weights;
 
   // Only log time if values computed (i.e. don't log if values are already cached)
@@ -912,10 +1281,13 @@ getUniformCubatureWeightsRef(const bool cache,
 
   PHX::ExecutionSpace().fence();
 
-  if(apply_permutation and requires_permutation_)
+  if(should_apply_permutation and requires_permutation_){
+    TEUCHOS_TEST_FOR_EXCEPT_MSG(not isUniformPermutation(permutations_),
+                                "IntegrationValues2::getUniformCubatureWeightsRef : Cells use different point permutations, which a uniform array cannot represent. Use the per-cell reference points instead.");
     applyBasePermutation(aux, permutations_);
+  }
 
-  if(cache and (apply_permutation == requires_permutation_)){
+  if(cache == CacheValues::Yes and (should_apply_permutation == requires_permutation_)){
     cub_weights = aux;
     cub_weights_evaluated_ = true;
   }
@@ -935,10 +1307,11 @@ getNodeCoordinates() const
 template <typename Scalar>
 typename IntegrationValues2<Scalar>::ConstArray_CellIPDimDim
 IntegrationValues2<Scalar>::
-getJacobian(const bool cache,
-            const bool force) const
+getJacobian(const CacheValues cache,
+            const ForceRecompute force,
+            const CacheDependencies cache_dependencies) const
 {
-  if(jac_evaluated_ and not force)
+  if(jac_evaluated_ and force != ForceRecompute::Yes)
     return jac;
 
   // Only log time if values computed (i.e. don't log if values are already cached)
@@ -956,26 +1329,30 @@ getJacobian(const bool cache,
 
   auto aux = af.template buildStaticArray<Scalar,Cell,IP,Dim,Dim>("jac",num_cells_, num_ip, num_space_dim,num_space_dim);
 
+  // Intrepid2 rejects an empty cell range in debug builds (e.g. empty worksets)
+  if(num_evaluate_cells_ == 0) {
+    if(cache == CacheValues::Yes){
+      jac = aux;
+      jac_evaluated_ = true;
+    }
+    return aux;
+  }
+
   if(is_cv or is_surface){
 
-    // Don't forget that since we are not caching this, we have to make sure the managed view remains alive while we use the non-const wrapper
-    auto const_ref_coord = getCubaturePointsRef(false,force);
-    auto ref_coord = PHX::getNonConstDynRankViewFromConstMDField(const_ref_coord);
-    auto node_coord = PHX::getNonConstDynRankViewFromConstMDField(getNodeCoordinates());
-
-    const auto cell_range = std::make_pair(0,num_evaluate_cells_);
-    auto s_ref_coord  = Kokkos::subview(ref_coord,     cell_range,Kokkos::ALL(),Kokkos::ALL());
-    auto s_node_coord = Kokkos::subview(node_coord,    cell_range,Kokkos::ALL(),Kokkos::ALL());
-    auto s_jac        = Kokkos::subview(aux.get_view(),cell_range,Kokkos::ALL(),Kokkos::ALL(),Kokkos::ALL());
-
-    cell_tools.setJacobian(s_jac, s_ref_coord, s_node_coord,*(int_rule->topology));
+    const auto ref_coord_field = getCubaturePointsRef(cache_dependencies == CacheDependencies::Yes ? CacheValues::Yes : CacheValues::No,
+                                                      force,
+                                                      cache_dependencies);
+    aux = buildJacobianAtCellPoints<Scalar>(prefix_, *int_rule, ref_coord_field, getNodeCoordinates(), num_cells_, num_evaluate_cells_);
 
   } else {
 
-    // Don't forget that since we are not caching this, we have to make sure the managed view remains alive while we use the non-const wrapper
-    auto const_ref_coord = getUniformCubaturePointsRef(false,force,false);
-    auto ref_coord = PHX::getNonConstDynRankViewFromConstMDField(const_ref_coord);
-    auto node_coord = PHX::getNonConstDynRankViewFromConstMDField(getNodeCoordinates());
+    const auto ref_coord_field = getUniformCubaturePointsRef(CacheValues::No,
+                                                             force,
+                                                             ApplyPermutation::No);
+    auto ref_coord = PHX::getNonConstDynRankViewFromConstMDField(ref_coord_field);
+    const auto node_coord_field = getNodeCoordinates();
+    auto node_coord = PHX::getNonConstDynRankViewFromConstMDField(node_coord_field);
 
     const auto cell_range = std::make_pair(0,num_evaluate_cells_);
     auto s_node_coord = Kokkos::subview(node_coord,    cell_range,Kokkos::ALL(),Kokkos::ALL());
@@ -990,7 +1367,7 @@ getJacobian(const bool cache,
 
   PHX::ExecutionSpace().fence();
 
-  if(cache){
+  if(cache == CacheValues::Yes){
     jac = aux;
     jac_evaluated_ = true;
   }
@@ -1001,10 +1378,48 @@ getJacobian(const bool cache,
 template <typename Scalar>
 typename IntegrationValues2<Scalar>::ConstArray_CellIPDimDim
 IntegrationValues2<Scalar>::
+getJacobian(const bool cache,
+            const bool force) const
+{
+  return getJacobian(IntegrationValues2<Scalar>::cacheValues(cache),
+                     IntegrationValues2<Scalar>::forceRecompute(force));
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIPDimDim
+IntegrationValues2<Scalar>::
+getJacobian(const CacheValues cache,
+            const ForceRecompute force) const
+{
+  return getJacobian(cache, force, getDefaultCacheDependencies());
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIPDimDim
+IntegrationValues2<Scalar>::
+getJacobianInverse(const CacheValues cache,
+                   const ForceRecompute force) const
+{
+  return getJacobianInverse(cache, force, getDefaultCacheDependencies());
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIPDimDim
+IntegrationValues2<Scalar>::
 getJacobianInverse(const bool cache,
                    const bool force) const
 {
-  if(jac_inv_evaluated_ and not force)
+  return getJacobianInverse(IntegrationValues2<Scalar>::cacheValues(cache), IntegrationValues2<Scalar>::forceRecompute(force));
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIPDimDim
+IntegrationValues2<Scalar>::
+getJacobianInverse(const CacheValues cache,
+                   const ForceRecompute force,
+                   const CacheDependencies cache_dependencies) const
+{
+  if(jac_inv_evaluated_ and force != ForceRecompute::Yes)
     return jac_inv;
 
   // Only log time if values computed (i.e. don't log if values are already cached)
@@ -1016,7 +1431,9 @@ getJacobianInverse(const bool cache,
   const int num_space_dim = int_rule->topology->getDimension();
   const int num_ip = int_rule->num_points;
 
-  auto jacobian = getJacobian(false,force);
+  auto jacobian = getJacobian(cache_dependencies == CacheDependencies::Yes ? CacheValues::Yes : CacheValues::No,
+                              force,
+                              cache_dependencies);
   auto aux = af.template buildStaticArray<Scalar,Cell,IP,Dim,Dim>("jac_inv",num_cells_, num_ip, num_space_dim,num_space_dim);
 
   const auto cell_range = std::make_pair(0,num_evaluate_cells_);
@@ -1027,7 +1444,7 @@ getJacobianInverse(const bool cache,
 
   PHX::ExecutionSpace().fence();
 
-  if(cache){
+  if(cache == CacheValues::Yes){
     jac_inv = aux;
     jac_inv_evaluated_ = true;
   }
@@ -1038,10 +1455,29 @@ getJacobianInverse(const bool cache,
 template <typename Scalar>
 typename IntegrationValues2<Scalar>::ConstArray_CellIP
 IntegrationValues2<Scalar>::
+getJacobianDeterminant(const CacheValues cache,
+                       const ForceRecompute force) const
+{
+  return getJacobianDeterminant(cache, force, getDefaultCacheDependencies());
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIP
+IntegrationValues2<Scalar>::
 getJacobianDeterminant(const bool cache,
                        const bool force) const
 {
-  if(jac_det_evaluated_ and not force)
+  return getJacobianDeterminant(IntegrationValues2<Scalar>::cacheValues(cache), IntegrationValues2<Scalar>::forceRecompute(force));
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIP
+IntegrationValues2<Scalar>::
+getJacobianDeterminant(const CacheValues cache,
+                       const ForceRecompute force,
+                       const CacheDependencies cache_dependencies) const
+{
+  if(jac_det_evaluated_ and force != ForceRecompute::Yes)
     return jac_det;
 
   // Only log time if values computed (i.e. don't log if values are already cached)
@@ -1052,7 +1488,9 @@ getJacobianDeterminant(const bool cache,
 
   const int num_ip = int_rule->num_points;
 
-  auto jacobian = getJacobian(false,force);
+  auto jacobian = getJacobian(cache_dependencies == CacheDependencies::Yes ? CacheValues::Yes : CacheValues::No,
+                              force,
+                              cache_dependencies);
   auto aux = af.template buildStaticArray<Scalar,Cell,IP>("jac_det",num_cells_, num_ip);
 
   const auto cell_range = std::make_pair(0,num_evaluate_cells_);
@@ -1063,7 +1501,7 @@ getJacobianDeterminant(const bool cache,
 
   PHX::ExecutionSpace().fence();
 
-  if(cache){
+  if(cache == CacheValues::Yes){
     jac_det = aux;
     jac_det_evaluated_ = true;
   }
@@ -1074,10 +1512,29 @@ getJacobianDeterminant(const bool cache,
 template <typename Scalar>
 typename IntegrationValues2<Scalar>::ConstArray_CellIP
 IntegrationValues2<Scalar>::
+getWeightedMeasure(const CacheValues cache,
+                   const ForceRecompute force) const
+{
+  return getWeightedMeasure(cache, force, getDefaultCacheDependencies());
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIP
+IntegrationValues2<Scalar>::
 getWeightedMeasure(const bool cache,
                    const bool force) const
 {
-  if(weighted_measure_evaluated_ and not force)
+  return getWeightedMeasure(IntegrationValues2<Scalar>::cacheValues(cache), IntegrationValues2<Scalar>::forceRecompute(force));
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIP
+IntegrationValues2<Scalar>::
+getWeightedMeasure(const CacheValues cache,
+                   const ForceRecompute force,
+                   const CacheDependencies cache_dependencies) const
+{
+  if(weighted_measure_evaluated_ and force != ForceRecompute::Yes)
     return weighted_measure;
 
   // Only log time if values computed (i.e. don't log if values are already cached)
@@ -1105,7 +1562,9 @@ getWeightedMeasure(const bool cache,
     auto s_node_coord =       Kokkos::subview(node_coord,    cell_range,Kokkos::ALL(),Kokkos::ALL());
     auto s_weighted_measure = Kokkos::subview(aux.get_view(),cell_range,Kokkos::ALL());
 
-    intrepid_cubature->getCubature(s_cub_points.get_view(),s_weighted_measure,s_node_coord);
+    // Intrepid2 rejects an empty cell range in debug builds
+    if(num_evaluate_cells_ > 0)
+      intrepid_cubature->getCubature(s_cub_points.get_view(),s_weighted_measure,s_node_coord);
 
   } else if(int_rule->getType() == IntegrationDescriptor::SURFACE){
 
@@ -1116,7 +1575,9 @@ getWeightedMeasure(const bool cache,
     const int num_points_on_side = num_ip / num_sides;
 
     Intrepid2::DefaultCubatureFactory cubature_factory;
-    auto jacobian = getJacobian(false,force);
+    auto jacobian = getJacobian(cache_dependencies == CacheDependencies::Yes ? CacheValues::Yes : CacheValues::No,
+                              force,
+                              cache_dependencies);
 
     for(int side=0; side<num_sides; ++side) {
 
@@ -1166,25 +1627,31 @@ getWeightedMeasure(const bool cache,
 
         auto scratch = af.template buildStaticArray<Scalar,Point>("scratch_for_compute_measure", num_evaluate_cells_*num_points_on_side*num_space_dim*num_space_dim);
 
+        // Unit weights give the bare measure; the weights are applied below
+        auto unit_weights = Kokkos::DynRankView<double,PHX::Device>("unit_weights",num_points_on_side);
+        Kokkos::deep_copy(unit_weights,1.);
+
         if(cell_dim == 2){
           Intrepid2::FunctionSpaceTools<PHX::Device>::
-            computeEdgeMeasure(side_weighted_measure, side_jacobian, side_cub_weights,
+            computeEdgeMeasure(side_weighted_measure, side_jacobian, unit_weights,
                                side,cell_topology,
                                scratch.get_view());
           PHX::ExecutionSpace().fence();
         } else if(cell_dim == 3){
           Intrepid2::FunctionSpaceTools<PHX::Device>::
-            computeFaceMeasure(side_weighted_measure, side_jacobian, side_cub_weights,
+            computeFaceMeasure(side_weighted_measure, side_jacobian, unit_weights,
                                side,cell_topology,
                                scratch.get_view());
           PHX::ExecutionSpace().fence();
         }
       }
 
-
-      // Copy to the main array
+      // The jacobian is already permuted, so pair each slot with the weight of its permuted point
+      const bool permute = requires_permutation_;
+      const auto permutations = permutations_;
       Kokkos::parallel_for("copy surface weighted measure values",policy,KOKKOS_LAMBDA (const int cell,const int point) {
-        aux(cell,point_offset + point) = side_weighted_measure(cell,point);
+        const int face_point = permute ? permutations(cell,point_offset + point) - point_offset : point;
+        aux(cell,point_offset + point) = side_weighted_measure(cell,point) * side_cub_weights(face_point);
       });
       PHX::ExecutionSpace().fence();
     }
@@ -1193,29 +1660,47 @@ getWeightedMeasure(const bool cache,
 
     auto cell_range = std::make_pair(0,num_evaluate_cells_);
     auto s_weighted_measure = Kokkos::subview(aux.get_view(),cell_range,Kokkos::ALL());
-    auto cubature_weights = getUniformCubatureWeightsRef(false,force,false);
+    auto cubature_weights = getUniformCubatureWeightsRef(CacheValues::No,
+                                                         force,
+                                                         ApplyPermutation::No);
+
+    // With a permutation, unit weights give the bare measure and the weights are applied below
+    auto measure_weights = Kokkos::DynRankView<double,PHX::Device>("measure_weights",num_ip);
+    if(requires_permutation_)
+      Kokkos::deep_copy(measure_weights,1.);
+    else
+      Kokkos::deep_copy(measure_weights,cubature_weights.get_view());
 
     if (!int_rule->isSide()) {
 
-      auto s_jac_det = Kokkos::subview(getJacobianDeterminant(false,force).get_view(),cell_range,Kokkos::ALL());
+      auto jacobian_determinant = getJacobianDeterminant(cache_dependencies == CacheDependencies::Yes ? CacheValues::Yes : CacheValues::No,
+                                                         force,
+                                                         cache_dependencies);
+      auto s_jac_det = Kokkos::subview(jacobian_determinant.get_view(),cell_range,Kokkos::ALL());
       Intrepid2::FunctionSpaceTools<PHX::Device>::
-      computeCellMeasure(s_weighted_measure, s_jac_det, cubature_weights.get_view());
+      computeCellMeasure(s_weighted_measure, s_jac_det, measure_weights);
 
     } else if(int_rule->spatial_dimension==3) {
 
-      auto s_jac = Kokkos::subview(getJacobian(false,force).get_view(),cell_range,Kokkos::ALL(),Kokkos::ALL(),Kokkos::ALL());
+      auto jacobian = getJacobian(cache_dependencies == CacheDependencies::Yes ? CacheValues::Yes : CacheValues::No,
+                                  force,
+                                  cache_dependencies);
+      auto s_jac = Kokkos::subview(jacobian.get_view(),cell_range,Kokkos::ALL(),Kokkos::ALL(),Kokkos::ALL());
       auto scratch = af.template buildStaticArray<Scalar,Point>("scratch_for_compute_measure", num_evaluate_cells_*num_ip*num_space_dim*num_space_dim);
       Intrepid2::FunctionSpaceTools<PHX::Device>::
-      computeFaceMeasure(s_weighted_measure, s_jac, cubature_weights.get_view(),
+      computeFaceMeasure(s_weighted_measure, s_jac, measure_weights,
                          int_rule->side, *int_rule->topology,
                          scratch.get_view());
 
     } else if(int_rule->spatial_dimension==2) {
 
-      auto s_jac = Kokkos::subview(getJacobian(false,force).get_view(),cell_range,Kokkos::ALL(),Kokkos::ALL(),Kokkos::ALL());
+      auto jacobian = getJacobian(cache_dependencies == CacheDependencies::Yes ? CacheValues::Yes : CacheValues::No,
+                                  force,
+                                  cache_dependencies);
+      auto s_jac = Kokkos::subview(jacobian.get_view(),cell_range,Kokkos::ALL(),Kokkos::ALL(),Kokkos::ALL());
       auto scratch = af.template buildStaticArray<Scalar,Point>("scratch_for_compute_measure", num_evaluate_cells_*num_ip*num_space_dim*num_space_dim);
       Intrepid2::FunctionSpaceTools<PHX::Device>::
-      computeEdgeMeasure(s_weighted_measure, s_jac, cubature_weights.get_view(),
+      computeEdgeMeasure(s_weighted_measure, s_jac, measure_weights,
                          int_rule->side,*int_rule->topology,
                          scratch.get_view());
 
@@ -1223,15 +1708,24 @@ getWeightedMeasure(const bool cache,
       TEUCHOS_ASSERT(false);
     }
 
+    // The jacobian is already permuted, so pair each slot with the weight of its permuted point
+    if(requires_permutation_){
+      const auto permutations = permutations_;
+      Kokkos::MDRangePolicy<PHX::ExecutionSpace,Kokkos::Rank<2>> policy({0,0},{num_evaluate_cells_,num_ip});
+      Kokkos::parallel_for("apply weighted measure weights",policy,KOKKOS_LAMBDA (const int cell,const int point) {
+        aux(cell,point) *= cubature_weights(permutations(cell,point));
+      });
+    }
+
   }
 
   PHX::ExecutionSpace().fence();
 
-  // Apply permutations if necessary
-  if(requires_permutation_)
+  // Only control volume measures are built from unpermuted inputs
+  if(requires_permutation_ and int_rule->cv_type != "none")
     applyPermutation(aux, permutations_);
 
-  if(cache){
+  if(cache == CacheValues::Yes){
     weighted_measure = aux;
     weighted_measure_evaluated_ = true;
   }
@@ -1242,10 +1736,10 @@ getWeightedMeasure(const bool cache,
 template <typename Scalar>
 typename IntegrationValues2<Scalar>::ConstArray_CellIPDim
 IntegrationValues2<Scalar>::
-getWeightedNormals(const bool cache,
-                   const bool force) const
+getWeightedNormals(const CacheValues cache,
+                   const ForceRecompute force) const
 {
-  if(weighted_normals_evaluated_ and not force)
+  if(weighted_normals_evaluated_ and force != ForceRecompute::Yes)
     return weighted_normals;
 
   // Only log time if values computed (i.e. don't log if values are already cached)
@@ -1270,7 +1764,9 @@ getWeightedNormals(const bool cache,
   auto s_weighted_normals = Kokkos::subview(aux.get_view(),   cell_range, Kokkos::ALL(), Kokkos::ALL());
   auto s_node_coord       = Kokkos::subview(node_coord,       cell_range, Kokkos::ALL(), Kokkos::ALL());
 
-  intrepid_cubature->getCubature(s_cub_points,s_weighted_normals,s_node_coord);
+  // Intrepid2 rejects an empty cell range in debug builds
+  if(num_evaluate_cells_ > 0)
+    intrepid_cubature->getCubature(s_cub_points,s_weighted_normals,s_node_coord);
 
   PHX::ExecutionSpace().fence();
 
@@ -1278,7 +1774,7 @@ getWeightedNormals(const bool cache,
   if(requires_permutation_)
     applyPermutation(aux, permutations_);
 
-  if(cache){
+  if(cache == CacheValues::Yes){
     weighted_normals = aux;
     weighted_normals_evaluated_ = true;
   }
@@ -1289,10 +1785,20 @@ getWeightedNormals(const bool cache,
 template <typename Scalar>
 typename IntegrationValues2<Scalar>::ConstArray_CellIPDim
 IntegrationValues2<Scalar>::
-getSurfaceNormals(const bool cache,
-                  const bool force) const
+getWeightedNormals(const bool cache,
+                   const bool force) const
 {
-  if(surface_normals_evaluated_ and not force)
+  return getWeightedNormals(IntegrationValues2<Scalar>::cacheValues(cache),
+                            IntegrationValues2<Scalar>::forceRecompute(force));
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIPDim
+IntegrationValues2<Scalar>::
+getSurfaceNormals(const CacheValues cache,
+                  const ForceRecompute force) const
+{
+  if(surface_normals_evaluated_ and force != ForceRecompute::Yes)
     return surface_normals;
 
   // Only log time if values computed (i.e. don't log if values are already cached)
@@ -1307,95 +1813,20 @@ getSurfaceNormals(const bool cache,
   TEUCHOS_TEST_FOR_EXCEPT_MSG(int_rule->getType() != IntegrationDescriptor::SURFACE,
                               "IntegrationValues2::getSurfaceNormals : Can only build for surface integrators.");
 
-  Intrepid2::CellTools<PHX::Device> cell_tools;
-  MDFieldArrayFactory af(prefix_,true);
-
-  const shards::CellTopology & cell_topology = *(int_rule->topology);
-  const int cell_dim = cell_topology.getDimension();
-  const int subcell_dim = cell_topology.getDimension()-1;
-  const int num_subcells = cell_topology.getSubcellCount(subcell_dim);
-  const int num_space_dim = int_rule->topology->getDimension();
-  const int num_ip = int_rule->num_points;
-  const int num_points_on_face = num_ip / num_subcells;
-
-  auto aux = af.template buildStaticArray<Scalar,Cell,IP,Dim>("surface_normals",num_cells_,num_ip,num_space_dim);
+  TEUCHOS_TEST_FOR_EXCEPT_MSG(side_connectivity_ == Teuchos::null,
+                              "IntegrationValues2::getSurfaceNormals : Surface normals require a SubcellConnectivity object pass in through the setupPermutations call");
+  TEUCHOS_TEST_FOR_EXCEPT_MSG(num_virtual_cells_ < 0,
+                              "IntegrationValues2::getSurfaceNormals : Number of virtual cells (see setupPermutations or evaluateValues) must be greater or equal to zero");
 
   // We only need the jacobian if we're not in 1D
   ConstArray_CellIPDimDim jacobian;
-  if(cell_dim != 1)
-    jacobian = getJacobian(false,force);
+  if(int_rule->topology->getDimension() != 1)
+    jacobian = getJacobian(CacheValues::No, force);
 
-  // We get to build up our surface normals one 'side' at a time
-  for(int subcell_index=0; subcell_index<num_subcells; ++subcell_index) {
+  auto aux = buildSurfaceNormals<Scalar>(prefix_, *int_rule, jacobian, getNodeCoordinates(), num_cells_, num_evaluate_cells_,
+                                         *side_connectivity_, num_virtual_cells_);
 
-    const int point_offset = subcell_index * num_points_on_face;;
-
-    // Calculate normals
-    auto side_normals = Kokkos::DynRankView<Scalar,PHX::Device>("side_normals",num_evaluate_cells_,num_points_on_face,cell_dim);
-    if(cell_dim == 1){
-
-      const int other_subcell_index = (subcell_index==0) ? 1 : 0;
-      auto in_node_coordinates_k = getNodeCoordinates().get_view();
-      const auto min = std::numeric_limits<typename Sacado::ScalarType<Scalar>::type>::min();
-
-      Kokkos::parallel_for("compute normals 1D",num_evaluate_cells_,KOKKOS_LAMBDA (const int cell) {
-        Scalar norm = (in_node_coordinates_k(cell,subcell_index,0) - in_node_coordinates_k(cell,other_subcell_index,0));
-        side_normals(cell,0,0) = norm / fabs(norm + min);
-      });
-
-    } else {
-
-      // Iterating over side points
-      Kokkos::MDRangePolicy<PHX::ExecutionSpace,Kokkos::Rank<2>> policy({0,0},{num_evaluate_cells_,num_points_on_face});
-
-      auto side_jacobian = Kokkos::DynRankView<Scalar,PHX::Device>("side_jac",num_evaluate_cells_,num_points_on_face,cell_dim,cell_dim);
-      Kokkos::parallel_for("Copy jacobian to side jacobian",policy,KOKKOS_LAMBDA (const int cell,const int point) {
-        for(int dim=0;dim<cell_dim;++dim)
-          for(int dim1=0;dim1<cell_dim;++dim1)
-            side_jacobian(cell,point,dim,dim1) = jacobian(cell,point_offset+point,dim,dim1);
-      });
-
-      // Get the "physical side normals"
-      cell_tools.getPhysicalSideNormals(side_normals,side_jacobian,subcell_index,cell_topology);
-
-      // Normalize each normal
-      Kokkos::parallel_for("Normalize the normals",policy,KOKKOS_LAMBDA (const int cell,const int point) {
-        Scalar n = 0.;
-        for(int dim=0;dim<cell_dim;++dim){
-          n += side_normals(cell,point,dim)*side_normals(cell,point,dim);
-        }
-        // If n is zero then this is - hopefully - a virtual cell
-        if(n > 0.){
-          n = Kokkos::sqrt(n);
-          for(int dim=0;dim<cell_dim;++dim)
-            side_normals(cell,point,dim) /= n;
-        }
-      });
-    }
-
-    PHX::ExecutionSpace().fence();
-
-    Kokkos::MDRangePolicy<PHX::ExecutionSpace,Kokkos::Rank<2>> policy({0,0},{num_evaluate_cells_,num_points_on_face});
-    Kokkos::parallel_for("copy surface normals", policy,KOKKOS_LAMBDA (const int cell,const int point) {
-      for(int dim=0;dim<cell_dim;++dim)
-        aux(cell,point_offset + point,dim) = side_normals(cell,point,dim);
-    });
-    PHX::ExecutionSpace().fence();
-  }
-
-  // Need to correct the virtual cells
-  {
-    TEUCHOS_TEST_FOR_EXCEPT_MSG(side_connectivity_ == Teuchos::null,
-                                "IntegrationValues2::getSurfaceNormals : Surface normals require a SubcellConnectivity object pass in through the setupPermutations call");
-    TEUCHOS_TEST_FOR_EXCEPT_MSG(num_virtual_cells_ < 0,
-                                  "IntegrationValues2::getSurfaceNormals : Number of virtual cells (see setupPermutations or evaluateValues) must be greater or equal to zero");
-
-    // Virtual cell normals need to be reversed
-    if(num_virtual_cells_ > 0)
-      correctVirtualNormals(aux, num_evaluate_cells_ - num_virtual_cells_, num_virtual_cells_, *int_rule->topology, *side_connectivity_);
-  }
-
-  if(cache){
+  if(cache == CacheValues::Yes){
     surface_normals = aux;
     surface_normals_evaluated_ = true;
   }
@@ -1405,59 +1836,53 @@ getSurfaceNormals(const bool cache,
 }
 
 template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIPDim
+IntegrationValues2<Scalar>::
+getSurfaceNormals(const bool cache,
+                  const bool force) const
+{
+  return getSurfaceNormals(IntegrationValues2<Scalar>::cacheValues(cache),
+                           IntegrationValues2<Scalar>::forceRecompute(force));
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIPDimDim
+IntegrationValues2<Scalar>::
+getSurfaceRotationMatrices(const CacheValues cache,
+                           const ForceRecompute force) const
+{
+  return getSurfaceRotationMatrices(cache, force, getDefaultCacheDependencies());
+}
+
+template <typename Scalar>
 typename IntegrationValues2<Scalar>::ConstArray_CellIPDimDim
 IntegrationValues2<Scalar>::
 getSurfaceRotationMatrices(const bool cache,
                            const bool force) const
 {
-  if(surface_rotation_matrices_evaluated_ and not force)
+  return getSurfaceRotationMatrices(IntegrationValues2<Scalar>::cacheValues(cache), IntegrationValues2<Scalar>::forceRecompute(force));
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIPDimDim
+IntegrationValues2<Scalar>::
+getSurfaceRotationMatrices(const CacheValues cache,
+                           const ForceRecompute force,
+                           const CacheDependencies cache_dependencies) const
+{
+  if(surface_rotation_matrices_evaluated_ and force != ForceRecompute::Yes)
     return surface_rotation_matrices;
 
   // Only log time if values computed (i.e. don't log if values are already cached)
   PANZER_FUNC_TIME_MONITOR_DIFF("panzer::integrationValues2::getSurfaceRotationMatrices()",get_surf_rot_mat);
 
-  MDFieldArrayFactory af(prefix_,true);
-
-  const int num_ip = int_rule->num_points;
-  const int cell_dim = int_rule->topology->getDimension();
-
   // This call will handle all the error checking
-  auto normals = getSurfaceNormals(false,force).get_static_view();
-  auto aux = af.template buildStaticArray<Scalar,Cell,IP,Dim,Dim>("surface_rotation_matrices",num_cells_, num_ip, 3, 3);
+  auto normals_field = getSurfaceNormals(cache_dependencies == CacheDependencies::Yes ? CacheValues::Yes : CacheValues::No,
+                                         force);
+  auto aux = buildSurfaceRotationMatrices<Scalar>(prefix_, *int_rule, normals_field, num_cells_, num_evaluate_cells_,
+                                                  *side_connectivity_, num_virtual_cells_);
 
-  Kokkos::MDRangePolicy<PHX::ExecutionSpace,Kokkos::Rank<2>> policy({0,0},{num_evaluate_cells_,num_ip});
-  Kokkos::parallel_for("create surface rotation matrices",policy,KOKKOS_LAMBDA (const int cell,const int point) {
-    Scalar normal[3];
-    for(int i=0;i<3;i++)
-      normal[i]=0.;
-    for(int dim=0; dim<cell_dim; ++dim)
-      normal[dim] = normals(cell,point,dim);
-
-    Scalar transverse[3];
-    Scalar binormal[3];
-    panzer::convertNormalToRotationMatrix(normal,transverse,binormal);
-
-    for(int dim=0; dim<3; ++dim){
-      aux(cell,point,0,dim) = normal[dim];
-      aux(cell,point,1,dim) = transverse[dim];
-      aux(cell,point,2,dim) = binormal[dim];
-    }
-  });
-  PHX::ExecutionSpace().fence();
-
-  // Need to correct the virtual cells
-  {
-    TEUCHOS_TEST_FOR_EXCEPT_MSG(side_connectivity_ == Teuchos::null,
-                                "IntegrationValues2::getSurfaceRotationMatrices : Surface normals require a SubcellConnectivity object pass in through the setupPermutations call");
-    TEUCHOS_TEST_FOR_EXCEPT_MSG(num_virtual_cells_ < 0,
-                                  "IntegrationValues2::getSurfaceRotationMatrices : Number of virtual cells (see setupPermutations or evaluateValues) must be greater or equal to zero");
-
-    // Virtual cell normals need to be reversed
-    if(num_virtual_cells_ > 0)
-      correctVirtualRotationMatrices(aux, num_evaluate_cells_ - num_virtual_cells_, num_virtual_cells_, *int_rule->topology, *side_connectivity_);
-  }
-
-  if(cache){
+  if(cache == CacheValues::Yes){
     surface_rotation_matrices = aux;
     surface_rotation_matrices_evaluated_ = true;
   }
@@ -1468,10 +1893,29 @@ getSurfaceRotationMatrices(const bool cache,
 template <typename Scalar>
 typename IntegrationValues2<Scalar>::ConstArray_CellIPDimDim
 IntegrationValues2<Scalar>::
+getCovarientMatrix(const CacheValues cache,
+                   const ForceRecompute force) const
+{
+  return getCovarientMatrix(cache, force, getDefaultCacheDependencies());
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIPDimDim
+IntegrationValues2<Scalar>::
 getCovarientMatrix(const bool cache,
                    const bool force) const
 {
-  if(covarient_evaluated_ and not force)
+  return getCovarientMatrix(IntegrationValues2<Scalar>::cacheValues(cache), IntegrationValues2<Scalar>::forceRecompute(force));
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIPDimDim
+IntegrationValues2<Scalar>::
+getCovarientMatrix(const CacheValues cache,
+                   const ForceRecompute force,
+                   const CacheDependencies cache_dependencies) const
+{
+  if(covarient_evaluated_ and force != ForceRecompute::Yes)
     return covarient;
 
   // Only log time if values computed (i.e. don't log if values are already cached)
@@ -1482,7 +1926,10 @@ getCovarientMatrix(const bool cache,
   const int num_space_dim = int_rule->topology->getDimension();
   const int num_ip = int_rule->num_points;
 
-  auto jacobian = getJacobian(false,force).get_static_view();
+  auto jacobian_field = getJacobian(cache_dependencies == CacheDependencies::Yes ? CacheValues::Yes : CacheValues::No,
+                                    force,
+                                    cache_dependencies);
+  auto jacobian = jacobian_field.get_static_view();
   auto aux = af.template buildStaticArray<Scalar,Cell,IP,Dim,Dim>("covarient",num_cells_, num_ip, num_space_dim,num_space_dim);
 
   Kokkos::MDRangePolicy<PHX::ExecutionSpace,Kokkos::Rank<2>> policy({0,0},{num_evaluate_cells_,num_ip});
@@ -1499,7 +1946,7 @@ getCovarientMatrix(const bool cache,
   });
   PHX::ExecutionSpace().fence();
 
-  if(cache){
+  if(cache == CacheValues::Yes){
     covarient = aux;
     covarient_evaluated_ = true;
   }
@@ -1510,10 +1957,29 @@ getCovarientMatrix(const bool cache,
 template <typename Scalar>
 typename IntegrationValues2<Scalar>::ConstArray_CellIPDimDim
 IntegrationValues2<Scalar>::
+getContravarientMatrix(const CacheValues cache,
+                       const ForceRecompute force) const
+{
+  return getContravarientMatrix(cache, force, getDefaultCacheDependencies());
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIPDimDim
+IntegrationValues2<Scalar>::
 getContravarientMatrix(const bool cache,
                        const bool force) const
 {
-  if(contravarient_evaluated_ and not force)
+  return getContravarientMatrix(IntegrationValues2<Scalar>::cacheValues(cache), IntegrationValues2<Scalar>::forceRecompute(force));
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIPDimDim
+IntegrationValues2<Scalar>::
+getContravarientMatrix(const CacheValues cache,
+                       const ForceRecompute force,
+                       const CacheDependencies cache_dependencies) const
+{
+  if(contravarient_evaluated_ and force != ForceRecompute::Yes)
     return contravarient;
 
   // Only log time if values computed (i.e. don't log if values are already cached)
@@ -1524,7 +1990,9 @@ getContravarientMatrix(const bool cache,
   const int num_space_dim = int_rule->topology->getDimension();
   const int num_ip = int_rule->num_points;
 
-  auto cov = getCovarientMatrix(false,force);
+  auto cov = getCovarientMatrix(cache_dependencies == CacheDependencies::Yes ? CacheValues::Yes : CacheValues::No,
+                                force,
+                                cache_dependencies);
   auto aux = af.template buildStaticArray<Scalar,Cell,IP,Dim,Dim>("contravarient",num_cells_, num_ip, num_space_dim,num_space_dim);
 
   const auto cell_range = std::make_pair(0,num_evaluate_cells_);
@@ -1534,7 +2002,7 @@ getContravarientMatrix(const bool cache,
   Intrepid2::RealSpaceTools<PHX::Device>::inverse(s_contravarient, s_covarient);
   PHX::ExecutionSpace().fence();
 
-  if(cache){
+  if(cache == CacheValues::Yes){
     contravarient = aux;
     contravarient_evaluated_ = true;
   }
@@ -1545,10 +2013,29 @@ getContravarientMatrix(const bool cache,
 template <typename Scalar>
 typename IntegrationValues2<Scalar>::ConstArray_CellIP
 IntegrationValues2<Scalar>::
+getNormContravarientMatrix(const CacheValues cache,
+                           const ForceRecompute force) const
+{
+  return getNormContravarientMatrix(cache, force, getDefaultCacheDependencies());
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIP
+IntegrationValues2<Scalar>::
 getNormContravarientMatrix(const bool cache,
                            const bool force) const
 {
-  if(norm_contravarient_evaluated_ and not force)
+  return getNormContravarientMatrix(IntegrationValues2<Scalar>::cacheValues(cache), IntegrationValues2<Scalar>::forceRecompute(force));
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIP
+IntegrationValues2<Scalar>::
+getNormContravarientMatrix(const CacheValues cache,
+                           const ForceRecompute force,
+                           const CacheDependencies cache_dependencies) const
+{
+  if(norm_contravarient_evaluated_ and force != ForceRecompute::Yes)
     return norm_contravarient;
 
   // Only log time if values computed (i.e. don't log if values are already cached)
@@ -1559,7 +2046,10 @@ getNormContravarientMatrix(const bool cache,
   const int num_space_dim = int_rule->topology->getDimension();
   const int num_ip = int_rule->num_points;
 
-  auto con = getContravarientMatrix(false,force).get_static_view();
+  auto contravarient_field = getContravarientMatrix(cache_dependencies == CacheDependencies::Yes ? CacheValues::Yes : CacheValues::No,
+                                                    force,
+                                                    cache_dependencies);
+  auto con = contravarient_field.get_static_view();
   auto aux = af.template buildStaticArray<Scalar,Cell,IP>("norm_contravarient",num_cells_, num_ip);
 
   // norm of g_ij
@@ -1575,7 +2065,7 @@ getNormContravarientMatrix(const bool cache,
   });
   PHX::ExecutionSpace().fence();
 
-  if(cache){
+  if(cache == CacheValues::Yes){
     norm_contravarient = aux;
     norm_contravarient_evaluated_ = true;
   }
@@ -1586,10 +2076,29 @@ getNormContravarientMatrix(const bool cache,
 template <typename Scalar>
 typename IntegrationValues2<Scalar>::ConstArray_CellIPDim
 IntegrationValues2<Scalar>::
+getCubaturePoints(const CacheValues cache,
+                  const ForceRecompute force) const
+{
+  return getCubaturePoints(cache, force, getDefaultCacheDependencies());
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIPDim
+IntegrationValues2<Scalar>::
 getCubaturePoints(const bool cache,
                   const bool force) const
 {
-  if(ip_coordinates_evaluated_ and not force)
+  return getCubaturePoints(IntegrationValues2<Scalar>::cacheValues(cache), IntegrationValues2<Scalar>::forceRecompute(force));
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIPDim
+IntegrationValues2<Scalar>::
+getCubaturePoints(const CacheValues cache,
+                  const ForceRecompute force,
+                  const CacheDependencies cache_dependencies) const
+{
+  if(ip_coordinates_evaluated_ and force != ForceRecompute::Yes)
     return ip_coordinates;
 
   // Only log time if values computed (i.e. don't log if values are already cached)
@@ -1606,7 +2115,8 @@ getCubaturePoints(const bool cache,
   const bool is_cv = (int_rule->getType() == ID::CV_VOLUME) or (int_rule->getType() == ID::CV_SIDE) or (int_rule->getType() == ID::CV_BOUNDARY);
   const bool is_surface = int_rule->getType() == ID::SURFACE;
 
-  auto node_coord = PHX::getNonConstDynRankViewFromConstMDField(getNodeCoordinates());
+  const auto node_coord_field = getNodeCoordinates();
+  auto node_coord = PHX::getNonConstDynRankViewFromConstMDField(node_coord_field);
 
   if(is_cv){
 
@@ -1616,35 +2126,32 @@ getCubaturePoints(const bool cache,
     auto s_cub_points = Kokkos::subview(aux.get_view(),cell_range,Kokkos::ALL(),Kokkos::ALL());
 
     // TODO: We need to pull this apart for control volumes. Right now we calculate both weighted measures/norms and cubature points at the same time
-    if(int_rule->cv_type == "side"){
-      auto scratch = af.template buildStaticArray<Scalar,Cell,IP,Dim>("scratch",num_evaluate_cells_,num_ip,num_space_dim);
-      intrepid_cubature->getCubature(s_cub_points,scratch.get_view(),s_node_coord);
-    } else {
-      // I think boundary is included as a weighted measure because it has a side embedded in intrepid_cubature
-      TEUCHOS_ASSERT((int_rule->getType() == ID::CV_VOLUME) or (int_rule->getType() == ID::CV_BOUNDARY));
-      auto scratch = af.template buildStaticArray<Scalar,Cell,IP>("scratch",num_evaluate_cells_,num_ip);
-      intrepid_cubature->getCubature(s_cub_points,scratch.get_view(),s_node_coord);
+    // Intrepid2 rejects an empty cell range in debug builds
+    if(num_evaluate_cells_ > 0){
+      if(int_rule->cv_type == "side"){
+        auto scratch = af.template buildStaticArray<Scalar,Cell,IP,Dim>("scratch",num_evaluate_cells_,num_ip,num_space_dim);
+        intrepid_cubature->getCubature(s_cub_points,scratch.get_view(),s_node_coord);
+      } else {
+        // I think boundary is included as a weighted measure because it has a side embedded in intrepid_cubature
+        TEUCHOS_ASSERT((int_rule->getType() == ID::CV_VOLUME) or (int_rule->getType() == ID::CV_BOUNDARY));
+        auto scratch = af.template buildStaticArray<Scalar,Cell,IP>("scratch",num_evaluate_cells_,num_ip);
+        intrepid_cubature->getCubature(s_cub_points,scratch.get_view(),s_node_coord);
+      }
     }
 
   } else if(is_surface){
 
-    // Don't forget that since we are not caching this, we have to make sure the managed view remains alive while we use the non-const wrapper
-    auto const_ref_coord = getCubaturePointsRef(false,force);
-    auto ref_coord = PHX::getNonConstDynRankViewFromConstMDField(const_ref_coord);
-
-    const auto cell_range = std::make_pair(0,num_evaluate_cells_);
-    auto s_ref_coord  = Kokkos::subview(ref_coord,     cell_range,Kokkos::ALL(),Kokkos::ALL());
-    auto s_coord      = Kokkos::subview(aux.get_view(),cell_range,Kokkos::ALL(),Kokkos::ALL());
-    auto s_node_coord = Kokkos::subview(node_coord,    cell_range,Kokkos::ALL(),Kokkos::ALL());
-
-    Intrepid2::CellTools<PHX::Device> cell_tools;
-    cell_tools.mapToPhysicalFrame(s_coord, s_ref_coord, s_node_coord, *(int_rule->topology));
+    const auto ref_coord_field = getCubaturePointsRef(cache_dependencies == CacheDependencies::Yes ? CacheValues::Yes : CacheValues::No,
+                                                       force,
+                                                       cache_dependencies);
+    aux = mapCellPointsToPhysicalFrame<Scalar>(prefix_, *int_rule, ref_coord_field, node_coord_field, num_cells_, num_evaluate_cells_);
 
   } else {
 
-    // Don't forget that since we are not caching this, we have to make sure the managed view remains alive while we use the non-const wrapper
-    auto const_ref_coord = getUniformCubaturePointsRef(false,force,false);
-    auto ref_coord = PHX::getNonConstDynRankViewFromConstMDField(const_ref_coord);
+    const auto ref_coord_field = getUniformCubaturePointsRef(CacheValues::No,
+                                                             force,
+                                                             ApplyPermutation::No);
+    auto ref_coord = PHX::getNonConstDynRankViewFromConstMDField(ref_coord_field);
 
     const auto cell_range = std::make_pair(0,num_evaluate_cells_);
     auto s_coord      = Kokkos::subview(aux.get_view(),cell_range,Kokkos::ALL(),Kokkos::ALL());
@@ -1660,7 +2167,7 @@ getCubaturePoints(const bool cache,
 
   PHX::ExecutionSpace().fence();
 
-  if(cache){
+  if(cache == CacheValues::Yes){
     ip_coordinates = aux;
     ip_coordinates_evaluated_ = true;
   }
@@ -1672,10 +2179,29 @@ getCubaturePoints(const bool cache,
 template <typename Scalar>
 typename IntegrationValues2<Scalar>::ConstArray_CellIPDim
 IntegrationValues2<Scalar>::
+getCubaturePointsRef(const CacheValues cache,
+                     const ForceRecompute force) const
+{
+  return getCubaturePointsRef(cache, force, getDefaultCacheDependencies());
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIPDim
+IntegrationValues2<Scalar>::
 getCubaturePointsRef(const bool cache,
                      const bool force) const
 {
-  if(ref_ip_coordinates_evaluated_ and not force)
+  return getCubaturePointsRef(IntegrationValues2<Scalar>::cacheValues(cache), IntegrationValues2<Scalar>::forceRecompute(force));
+}
+
+template <typename Scalar>
+typename IntegrationValues2<Scalar>::ConstArray_CellIPDim
+IntegrationValues2<Scalar>::
+getCubaturePointsRef(const CacheValues cache,
+                     const ForceRecompute force,
+                     const CacheDependencies cache_dependencies) const
+{
+  if(ref_ip_coordinates_evaluated_ and force != ForceRecompute::Yes)
     return ref_ip_coordinates;
 
   // Only log time if values computed (i.e. don't log if values are already cached)
@@ -1698,70 +2224,26 @@ getCubaturePointsRef(const bool cache,
 
     // Control volume reference points are actually generated from the physical points (i.e. reverse to everything else)
 
-    auto node_coord = PHX::getNonConstDynRankViewFromConstMDField(getNodeCoordinates());
+    const auto node_coord_field = getNodeCoordinates();
+    auto node_coord = PHX::getNonConstDynRankViewFromConstMDField(node_coord_field);
 
-    // Don't forget that since we are not caching this, we have to make sure the managed view remains alive while we use the non-const wrapper
-    auto const_coord = getCubaturePoints(false,force);
-    auto coord = PHX::getNonConstDynRankViewFromConstMDField(const_coord);
+    const auto coord_field = getCubaturePoints(cache_dependencies == CacheDependencies::Yes ? CacheValues::Yes : CacheValues::No,
+                                               force,
+                                               cache_dependencies);
+    auto coord = PHX::getNonConstDynRankViewFromConstMDField(coord_field);
 
     const auto cell_range = std::make_pair(0,num_evaluate_cells_);
     auto s_ref_coord  = Kokkos::subview(aux.get_view(),cell_range,Kokkos::ALL(),Kokkos::ALL());
     auto s_coord      = Kokkos::subview(coord,         cell_range,Kokkos::ALL(),Kokkos::ALL());
     auto s_node_coord = Kokkos::subview(node_coord,    cell_range,Kokkos::ALL(),Kokkos::ALL());
 
-    cell_tools.mapToReferenceFrame(s_ref_coord, s_coord, s_node_coord, *(int_rule->topology));
+    // Intrepid2 rejects an empty cell range in debug builds
+    if(num_evaluate_cells_ > 0)
+      cell_tools.mapToReferenceFrame(s_ref_coord, s_coord, s_node_coord, *(int_rule->topology));
 
   } else if(is_surface){
 
-    const auto & cell_topology = *int_rule->topology;
-    const int cell_dim = cell_topology.getDimension();
-    const int num_sides = (cell_dim==1) ? 2 : cell_topology.getSideCount();
-    const int subcell_dim = cell_dim-1;
-    const int num_points_on_face = num_ip / num_sides;
-    const int order = int_rule->getOrder();
-
-    // Scratch space for storing the points for each side of the cell
-    auto side_cub_points2 = af.template buildStaticArray<Scalar,IP,Dim>("side_cub_points",num_points_on_face,cell_dim);
-
-    Intrepid2::DefaultCubatureFactory cubature_factory;
-
-    // We get to build up our cubature one side at a time
-    for(int side=0; side<num_sides; ++side) {
-
-      const int point_offset = side*num_points_on_face;
-
-      // Get the cubature for the side
-      if(cell_dim==1){
-        // In 1D the surface point is either on the left side of the cell, or the right side
-        auto side_cub_points_host = Kokkos::create_mirror_view(side_cub_points2.get_view());
-        side_cub_points_host(0,0) = (side==0)? -1. : 1.;
-        Kokkos::deep_copy(side_cub_points2.get_view(),side_cub_points_host);
-      } else {
-
-        // Get the face topology from the cell topology
-        const shards::CellTopology face_topology(cell_topology.getCellTopologyData(subcell_dim,side));
-
-        // Create a cubature for the face of the cell
-        auto ic = cubature_factory.create<PHX::Device,double,double>(face_topology,order);
-        auto tmp_side_cub_weights = Kokkos::DynRankView<double,PHX::Device>("tmp_side_cub_weights",num_points_on_face);
-        auto tmp_side_cub_points = Kokkos::DynRankView<double,PHX::Device>("tmp_side_cub_points",num_points_on_face,subcell_dim);
-
-        // Get the reference face points
-        ic->getCubature(tmp_side_cub_points, tmp_side_cub_weights);
-
-        // Convert from reference face points to reference cell points
-        cell_tools.mapToReferenceSubcell(side_cub_points2.get_view(), tmp_side_cub_points, subcell_dim, side, cell_topology);
-      }
-
-      PHX::ExecutionSpace().fence();
-
-      // Copy from the side allocation to the surface allocation
-      Kokkos::MDRangePolicy<PHX::ExecutionSpace,Kokkos::Rank<3>> policy({0,0,0},{num_evaluate_cells_,num_points_on_face, num_space_dim});
-      Kokkos::parallel_for("copy values",policy,KOKKOS_LAMBDA (const int cell,const int point, const int dim) {
-        aux(cell,point_offset + point,dim) = side_cub_points2(point,dim);
-      });
-      PHX::ExecutionSpace().fence();
-    }
+    aux = buildSurfaceCubaturePointsRef<Scalar>(prefix_, *int_rule, num_cells_, num_evaluate_cells_);
 
   } else {
 
@@ -1770,7 +2252,9 @@ getCubaturePointsRef(const bool cache,
                                 "ERROR: 0-D quadrature rule infrastructure does not exist!!! Will not be able to do "
                                  << "non-natural integration rules.");
 
-    auto cub_points2 = getUniformCubaturePointsRef(false,force,false);
+    auto cub_points2 = getUniformCubaturePointsRef(cache_dependencies == CacheDependencies::Yes ? CacheValues::Yes : CacheValues::No,
+                                                   force,
+                                                   ApplyPermutation::No);
 
     Kokkos::MDRangePolicy<PHX::ExecutionSpace,Kokkos::Rank<3>> policy({0,0,0},{num_evaluate_cells_,num_ip,num_space_dim});
     Kokkos::parallel_for(policy, KOKKOS_LAMBDA(const int & cell, const int & ip, const int & dim){
@@ -1783,7 +2267,7 @@ getCubaturePointsRef(const bool cache,
   if(requires_permutation_)
     applyPermutation(aux, permutations_);
 
-  if(cache){
+  if(cache == CacheValues::Yes){
     ref_ip_coordinates = aux;
     ref_ip_coordinates_evaluated_ = true;
   }
@@ -1808,27 +2292,29 @@ evaluateEverything()
 
   // Base cubature stuff
   if(is_cv){
-    getCubaturePoints(true);
-    getCubaturePointsRef(true);
+    getCubaturePoints(CacheValues::Yes);
+    getCubaturePointsRef(CacheValues::Yes);
   } else {
-    if(not is_surface){
-      getUniformCubaturePointsRef(true,true,requires_permutation_);
-      getUniformCubatureWeightsRef(true,true,requires_permutation_);
+    // Uniform arrays cannot represent a permutation that differs between cells
+    if(not is_surface and (not requires_permutation_ or isUniformPermutation(permutations_))){
+      const auto apply_permutation = requires_permutation_ ? ApplyPermutation::Yes : ApplyPermutation::No;
+      getUniformCubaturePointsRef(CacheValues::Yes, ForceRecompute::Yes, apply_permutation);
+      getUniformCubatureWeightsRef(CacheValues::Yes, ForceRecompute::Yes, apply_permutation);
       if(is_side)
-        getUniformSideCubaturePointsRef(true,true,requires_permutation_);
+        getUniformSideCubaturePointsRef(CacheValues::Yes, ForceRecompute::Yes, apply_permutation);
     }
-    getCubaturePointsRef(true);
-    getCubaturePoints(true);
+    getCubaturePointsRef(CacheValues::Yes);
+    getCubaturePoints(CacheValues::Yes);
   }
 
   // Measure stuff
-  getJacobian(true);
-  getJacobianDeterminant(true);
-  getJacobianInverse(true);
+  getJacobian(CacheValues::Yes);
+  getJacobianDeterminant(CacheValues::Yes);
+  getJacobianInverse(CacheValues::Yes);
   if(int_rule->cv_type == "side")
-    getWeightedNormals(true);
+    getWeightedNormals(CacheValues::Yes);
   else
-    getWeightedMeasure(true);
+    getWeightedMeasure(CacheValues::Yes);
 
   // Surface stuff
   if(is_surface){

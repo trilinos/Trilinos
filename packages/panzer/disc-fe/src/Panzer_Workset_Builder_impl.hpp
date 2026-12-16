@@ -20,6 +20,9 @@
 #include "Panzer_BC.hpp"
 #include "Panzer_Shards_Utilities.hpp"
 #include "Panzer_CommonArrayFactories.hpp"
+#include "Panzer_IntegrationRule.hpp"
+#include "Panzer_PureBasis.hpp"
+#include "Panzer_LegacyIntegrationRuleDescriptor.hpp"
 
 #include "Phalanx_DataLayout_MDALayout.hpp"
 
@@ -34,8 +37,36 @@ template<typename ArrayT>
 Teuchos::RCP< std::vector<panzer::Workset> >
 panzer::buildWorksets(const WorksetNeeds & needs,
                       const std::string & elementBlock,
-		                  const std::vector<std::size_t>& local_cell_ids,
-		                  const ArrayT& node_coordinates)
+                      const std::vector<std::size_t>& local_cell_ids,
+                      const ArrayT& node_coordinates)
+{
+  return buildWorksets(needs, elementBlock, local_cell_ids, node_coordinates, false);
+}
+
+template<typename ArrayT>
+Teuchos::RCP< std::vector<panzer::Workset> >
+panzer::buildWorksets(const WorksetNeeds & needs,
+                      const std::string & elementBlock,
+                      const std::vector<std::size_t>& local_cell_ids,
+                      const ArrayT& node_coordinates,
+                      const bool lazy_workset_evaluation)
+{
+  return buildWorksets(needs,
+                       elementBlock,
+                       local_cell_ids,
+                       node_coordinates,
+                       lazy_workset_evaluation,
+                       Teuchos::null);
+}
+
+template<typename ArrayT>
+Teuchos::RCP< std::vector<panzer::Workset> >
+panzer::buildWorksets(const WorksetNeeds & needs,
+                      const std::string & elementBlock,
+                      const std::vector<std::size_t>& local_cell_ids,
+                      const ArrayT& node_coordinates,
+                      const bool lazy_workset_evaluation,
+                      const Teuchos::RCP<const panzer::OrientationsInterface> & orientations)
 {
   using std::vector;
   using std::string;
@@ -56,15 +87,10 @@ panzer::buildWorksets(const WorksetNeeds & needs,
   if(total_num_cells==0) {
 
      // Setup integration rules and basis
-     RCP<vector<int> > ir_degrees = rcp(new vector<int>(0));
-     RCP<vector<string> > basis_names = rcp(new vector<string>(0));
-
      worksets.resize(1);
      std::vector<panzer::Workset>::iterator i = worksets.begin();
      i->setNumberOfCells(0,0,0);
      i->block_id = elementBlock;
-     i->ir_degrees = ir_degrees;
-     i->basis_names = basis_names;
 
      for (std::size_t j=0;j<needs.int_rules.size();j++) {
 
@@ -72,8 +98,7 @@ panzer::buildWorksets(const WorksetNeeds & needs,
 	 rcp(new panzer::IntegrationValues2<double>("",true));
        iv2->setupArrays(needs.int_rules[j]);
 
-       ir_degrees->push_back(needs.int_rules[j]->cubature_degree);
-       i->int_rules.push_back(iv2);
+       i->addIntegrationValues(iv2);
      }
 
      // Need to create all combinations of basis/ir pairings
@@ -85,15 +110,19 @@ panzer::buildWorksets(const WorksetNeeds & needs,
          RCP<panzer::BasisValues2<double> > bv2
              = rcp(new panzer::BasisValues2<double>("",true,true));
          bv2->setupArrays(b_layout);
-         i->bases.push_back(bv2);
 
-         basis_names->push_back(b_layout->name());
+         const panzer::IntegrationDescriptor integration_description(*needs.int_rules[j]);
+         i->addBasisValues(integration_description, bv2);
        }
 
      }
 
      return worksets_ptr;
   } // end special case
+
+  TEUCHOS_TEST_FOR_EXCEPTION(workset_size == 0, std::logic_error,
+                             "panzer::buildWorksets: workset size is zero for element block \""
+                             << elementBlock << "\". Check the CellData in the WorksetNeeds.");
 
   {
     std::size_t num_worksets = total_num_cells / workset_size;
@@ -155,17 +184,24 @@ panzer::buildWorksets(const WorksetNeeds & needs,
 
   TEUCHOS_ASSERT(offset == Teuchos::as<std::size_t>(node_coordinates.extent(0)));
 
-  // Set ir and basis arrayskset
-  RCP<vector<int> > ir_degrees = rcp(new vector<int>(0));
-  RCP<vector<string> > basis_names = rcp(new vector<string>(0));
-  for (std::vector<panzer::Workset>::iterator wkst = worksets.begin(); wkst != worksets.end(); ++wkst) {
-    wkst->ir_degrees = ir_degrees;
-    wkst->basis_names = basis_names;
+  if(lazy_workset_evaluation) {
+    const auto cell_topology = needs.cellData.getCellTopology();
+    panzer::WorksetOptions options;
+    options.orientations_ = orientations;
+    for(auto & wkst : worksets) {
+      wkst.setup(elementBlock,
+                 cell_topology,
+                 wkst.cell_node_coordinates,
+                 wkst.cell_local_ids,
+                 needs.cellData.baseCellDimension(),
+                 -1,
+                 options);
+    }
+  } else {
+    // setup the integration rules and bases
+    for(std::vector<panzer::Workset>::iterator wkst = worksets.begin(); wkst != worksets.end(); ++wkst)
+      populateValueArrays(wkst->num_cells,false,needs,*wkst);
   }
-
-  // setup the integration rules and bases
-  for(std::vector<panzer::Workset>::iterator wkst = worksets.begin(); wkst != worksets.end(); ++wkst)
-    populateValueArrays(wkst->num_cells,false,needs,*wkst);
 
   return worksets_ptr;
 }
@@ -180,7 +216,29 @@ panzer::buildBCWorkset(const WorksetNeeds & needs,
                        const std::vector<std::size_t>& local_cell_ids,
                        const std::vector<std::size_t>& local_side_ids,
                        const ArrayT& node_coordinates,
-                       const bool populate_value_arrays)
+                       const bool populate_value_arrays,
+                       const bool lazy_workset_evaluation)
+{
+  return buildBCWorkset(needs,
+                        elementBlock,
+                        local_cell_ids,
+                        local_side_ids,
+                        node_coordinates,
+                        populate_value_arrays,
+                        lazy_workset_evaluation,
+                        Teuchos::null);
+}
+
+template<typename ArrayT>
+Teuchos::RCP<std::map<unsigned,panzer::Workset> >
+panzer::buildBCWorkset(const WorksetNeeds & needs,
+                       const std::string & elementBlock,
+                       const std::vector<std::size_t>& local_cell_ids,
+                       const std::vector<std::size_t>& local_side_ids,
+                       const ArrayT& node_coordinates,
+                       const bool populate_value_arrays,
+                       const bool lazy_workset_evaluation,
+                       const Teuchos::RCP<const panzer::OrientationsInterface> & orientations)
 {
   using Teuchos::RCP;
   using Teuchos::rcp;
@@ -255,11 +313,27 @@ panzer::buildBCWorkset(const WorksetNeeds & needs,
   }
 
   if (populate_value_arrays) {
-    // setup the integration rules and bases
-    for (std::map<unsigned,panzer::Workset>::iterator wkst = worksets.begin();
-         wkst != worksets.end(); ++wkst) {
+    if (lazy_workset_evaluation) {
+      const auto cell_topology = needs.cellData.getCellTopology();
+      panzer::WorksetOptions options;
+      options.side_assembly_ = true;
+      options.orientations_ = orientations;
+      for (auto & wkst : worksets) {
+        wkst.second.setup(elementBlock,
+                          cell_topology,
+                          wkst.second.cell_node_coordinates,
+                          wkst.second.cell_local_ids,
+                          needs.cellData.baseCellDimension() - 1,
+                          wkst.first,
+                          options);
+      }
+    } else {
+      // setup the integration rules and bases
+      for (std::map<unsigned,panzer::Workset>::iterator wkst = worksets.begin();
+           wkst != worksets.end(); ++wkst) {
 
-      populateValueArrays(wkst->second.num_cells,true,needs,wkst->second); // populate "side" values
+        populateValueArrays(wkst->second.num_cells,true,needs,wkst->second); // populate "side" values
+      }
     }
   }
 
@@ -459,9 +533,6 @@ panzer::buildEdgeWorksets(const WorksetNeeds & needs_a,
   if(total_num_cells==0) {
 
      // Setup integration rules and basis
-     RCP<std::vector<int> > ir_degrees = rcp(new std::vector<int>(0));
-     RCP<std::vector<std::string> > basis_names = rcp(new std::vector<std::string>(0));
-
      worksets.resize(1);
      std::vector<panzer::Workset>::iterator i = worksets.begin();
 
@@ -470,8 +541,6 @@ panzer::buildEdgeWorksets(const WorksetNeeds & needs_a,
      i->details(1).block_id = eblock_b;
 
      i->num_cells = 0;
-     i->ir_degrees = ir_degrees;
-     i->basis_names = basis_names;
 
      for(std::size_t j=0;j<needs_a.int_rules.size();j++) {
 
@@ -479,8 +548,7 @@ panzer::buildEdgeWorksets(const WorksetNeeds & needs_a,
          rcp(new panzer::IntegrationValues2<double>("",true));
        iv2->setupArrays(needs_a.int_rules[j]);
 
-       ir_degrees->push_back(needs_a.int_rules[j]->cubature_degree);
-       i->int_rules.push_back(iv2);
+       i->addIntegrationValues(iv2);
      }
 
      // Need to create all combinations of basis/ir pairings
@@ -493,9 +561,9 @@ panzer::buildEdgeWorksets(const WorksetNeeds & needs_a,
 	 RCP<panzer::BasisValues2<double> > bv2 =
 	   rcp(new panzer::BasisValues2<double>("",true,true));
 	 bv2->setupArrays(b_layout);
-	 i->bases.push_back(bv2);
 
-	 basis_names->push_back(b_layout->name());
+	 const panzer::IntegrationDescriptor integration_description(*needs_a.int_rules[j]);
+	 i->addBasisValues(integration_description, bv2);
        }
 
      }
@@ -509,6 +577,10 @@ panzer::buildEdgeWorksets(const WorksetNeeds & needs_a,
   std::map<std::pair<unsigned,unsigned>,std::vector<std::size_t> > element_list;
   for (std::size_t cell=0; cell < local_cell_ids_a.size(); ++cell)
     element_list[std::make_pair(local_side_ids_a[cell],local_side_ids_b[cell])].push_back(cell);
+
+  TEUCHOS_TEST_FOR_EXCEPTION(workset_size == 0, std::logic_error,
+                             "panzer::buildEdgeWorksets: workset size is zero for element blocks \""
+                             << eblock_a << "\" and \"" << eblock_b << "\". Check the CellData in the WorksetNeeds.");
 
   // figure out how many worksets will be needed, resize workset vector accordingly
   std::size_t num_worksets = 0;

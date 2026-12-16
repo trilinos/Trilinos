@@ -33,9 +33,6 @@
 
 using Teuchos::RCP;
 
-/** \example GeneralizedDavidson/GeneralizedDavidsonEpetraExFileIfpack.cpp
-    This is an example of how to use the Anasazi::GeneralizedDavidsonSolMgr solver manager, using Epetra data structures and an Ifpack preconditioner.  */
-
 namespace Anasazi {
 
 /*!

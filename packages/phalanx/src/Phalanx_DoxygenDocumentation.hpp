@@ -577,15 +577,7 @@ TVMET is optional and hidden behind an ifdef.  The performance tests will be bui
 
 \subsection ug_step1_fem C. Nonlinear Finite Element Example Requirements
 
-To build the example problem in "phalanx/example/FEM_Nonlinear", distributed vector, distributed sparse matrix, and corresponding linear solvers are required.  The following <b>Trilinos</b> packages need to be enabled to build the FEM_Nonlinear example:
-
- - <b>Requires:</b> the <a href="http://trilinos.sandia.gov/packages/epetra">Epetra Library</a>, supplies the linear algebra data structures for spares matrices.  Can be enabled during the Trilinos configure with the flag "-D Trilinos_ENABLE_Epetra=ON". 
-
- - <b>Requires:</b> the <a href="http://trilinos.sandia.gov/packages/ifpack">Ifpack Library</a>, supplies incomplete factorization preconditioners.  Can be enabled during the Trilinos configure with the flag "-D Trilinos_ENABLE_Ifpack=ON". 
-
- -  <b>Requires:</b> the <a href="http://trilinos.sandia.gov/packages/belos">Belos Library</a>, supplies block GMRES iterative linear solver.  Can be enabled during the Trilinos configure with the flag "-D Trilinos_ENABLE_Belos=ON".  
-
-This example will be disabled if the above packages are not enabled.
+The historical nonlinear finite-element example under `phalanx/example/FiniteElementAssembly/deprecated` is no longer part of the supported build guidance.  The supported Phalanx examples rely on Teuchos, Sacado, and other currently maintained Trilinos packages.
 
 \subsection db D. Configure Trilinos/Phalanx
 The general instructions for building trilinos can be found at <a href="http://trilinos.sandia.gov/documentation.html">Trilinos Documentation Page</a>.  Of particular importance are the Overview, User Guide, and Tutorial documents.  At a minimum you must enable the Teuchos, Sacado, and Phalanx packages.  An example configure script is:
@@ -631,9 +623,9 @@ The basic class should derive from the PHX::TraitsBase object.
 
 <b> The Traits struct must define each of the following typedef members of the struct:</b>
 
-- \b EvalTypes - an mpl::vector of user defined evaluation types.  Each evaluation type must have a typedef member called ScalarT that provides the default scalar type.  This is used to automate the building of evaluators for each evaluation type using the EvaluatorFactory.
+- \b EvalTypes - a PHX::mpl::type_list of user defined evaluation types.  Each evaluation type must have a typedef member called ScalarT that provides the default scalar type.  This is used to automate the building of evaluators for each evaluation type using the EvaluatorFactory.
       
-- \b EvalToDataMap - an mpl::map.  The key is an evaluation type and the value is an mpl::vector of valid data types for that particular evaluation type.
+- \b EvalToDataMap - an mpl::map.  The key is an evaluation type and the value is a PHX::mpl::type_list of valid data types for that particular evaluation type.
       
 - \b Allocator type - type that defines the allocator class to use to allocate the memory for data storage.
       
@@ -676,7 +668,7 @@ First we need to know the evaluation types.  Each evaluation type must include a
     // ******************************************************************
     struct Residual { typedef RealType ScalarT; };
     struct Jacobian { typedef FadType ScalarT;  };
-    typedef Sacado::mpl::vector<Residual, Jacobian> EvalTypes;
+    typedef PHX::mpl::type_list<Residual, Jacobian> EvalTypes;
 
      .
      .
@@ -693,15 +685,15 @@ Next we need to link the data types to the evaluation type.  Note that one could
      .
      .
     // Residual (default scalar type is RealType)
-    typedef Sacado::mpl::vector< RealType, 
-				 MyVector<RealType>,
-				 MyTensor<RealType> 
+    typedef PHX::mpl::type_list< RealType,
+				    MyVector<RealType>,
+				    MyTensor<RealType>
     > ResidualDataTypes;
   
     // Jacobian (default scalar type is Fad<double>)
-    typedef Sacado::mpl::vector< FadType,
-				 MyVector<FadType>,
-				 MyTensor<FadType> 
+    typedef PHX::mpl::type_list< FadType,
+				    MyVector<FadType>,
+				    MyTensor<FadType>
     > JacobianDataTypes;
      .
      .
@@ -1042,11 +1034,11 @@ struct MyFactoryTraits {
   static const int id_feinterpolation = 3;
   static const int id_nonlinearsource = 4;
 
-  typedef Sacado::mpl::vector< Constant<_,Traits>,             // 0
- 			       Density<_,Traits>,              // 1
- 			       Fourier<_,Traits>,              // 2
- 			       FEInterpolation<_,Traits>,      // 3
- 			       NonlinearSource<_,Traits>       // 4
+  typedef PHX::mpl::type_list< Constant<_,Traits>,             // 0
+ 			          Density<_,Traits>,              // 1
+ 			          Fourier<_,Traits>,              // 2
+ 			          FEInterpolation<_,Traits>,      // 3
+ 			          NonlinearSource<_,Traits>       // 4
   > EvaluatorTypes;
 
 };
@@ -1055,7 +1047,7 @@ struct MyFactoryTraits {
 
 \endcode 
 
-Since the factory is built at compile time, we need to link a run-time choice to the compile-time list of object types.  Thus the user must provide the static const int identifiers that are unique for each type that can be constructed.  Users can ignore the "_" argument in the mpl vector.  This is a placeholder argument that allows us to iterate over and instert each evaluation type into the factory traits.
+Since the factory is built at compile time, we need to link a run-time choice to the compile-time list of object types.  Thus the user must provide the static const int identifiers that are unique for each type that can be constructed.  Users can ignore the "_" argument in the type list.  This is a placeholder argument that allows us to iterate over and instert each evaluation type into the factory traits.
 
 Now let's build the evaluators.  The following code can be found in the Example.cpp file in the directory "phalanx/example/EnergyFlux".  We create a ParameterList for each evaluator and call the factory constructor.  Since we are using the factory, we need to specify the "Type" argument set to the integer of the corresponding Evaluator in the factory traits that we wish to build:
 

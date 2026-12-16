@@ -13,6 +13,7 @@
 #include <Akri_Intersection_Points.hpp>
 #include <Akri_Sign.hpp>
 
+#include <stk_mesh/base/MetaData.hpp>
 #include <stk_util/util/SortAndUnique.hpp>
 
 namespace krino {
@@ -36,6 +37,8 @@ void IntersectionPointFromNodalLevelsetInterfaceGeometry::append_element_interse
     const IntersectionPointFilter & intersectionPointFilter,
     std::vector<IntersectionPoint> & intersectionPoints) const
 {
+  // As the geometries do: intersecting prepares their domains.
+  prepare_domain_info(mesh.mesh_meta_data().spatial_dimension());
   std::vector<Edge> edges = get_element_edges(mesh, elementsToIntersect);
   const bool intersectionPointIsOwned = true;
   for (auto edge : edges)
@@ -47,10 +50,11 @@ void IntersectionPointFromNodalLevelsetInterfaceGeometry::append_element_interse
     if (sign_change(ls0, ls1))
     {
       const std::vector<stk::mesh::Entity> intersectionPointNodes{edgeNodes[0], edgeNodes[1]};
-      const std::vector<int> intersectionPointSortedDomains{0};
+      const DomainsOfPoint domains = domains_of_point_from_sorted_surfaces_with_repeats(
+          get_domain_info(), {0});
       const double loc = ls0 / (ls0-ls1);
-      if (intersectionPointFilter(intersectionPointNodes, intersectionPointSortedDomains))
-        intersectionPoints.emplace_back(intersectionPointIsOwned, intersectionPointNodes, std::vector<double>{1.-loc, loc}, intersectionPointSortedDomains);
+      if (intersectionPointFilter(intersectionPointNodes, domains))
+        intersectionPoints.emplace_back(intersectionPointIsOwned, intersectionPointNodes, std::vector<double>{1.-loc, loc}, domains);
     }
   }
 }
