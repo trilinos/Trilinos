@@ -404,7 +404,7 @@ void CopyScalarView2D(const SV1 & v1, SV2 & v2) {
 
 int main(int argc, char *argv[]) {
 
-  int error = 0;
+  [[maybe_unused]] int error = 0;
   int numProcs=1;
   int rank=0;
 

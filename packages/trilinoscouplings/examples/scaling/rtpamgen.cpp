@@ -431,7 +431,7 @@ void read_mesh_to_memory()
   int j;
   int b;
   char * cdum = NULL;
-  int error = 0;
+  [[maybe_unused]] int error = 0;
   int id = 0;
 
   mss.bptr[0] = mss.buffer[0];      
@@ -934,7 +934,7 @@ void write_to_exodus(int rank, int num_procs, char * out_file_name)
   int out_id;
   int i; 
   int b;
-  int error = 0;
+  [[maybe_unused]] int error = 0;
   
   ex_init_params exinit;
 
