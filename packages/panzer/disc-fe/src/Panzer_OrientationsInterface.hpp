@@ -31,7 +31,18 @@ public:
    * \param[in] indexer Indexer containing connectivity information
    */
   OrientationsInterface(const Teuchos::RCP<const panzer::GlobalIndexer> & indexer);
-  
+
+  /**
+   * \brief Wrap orientations that were already computed
+   *
+   * The orientations are used as given, so they must be indexed the way the
+   * worksets that use them index their cells.
+   *
+   * \param[in] orientations Orientations indexed by local cell id
+   */
+  static Teuchos::RCP<const OrientationsInterface>
+  fromOrientations(const Teuchos::RCP<const std::vector<Intrepid2::Orientation>> & orientations);
+
   /**
    * Get the orientations associated with this interface
    */
@@ -39,6 +50,10 @@ public:
   getOrientations() const;
 
 protected:
+
+  /// Used by fromOrientations()
+  struct PrecomputedTag {};
+  OrientationsInterface(PrecomputedTag, const Teuchos::RCP<const std::vector<Intrepid2::Orientation>> & orientations);
 
   /// Orientations
   Teuchos::RCP<const std::vector<Intrepid2::Orientation>> orientations_;

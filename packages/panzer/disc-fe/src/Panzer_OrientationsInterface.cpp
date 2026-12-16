@@ -150,6 +150,20 @@ OrientationsInterface(const Teuchos::RCP<const panzer::GlobalIndexer> & indexer)
   orientations_ = buildIntrepidOrientation(indexer);
 }
 
+OrientationsInterface::
+OrientationsInterface(PrecomputedTag, const Teuchos::RCP<const std::vector<Intrepid2::Orientation>> & orientations)
+  : orientations_(orientations)
+{
+  TEUCHOS_ASSERT(not orientations_.is_null());
+}
+
+Teuchos::RCP<const OrientationsInterface>
+OrientationsInterface::
+fromOrientations(const Teuchos::RCP<const std::vector<Intrepid2::Orientation>> & orientations)
+{
+  return Teuchos::rcp(new OrientationsInterface(PrecomputedTag(), orientations));
+}
+
 
 Teuchos::RCP<const std::vector<Intrepid2::Orientation> >
 OrientationsInterface::

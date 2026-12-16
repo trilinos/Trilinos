@@ -175,6 +175,11 @@ namespace panzer {
     void
     setOrientationsInterface(const Teuchos::RCP<const OrientationsInterface> & orientations);
 
+    /// Orientations interface used by lazy/eager basis-value construction (may be null).
+    const Teuchos::RCP<const OrientationsInterface> &
+    getOrientationsInterface() const
+    {return options_.orientations_;}
+
     /**
      * \brief Get the subcell connectivity for the workset topology
      *
