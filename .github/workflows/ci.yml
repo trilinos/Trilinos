@@ -222,6 +222,7 @@ jobs:
         shell: bash -l {0}
         working-directory: /home/Trilinos/build
         run: |
+          mkdir -p /home/runner/artifacts
           cp ./packageEnables.cmake /home/runner/artifacts/
           cp ./configure_command.txt /home/runner/artifacts/
           cp ./genconfig_build_name.txt /home/runner/artifacts/
