@@ -2042,9 +2042,20 @@ void BlockCrsMatrix<Scalar, LO, GO, Node>::
     exports.modify_host();
     {
       typedef Kokkos::TeamPolicy<host_exec> policy_type;
-      const auto policy =
-          policy_type(numExportLIDs, 1, 1)
-              .set_scratch_size(0, Kokkos::PerTeam(sizeof(GO) * maxRowLength));
+      int scratch_per_row = sizeof(GO) * maxRowLength;
+      auto policy         = policy_type(numExportLIDs, 1, 1);
+
+      int scratchLevel = -1;
+      if (scratch_per_row < policy.scratch_size_max(/*level=*/(int)0))
+        scratchLevel = 0;
+      else if (scratch_per_row < policy.scratch_size_max(/*level=*/(int)1))
+        scratchLevel = 1;
+      else
+        throw std::runtime_error("Neither L0 scratch memory (max size " + std::to_string(policy.scratch_size_max((int)0)) +
+                                 "), nor L1 scratch memory (max size " + std::to_string(policy.scratch_size_max((int)1)) +
+                                 ") is large enough for requested allocation of size " + std::to_string(scratch_per_row));
+      policy.set_scratch_size(scratchLevel, Kokkos::PerTeam(scratch_per_row));
+
       // The following parallel_for needs const access to the local values of src.
       // (the local graph is also accessed on host, but this does not use WDVs).
       getValuesHost();
@@ -2053,7 +2064,7 @@ void BlockCrsMatrix<Scalar, LO, GO, Node>::
                            [=](const typename policy_type::member_type& member) {
                              const size_t i = member.league_rank();
                              Kokkos::View<GO*, typename host_exec::scratch_memory_space>
-                                 gblColInds(member.team_scratch(0), maxRowLength);
+                                 gblColInds(member.team_scratch(scratchLevel), maxRowLength);
 
                              const LO lclRowInd = exportLIDsHost(i);
                              local_inds_host_view_type lclColInds;
@@ -2304,11 +2315,21 @@ void BlockCrsMatrix<Scalar, LO, GO, Node>::
       errorDuringUnpack("errorDuringUnpack");
   errorDuringUnpack() = 0;
   {
-    using policy_type      = Kokkos::TeamPolicy<host_exec>;
-    size_t scratch_per_row = sizeof(GO) * maxRowNumEnt + sizeof(LO) * maxRowNumEnt + numBytesPerValue * maxRowNumScalarEnt + 2 * sizeof(GO);  // Yeah, this is a fudge factor
+    using policy_type   = Kokkos::TeamPolicy<host_exec>;
+    int scratch_per_row = sizeof(GO) * maxRowNumEnt + sizeof(LO) * maxRowNumEnt + numBytesPerValue * maxRowNumScalarEnt + 2 * sizeof(GO);  // Yeah, this is a fudge factor
 
-    const auto policy = policy_type(numImportLIDs, 1, 1)
-                            .set_scratch_size(0, Kokkos::PerTeam(scratch_per_row));
+    auto policy      = policy_type(numImportLIDs, 1, 1);
+    int scratchLevel = -1;
+    if (scratch_per_row < policy.scratch_size_max(/*level=*/(int)0))
+      scratchLevel = 0;
+    else if (scratch_per_row < policy.scratch_size_max(/*level=*/(int)1))
+      scratchLevel = 1;
+    else
+      throw std::runtime_error("Neither L0 scratch memory (max size " + std::to_string(policy.scratch_size_max((int)0)) +
+                               "), nor L1 scratch memory (max size " + std::to_string(policy.scratch_size_max((int)1)) +
+                               ") is large enough for requested allocation of size " + std::to_string(scratch_per_row));
+    policy.set_scratch_size(scratchLevel, Kokkos::PerTeam(scratch_per_row));
+
     using host_scratch_space = typename host_exec::scratch_memory_space;
 
     using pair_type = Kokkos::pair<size_t, size_t>;
@@ -2319,9 +2340,9 @@ void BlockCrsMatrix<Scalar, LO, GO, Node>::
     Kokkos::parallel_for("Tpetra::BlockCrsMatrix::unpackAndCombine: unpack", policy,
                          [=, *this](const typename policy_type::member_type& member) {
                            const size_t i = member.league_rank();
-                           Kokkos::View<GO*, host_scratch_space> gblColInds(member.team_scratch(0), maxRowNumEnt);
-                           Kokkos::View<LO*, host_scratch_space> lclColInds(member.team_scratch(0), maxRowNumEnt);
-                           Kokkos::View<impl_scalar_type*, host_scratch_space> vals(member.team_scratch(0), maxRowNumScalarEnt);
+                           Kokkos::View<GO*, host_scratch_space> gblColInds(member.team_scratch(scratchLevel), maxRowNumEnt);
+                           Kokkos::View<LO*, host_scratch_space> lclColInds(member.team_scratch(scratchLevel), maxRowNumEnt);
+                           Kokkos::View<impl_scalar_type*, host_scratch_space> vals(member.team_scratch(scratchLevel), maxRowNumScalarEnt);
 
                            const size_t offval   = offset(i);
                            const LO lclRow       = importLIDsHost(i);
