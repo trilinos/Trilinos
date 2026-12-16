@@ -19,6 +19,11 @@
 // ghost cells the wrong orientations.
 //
 // Each case runs with lazy and classic (eager) workset evaluation.
+//
+// The test builds its own mesh so that cells have different orientations, and
+// finds each workset cell, ghost cells included, from its vertex coordinates.
+// That gives an expected orientation for every cell that does not depend on
+// Panzer's cell numbering.
 
 #include <Teuchos_ConfigDefs.hpp>
 #include <Teuchos_UnitTestHarness.hpp>
@@ -37,9 +42,11 @@
 #include "Panzer_SubcellConnectivity.hpp"
 
 #include "Panzer_STK_Interface.hpp"
-#include "Panzer_STK_SquareQuadMeshFactory.hpp"
 #include "Panzer_STKConnManager.hpp"
 #include "Panzer_STK_WorksetFactory.hpp"
+
+#include <cmath>
+#include <set>
 
 namespace panzer {
 namespace {
@@ -62,64 +69,108 @@ struct MeshAndDOFs {
   Teuchos::RCP<panzer::DOFManager> dof_manager;
 };
 
-// A 4x3 quad mesh split over two ranks, so partitioned worksets have several
-// ghost cells and the two cell numberings can differ.
+// A 4x3 mesh of unit quads, where cell (i,j) covers [i,i+1]x[j,j+1]
+const int num_x_cells = 4;
+const int num_y_cells = 3;
+
+const shards::CellTopology quad_topology(shards::getCellTopologyData<shards::Quadrilateral<4>>());
+
+stk::mesh::EntityId nodeId(const int i, const int j)
+{ return j*(num_x_cells+1) + i + 1; }
+
+// Node ids of cell (i,j), counter-clockwise from a corner that changes from
+// cell to cell. Orientations follow the order of a cell's node ids, so
+// neighboring cells get different orientations. The cells of a column all
+// differ, so any reordering of a rank's ghost cells (one column) changes some
+// orientation.
+std::vector<stk::mesh::EntityId> cellNodes(const int i, const int j)
+{
+  const std::vector<stk::mesh::EntityId> ccw = {nodeId(i,j), nodeId(i+1,j), nodeId(i+1,j+1), nodeId(i,j+1)};
+  const int rotation = (i + j) % 4;
+  std::vector<stk::mesh::EntityId> nodes(4);
+  for(int n=0; n<4; ++n)
+    nodes[n] = ccw[(n+rotation)%4];
+  return nodes;
+}
+
+// Rank r owns cell columns 2r and 2r+1, so partitioned worksets have ghost
+// cells and the two cell numberings can differ.
 MeshAndDOFs buildMeshAndDOFs()
 {
   MeshAndDOFs out;
 
-  auto pl = Teuchos::rcp(new Teuchos::ParameterList);
-  pl->set("X Elements",4);
-  pl->set("Y Elements",3);
-  panzer_stk::SquareQuadMeshFactory factory;
-  factory.setParameterList(pl);
-  out.mesh = factory.buildMesh(MPI_COMM_WORLD);
+  int rank, size;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  MPI_Comm_size(MPI_COMM_WORLD, &size);
+  TEUCHOS_ASSERT(size == 2);
+  const int i_begin = 2*rank, i_end = 2*rank + 2;
+
+  out.mesh = Teuchos::rcp(new panzer_stk::STK_Interface(2));
+  out.mesh->addElementBlock(element_block, quad_topology.getCellTopologyData());
+  out.mesh->initialize(MPI_COMM_WORLD);
+
+  out.mesh->beginModification();
+  for(int i=i_begin; i<=i_end; ++i)
+    for(int j=0; j<=num_y_cells; ++j)
+      out.mesh->addNode(nodeId(i,j), {double(i), double(j)});
+  auto block = out.mesh->getElementBlockPart(element_block);
+  for(int i=i_begin; i<i_end; ++i)
+    for(int j=0; j<num_y_cells; ++j)
+      out.mesh->addElement(Teuchos::rcp(new panzer_stk::ElementDescriptor(j*num_x_cells + i + 1, cellNodes(i,j))), block);
+  out.mesh->endModification();
+  out.mesh->buildSubcells();
+  out.mesh->buildLocalElementIDs();
 
   const auto conn_manager = Teuchos::rcp(new panzer_stk::STKConnManager(out.mesh));
   out.dof_manager = Teuchos::rcp(new panzer::DOFManager(conn_manager,MPI_COMM_WORLD));
-  const auto & cell_topology = *out.mesh->getCellTopology(element_block);
-  auto intrepid_basis = panzer::createIntrepid2Basis<PHX::Device,double,double>(hdiv_basis.getType(),hdiv_basis.getOrder(),cell_topology);
+  auto intrepid_basis = panzer::createIntrepid2Basis<PHX::Device,double,double>(hdiv_basis.getType(),hdiv_basis.getOrder(),quad_topology);
   out.dof_manager->addField(element_block, "B", Teuchos::rcp(new panzer::Intrepid2FieldPattern(intrepid_basis)));
   out.dof_manager->buildGlobalUnknowns();
 
   return out;
 }
 
-bool sameOrientation(const Intrepid2::Orientation & a, const Intrepid2::Orientation & b)
+// Quads have four edges
+std::vector<int> edgeOrientations(const Intrepid2::Orientation & orientation)
 {
-  // Quads have four edges
-  int edges_a[4], edges_b[4];
-  a.getEdgeOrientation(edges_a, 4);
-  b.getEdgeOrientation(edges_b, 4);
-  for(int e=0; e<4; ++e)
-    if(edges_a[e] != edges_b[e])
-      return false;
-  return true;
+  std::vector<int> edges(4);
+  orientation.getEdgeOrientation(edges.data(), 4);
+  return edges;
 }
 
-// The orientations a partitioned workset uses must match one-ring orientations
-// built independently from the global indexer, for every owned and ghost cell
+// Cells with orientations: owned and ghost cells, since virtual cells have none.
+// Worksets that are not partitioned do not set the owned count, so use num_cells.
+int numOrientationCells(const WorksetDetails & details)
+{
+  const int num_cells = details.numOwnedCells() + details.numGhostCells();
+  return (num_cells > 0) ? num_cells : details.num_cells;
+}
+
+// Every cell with an orientation, owned or ghost, must use the orientation
+// given by the node ids the mesh was built with. The cell is found from its
+// vertex coordinates. Adds the expected orientations to distinct.
 void checkCellOrientations(const WorksetDetails & details,
-                           const Teuchos::RCP<const panzer::GlobalIndexer> & indexer,
+                           std::set<std::vector<int>> & distinct,
                            Teuchos::FancyOStream & out,
                            bool & success)
 {
-  const auto used = details.getOrientationsInterface()->getOrientations();
-  const auto expected = OrientationsInterface(indexer).getOrientations();
+  const auto orientations = details.getOrientationsInterface()->getOrientations();
+  const auto coords = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), details.getCellNodes().get_static_view());
 
-  const int num_oriented_cells = details.numOwnedCells() + details.numGhostCells();
-  int num_unaligned = 0;
+  const int num_oriented_cells = numOrientationCells(details);
   for(int cell=0; cell<num_oriented_cells; ++cell) {
-    const auto local_id = details.cell_local_ids[cell];
-    TEST_ASSERT(sameOrientation((*used)[local_id], (*expected)[local_id]));
-    if(not (*expected)[local_id].isAlignedToReference())
-      ++num_unaligned;
+    double x = 0., y = 0.;
+    for(int node=0; node<4; ++node) {
+      x += coords(cell,node,0) / 4.;
+      y += coords(cell,node,1) / 4.;
+    }
+    auto nodes = cellNodes(int(std::floor(x)), int(std::floor(y)));
+    const Kokkos::View<stk::mesh::EntityId*,Kokkos::HostSpace> node_view(nodes.data(), nodes.size());
+    const auto expected = edgeOrientations(Intrepid2::Orientation::getOrientation(quad_topology, node_view));
+
+    TEST_ASSERT(edgeOrientations((*orientations)[details.cell_local_ids[cell]]) == expected);
+    distinct.insert(expected);
   }
-  // A structured mesh gives every cell the same orientation, so the face check
-  // below cannot tell cell numberings apart; this check and the interface
-  // selection checks can
-  out << "cells not aligned to the reference orientation: " << num_unaligned
-      << " of " << num_oriented_cells << std::endl;
 }
 
 // On every face shared by two cells that have orientations (owned or ghost),
@@ -134,7 +185,7 @@ void checkFaceOrientations(const WorksetDetails & details,
   Kokkos::deep_copy(vectors,vectors_d);
 
   const auto & faces = details.getFaceConnectivity();
-  const int num_oriented_cells = details.numOwnedCells() + details.numGhostCells();
+  const int num_oriented_cells = numOrientationCells(details);
 
   int num_checked = 0;
   for(int face=0; face<faces.numSubcells(); ++face) {
@@ -165,12 +216,11 @@ void testLocalOrientations(const bool lazy,
 {
   LazyModeGuard guard(lazy);
   const auto mesh_dofs = buildMeshAndDOFs();
-  const auto topology = mesh_dofs.mesh->getCellTopology(element_block);
 
   const int workset_size = 4;
   std::map<std::string, WorksetNeeds> needs_map;
   auto & needs = needs_map[element_block];
-  needs.cellData = panzer::CellData(workset_size, topology);
+  needs.cellData = panzer::CellData(workset_size, Teuchos::rcp(new shards::CellTopology(quad_topology)));
   const auto int_rule = Teuchos::rcp(new panzer::IntegrationRule(2, needs.cellData));
   needs.int_rules.push_back(int_rule);
   needs.bases.push_back(Teuchos::rcp(new panzer::PureBasis(hdiv_basis.getType(), hdiv_basis.getOrder(), needs.cellData)));
@@ -189,6 +239,7 @@ void testLocalOrientations(const bool lazy,
   TEST_ASSERT(worksets->size() > 0);
 
   const panzer::IntegrationDescriptor integrator(*int_rule);
+  std::set<std::vector<int>> distinct;
   for(const auto & workset : *worksets) {
     if(workset.num_cells <= 0)
       continue;
@@ -204,7 +255,11 @@ void testLocalOrientations(const bool lazy,
 
     const auto & basis_values = workset.getBasisValues(hdiv_basis, integrator, lazy);
     TEST_ASSERT(basis_values.orientationsApplied());
+    checkCellOrientations(workset, distinct, out, success);
   }
+
+  // Make sure the cells checked do not all share one orientation
+  TEST_ASSERT(distinct.size() > 1);
 }
 
 // Partitioned worksets have ghost cells and must use one-ring orientations
@@ -257,7 +312,9 @@ void testPartitionedOrientations(const bool lazy,
 
   const auto & basis_values = workset.getBasisValues(hdiv_basis, integrator, lazy);
   TEST_ASSERT(basis_values.orientationsApplied());
-  checkCellOrientations(workset, mesh_dofs.dof_manager, out, success);
+  std::set<std::vector<int>> distinct;
+  checkCellOrientations(workset, distinct, out, success);
+  TEST_ASSERT(distinct.size() > 1);
   checkFaceOrientations(workset, basis_values, out, success);
 }
 
