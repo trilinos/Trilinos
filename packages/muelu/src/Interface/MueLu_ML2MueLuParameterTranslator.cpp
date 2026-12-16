@@ -567,7 +567,6 @@ Teuchos::RCP<Teuchos::ParameterList> ML2MueLuParameterTranslator::SetParameterLi
     // remove ParameterList specific information from result string
     std::stringstream valuess;
     valuess << paramListWithSubList.entry(param);
-    valuess << paramList.entry(param);
     std::string valuestr = valuess.str();
     replaceAll(valuestr, "[unused]", "");
     replaceAll(valuestr, "[default]", "");
