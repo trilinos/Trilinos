@@ -49,8 +49,7 @@ namespace
     const double absTol = 1e-12;
     
     const int polyOrder = 1;
-    const int meshWidth = 1;
-    
+
     auto fs = Intrepid2::FUNCTION_SPACE_HGRAD;
     
     auto lineBasis = Intrepid2::getLineBasis< Intrepid2::NodalBasisFamily<DeviceType> >(fs, polyOrder);
@@ -58,10 +57,8 @@ namespace
     int numFields_1D = lineBasis->getCardinality();
     
     int numFields = 1;
-    int numHypercubes = 1;
     for (int d=0; d<spaceDim; d++)
     {
-      numHypercubes *= meshWidth;
       numFields     *= numFields_1D;
     }
       
