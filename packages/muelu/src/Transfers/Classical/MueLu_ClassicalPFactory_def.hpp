@@ -121,7 +121,8 @@ void ClassicalPFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::BuildP(Level&
 
   // We begin by getting a MIS (from a graph coloring) and then at that point we need
   // to start generating entries for the prolongator.
-  RCP<const Matrix> A                              = Get<RCP<Matrix> >(fineLevel, "A");
+  RCP<const Matrix> A = Get<RCP<Matrix> >(fineLevel, "A");
+  TEUCHOS_TEST_FOR_EXCEPTION(A->getRowMap()->getComm()->getSize() > 1, Exceptions::RuntimeError, "MueLu::ClassicalPFactory::BuildP(): only supported in serial (i.e., comm->getSize() == 1).");
   RCP<const Map> ownedCoarseMap                    = Get<RCP<const Map> >(fineLevel, "CoarseMap");
   RCP<const LocalOrdinalVector> owned_fc_splitting = Get<RCP<LocalOrdinalVector> >(fineLevel, "FC Splitting");
   using LWGraphDevice                              = MueLu::LWGraph_kokkos<LocalOrdinal, GlobalOrdinal, Node>;

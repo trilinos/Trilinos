@@ -673,12 +673,13 @@ ELSE()
   )
 ENDIF()
 
-MUELU_ADD_SERIAL_AND_MPI_TEST(
+TRIBITS_ADD_TEST(
   Driver
   NAME "ClassicalDLapDlump"
   ARGS "--xml=RSamgDLapDLump.xml --its=80 --matrixType=HexFEM_LapStiff --nx=50 --ny=40 --nz=10   --stretchx=.013 --stretchy=.94 --stretchz=.97  --tol=1e-6 "
-  NUM_MPI_PROCS 4
+  NUM_MPI_PROCS 1
   COMM serial mpi
+  RUN_SERIAL
   PASS_REGULAR_EXPRESSION "Belos converged"
 )
 
