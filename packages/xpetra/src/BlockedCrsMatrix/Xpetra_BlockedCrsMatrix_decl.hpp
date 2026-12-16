@@ -524,9 +524,9 @@ class BlockedCrsMatrix : public Matrix<Scalar, LocalOrdinal, GlobalOrdinal, Node
   // void setMatrix(size_t r, size_t c, Teuchos::RCP<CrsMatrix> mat) {
   void setMatrix(size_t r, size_t c, Teuchos::RCP<Matrix> mat);
 
-  /// merge BlockedCrsMatrix blocks in a CrsMatrix
-  // NOTE: This is a rather expensive operation, since all blocks are copied
-  // into a new big CrsMatrix
+  /// Merges the blocks into one CrsMatrix on the full range and domain maps, with Xpetra-style global indices.
+  /// All blocks are copied (on the device) into the new matrix, which has the same column map as one filled with
+  /// insertGlobalValues and fillComplete. Every block row must be owned locally by the full range map.
   Teuchos::RCP<Matrix> Merge() const;
   //@}
 
@@ -551,24 +551,6 @@ class BlockedCrsMatrix : public Matrix<Scalar, LocalOrdinal, GlobalOrdinal, Node
                 MultiVector& R) const;
 
  private:
-  /** \name helper functions */
-  //@{
-
-  /// Add a Xpetra::CrsMatrix to another: B = B*scalarB + A*scalarA
-  /**
-   * Note, that this routine works only correctly if A only has entries which are empty (zero) in B.
-   * We use the insertGlobalValues routine for inserting the new values from A in B. The sumIntoGlobalValues
-   * routine is not implemented in Xpetra (and would not extend the graph of B for new entries).
-   * Here we need something to catch the exceptions of a future implementation of sumIntoGlobalValues that
-   * then adds the remaining new entries with insertGlobal Values.
-   *
-   * This routine is private and used only by Merge. Since the blocks in BlockedCrsMatrix are seperated,
-   * this routine works for merging a BlockedCrsMatrix.
-   */
-  void Add(const Matrix& A, const Scalar scalarA, Matrix& B, const Scalar scalarB) const;
-
-  //@}
-
   // Default view is created after fillComplete()
   // Because ColMap might not be available before fillComplete().
   void CreateDefaultView();
