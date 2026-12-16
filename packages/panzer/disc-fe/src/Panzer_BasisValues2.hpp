@@ -473,6 +473,9 @@ namespace panzer {
     // Orientations object
     std::vector<Intrepid2::Orientation>   orientations_;
 
+    // Device copy of orientations_, made once in setOrientations()
+    Kokkos::DynRankView<Intrepid2::Orientation,PHX::Device> device_orientations_;
+
     /// Used to check if arrays have been cached
     mutable bool basis_ref_scalar_evaluated_;
     mutable bool basis_scalar_evaluated_;
