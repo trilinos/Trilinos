@@ -33,6 +33,9 @@
 #include "Kokkos_UnorderedMap.hpp"
 #include "Kokkos_Sort.hpp"
 #include <vector>
+#include <climits>
+#include <limits>
+#include <type_traits>
 
 namespace Tpetra::Details {
 
@@ -620,24 +623,64 @@ int makeColMap(Teuchos::RCP<const Tpetra::Map<LO, GO, NT>>& colMap,
   // use the default memory space for HIP (HIPSpace). Using the default mem
   // space is fine for all other backends too. This bitset type is only used
   // in this function so it won't cause type mismatches.
-  using bitset_t        = Kokkos::Bitset<typename exec_space::memory_space>;
-  using const_bitset_t  = Kokkos::ConstBitset<typename exec_space::memory_space>;
-  using GOView          = Kokkos::View<GO*, memory_space>;
-  GO nentries           = gids.extent(0);
-  GO minGID             = Teuchos::OrdinalTraits<GO>::max();
-  GO maxGID             = 0;
-  using MinMaxValue     = typename Kokkos::MinMax<GO>::value_type;
-  MinMaxValue minMaxGID = {minGID, maxGID};
-  Kokkos::parallel_reduce(RangePolicy<exec_space>(0, nentries),
-                          MinMaxReduceFunctor<GO, memory_space>(gids),
-                          Kokkos::MinMax<GO>(minMaxGID));
-  minGID = minMaxGID.min_val;
-  maxGID = minMaxGID.max_val;
-  // Now, know the full range of input GIDs.
-  // Determine the set of GIDs in the column map using a dense bitset, which corresponds to the range [minGID, maxGID]
-  bitset_t presentGIDs(maxGID - minGID + 1);
-  Kokkos::parallel_for(RangePolicy<exec_space>(0, nentries), GatherPresentEntries<GOView, bitset_t>(minGID, gids, presentGIDs));
-  const_bitset_t constPresentGIDs(presentGIDs);
+  using bitset_t       = Kokkos::Bitset<typename exec_space::memory_space>;
+  using const_bitset_t = Kokkos::ConstBitset<typename exec_space::memory_space>;
+  using GOView         = Kokkos::View<GO*, memory_space>;
+  using UGO            = std::make_unsigned_t<GO>;
+  const exec_space exec;
+  const size_t nentries = gids.extent(0);
+
+  // The distinct input GIDs, in increasing order.
+  GOView present;
+  if (nentries > 0) {
+    using MinMaxValue     = typename Kokkos::MinMax<GO>::value_type;
+    MinMaxValue minMaxGID = {Teuchos::OrdinalTraits<GO>::max(), 0};
+    Kokkos::parallel_reduce(RangePolicy<exec_space>(exec, 0, nentries),
+                            MinMaxReduceFunctor<GO, memory_space>(gids),
+                            Kokkos::MinMax<GO>(minMaxGID));
+    const GO minGID = minMaxGID.min_val;
+    const GO maxGID = minMaxGID.max_val;
+    // maxGID - minGID, without overflow
+    const UGO span = static_cast<UGO>(maxGID) - static_cast<UGO>(minGID);
+
+    // A dense bitset over [minGID, maxGID] is the fastest way to find them, but Kokkos::Bitset has 32-bit indices, and
+    // the range can be as large as the global number of GIDs. Use it only if its indices fit and it takes no more
+    // memory than the sorted copy of the input GIDs used otherwise.
+    const bool useBitset = span < static_cast<UGO>(std::numeric_limits<unsigned>::max()) &&
+                           span / (CHAR_BIT * sizeof(GO)) < static_cast<UGO>(nentries);
+    if (useBitset) {
+      bitset_t presentGIDs(static_cast<unsigned>(span) + 1);
+      Kokkos::parallel_for(RangePolicy<exec_space>(exec, 0, nentries), GatherPresentEntries<GOView, bitset_t>(minGID, gids, presentGIDs));
+      const_bitset_t constPresentGIDs(presentGIDs);
+      present = GOView(Kokkos::view_alloc(Kokkos::WithoutInitializing, "present GIDs"), constPresentGIDs.count());
+      Kokkos::parallel_scan(
+          RangePolicy<exec_space>(exec, 0, constPresentGIDs.size()), KOKKOS_LAMBDA(const size_t i, size_t& k, const bool finalPass) {
+            if (constPresentGIDs.test(i)) {
+              if (finalPass) present(k) = minGID + static_cast<GO>(i);
+              ++k;
+            }
+          });
+    } else {
+      GOView sorted(Kokkos::view_alloc(Kokkos::WithoutInitializing, "sorted GIDs"), nentries);
+      Kokkos::deep_copy(exec, sorted, gids);
+      Kokkos::sort(exec, sorted);
+      size_t numPresent = 0;
+      Kokkos::parallel_reduce(
+          RangePolicy<exec_space>(exec, 0, nentries), KOKKOS_LAMBDA(const size_t i, size_t& count) {
+            if (i == 0 || sorted(i) != sorted(i - 1)) ++count;
+          },
+          numPresent);
+      present = GOView(Kokkos::view_alloc(Kokkos::WithoutInitializing, "present GIDs"), numPresent);
+      Kokkos::parallel_scan(
+          RangePolicy<exec_space>(exec, 0, nentries), KOKKOS_LAMBDA(const size_t i, size_t& k, const bool finalPass) {
+            if (i == 0 || sorted(i) != sorted(i - 1)) {
+              if (finalPass) present(k) = sorted(i);
+              ++k;
+            }
+          });
+    }
+  }
+
   // Get the set of local and remote GIDs on device
   Kokkos::View<bool*, memory_space> GIDisLocal("GIDisLocal", domMap->getLocalNumElements());
   auto localDomMap = domMap->getLocalMap();
@@ -645,32 +688,25 @@ int makeColMap(Teuchos::RCP<const Tpetra::Map<LO, GO, NT>>& colMap,
   GO numLocalColGIDs = 0;
   const auto LINV    = ::Tpetra::Details::OrdinalTraits<LO>::invalid();
   Kokkos::parallel_reduce(
-      RangePolicy<exec_space>(0, constPresentGIDs.size()), KOKKOS_LAMBDA(const GO i, GO& lcount) {
-    if (constPresentGIDs.test(i)) {
-      auto gid      = i + minGID;
-      auto lid      = localDomMap.getLocalElement(gid);
-      bool isRemote = (lid == LINV);
-      if (!isRemote) {
-        GIDisLocal(lid) = true;
-        lcount++;
-      }
-    } }, numLocalColGIDs);
+      RangePolicy<exec_space>(exec, 0, present.extent(0)), KOKKOS_LAMBDA(const size_t i, GO& lcount) {
+        const auto lid = localDomMap.getLocalElement(present(i));
+        if (lid != LINV) {
+          GIDisLocal(lid) = true;
+          lcount++;
+        }
+      },
+      numLocalColGIDs);
 
-  GO numRemoteColGIDs = constPresentGIDs.count() - numLocalColGIDs;
-  auto RemoteGIDs     = Kokkos::View<GO*, memory_space>("RemoteGIDs", numRemoteColGIDs);
+  const GO numRemoteColGIDs = static_cast<GO>(present.extent(0)) - numLocalColGIDs;
+  auto RemoteGIDs           = Kokkos::View<GO*, memory_space>("RemoteGIDs", numRemoteColGIDs);
 
   Kokkos::parallel_scan(
-      RangePolicy<exec_space>(0, constPresentGIDs.size()), KOKKOS_LAMBDA(const GO i, GO& lcount, const bool finalPass) {
-    if (constPresentGIDs.test(i)) {
-      auto gid = i+minGID;
-      bool isRemote = (localDomMap.getLocalElement(gid) == LINV);
-      if (isRemote) {
-        if (finalPass) {
-          RemoteGIDs(lcount) = gid;
+      RangePolicy<exec_space>(exec, 0, present.extent(0)), KOKKOS_LAMBDA(const size_t i, GO& lcount, const bool finalPass) {
+        if (localDomMap.getLocalElement(present(i)) == LINV) {
+          if (finalPass) RemoteGIDs(lcount) = present(i);
+          lcount++;
         }
-        lcount++;
-      }
-    } });
+      });
 
   // remotePIDs will be discarded in this version of makeColMap
   Array<int> remotePIDs;
