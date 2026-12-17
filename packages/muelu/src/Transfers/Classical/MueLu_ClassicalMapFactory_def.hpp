@@ -100,7 +100,7 @@ void ClassicalMapFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::Build(Level
 
   // Switch to Zoltan2 if we're parallel and Tpetra (and not file)
 #ifdef HAVE_MUELU_ZOLTAN2
-  int numProcs                         = A->getRowMap()->getComm()->getSize();
+  int numProcs = A->getRowMap()->getComm()->getSize();
   if (coloringAlgo != "file" && numProcs > 1 && graphLib == Xpetra::UseTpetra)
     coloringAlgo = "Zoltan2";
 #endif
