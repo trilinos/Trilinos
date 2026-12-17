@@ -118,7 +118,7 @@ void StructuredAggregationFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   FactoryMonitor m(*this, "Build", currentLevel);
 
   RCP<Teuchos::FancyOStream> out;
-  if (const char* dbg = std::getenv("MUELU_STRUCTUREDAGGREGATION_DEBUG")) {
+  if (std::getenv("MUELU_STRUCTUREDAGGREGATION_DEBUG") != nullptr) {
     out = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
     out->setShowAllFrontMatter(false).setShowProcRank(true);
   } else {

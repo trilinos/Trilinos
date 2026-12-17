@@ -64,7 +64,6 @@ buildStructuredProblem(const std::string& matrixType,
   using GO                    = GlobalOrdinal;
   using NO                    = Node;
   using Map                   = Xpetra::Map<LO, GO, NO>;
-  using Matrix                = Xpetra::Matrix<SC, LO, GO, NO>;
   using CrsMatrixWrap         = Xpetra::CrsMatrixWrap<SC, LO, GO, NO>;
   using MultiVector           = Xpetra::MultiVector<SC, LO, GO, NO>;
   using RealValuedMultiVector = typename StructuredProblemData<SC, LO, GO, NO>::RealValuedMultiVector;

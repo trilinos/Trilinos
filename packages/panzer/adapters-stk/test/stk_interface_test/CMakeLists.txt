@@ -12,6 +12,13 @@ TRIBITS_ADD_EXECUTABLE_AND_TEST(
   )
 
 TRIBITS_ADD_EXECUTABLE_AND_TEST(
+  tPeriodicMatchConditions
+  SOURCES tPeriodicMatchConditions.cpp ${UNIT_TEST_DRIVER}
+  NUM_MPI_PROCS 1
+  COMM serial mpi
+  )
+
+TRIBITS_ADD_EXECUTABLE_AND_TEST(
   tLineMeshFactory
   SOURCES tLineMeshFactory.cpp ${UNIT_TEST_DRIVER}
   NUM_MPI_PROCS 2

@@ -21,8 +21,6 @@ using Teuchos::RCP;
 using Teuchos::Comm;
 using Teuchos::Array;
 
-typedef Zoltan2::BasicUserTypes<zscalar_t, zlno_t, zgno_t> userTypes_t;
-
 int checkBasicCoordinate(
   Zoltan2::BasicVectorAdapter<userTypes_t> *ia, 
   int len, int glen, zgno_t *ids,

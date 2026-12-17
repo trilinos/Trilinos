@@ -23,7 +23,7 @@ void FAD::error(const char *msg) {
   std::cout << msg << std::endl;
 }
 
-namespace {
+namespace state {
   double xi[3], xj[3], pa[4], f[3], delr[3];
 }
 
@@ -51,20 +51,20 @@ lj(const T xi[], const double xj[], T& energy) {
   T delr2 = vec3_distsq(xi,xj);
   T delr_2 = 1.0/delr2;
   T delr_6 = delr_2*delr_2*delr_2;
-  energy = (pa[1]*delr_6 - pa[2])*delr_6 - pa[3];
+  energy = (state::pa[1]*delr_6 - state::pa[2])*delr_6 - state::pa[3];
 }
 
 inline void
 lj_and_grad(const double xi[], const double xj[], double& energy,
       double f[]) {
-  double delr2 = vec3_distsq(xi,xj,delr);
+  double delr2 = vec3_distsq(xi,xj,state::delr);
   double delr_2 = 1.0/delr2;
   double delr_6 = delr_2*delr_2*delr_2;
-  energy = (pa[1]*delr_6 - pa[2])*delr_6 - pa[3];
-  double tmp = (-12.0*pa[1]*delr_6 - 6.0*pa[2])*delr_6*delr_2;
-  f[0] = delr[0]*tmp;
-  f[1] = delr[1]*tmp;
-  f[2] = delr[2]*tmp;
+  energy = (state::pa[1]*delr_6 - state::pa[2])*delr_6 - state::pa[3];
+  double tmp = (-12.0*state::pa[1]*delr_6 - 6.0*state::pa[2])*delr_6*delr_2;
+  f[0] = state::delr[0]*tmp;
+  f[1] = state::delr[1]*tmp;
+  f[2] = state::delr[2]*tmp;
 }
 
 template <typename FadType>
@@ -75,16 +75,16 @@ do_time(int nloop)
   FadType xi_fad[3], energy;
 
   for (int i=0; i<3; i++) {
-    xi_fad[i] = FadType(3, i, xi[i]);
+    xi_fad[i] = FadType(3, i, state::xi[i]);
   }
 
   timer.start(true);
   for (int j=0; j<nloop; j++) {
 
-    lj(xi_fad, xj, energy);
+    lj(xi_fad, state::xj, energy);
 
     for (int i=0; i<3; i++)
-      f[i] += -energy.fastAccessDx(i);
+      state::f[i] += -energy.fastAccessDx(i);
   }
   timer.stop();
 
@@ -100,10 +100,10 @@ do_time_analytic(int nloop)
   timer.start(true);
   for (int j=0; j<nloop; j++) {
 
-    lj_and_grad(xi, xj, energy, ff);
+    lj_and_grad(state::xi, state::xj, energy, ff);
 
     for (int i=0; i<3; i++)
-      f[i] += -ff[i];
+      state::f[i] += -ff[i];
 
   }
   timer.stop();
@@ -137,11 +137,11 @@ int main(int argc, char* argv[]) {
 
     Sacado::Random<double> urand(0.0, 1.0);
     for (int i=0; i<3; i++) {
-      xi[i] = urand.number();
-      xj[i] = urand.number();
-      pa[i] = urand.number();
+      state::xi[i] = urand.number();
+      state::xj[i] = urand.number();
+      state::pa[i] = urand.number();
     }
-    pa[3] = urand.number();
+    state::pa[3] = urand.number();
 
     ta = do_time_analytic(nloop);
     std::cout << "Analytic:  " << std::setw(w) << ta << std::endl;

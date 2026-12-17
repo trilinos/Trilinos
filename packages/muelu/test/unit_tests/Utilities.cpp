@@ -122,8 +122,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Utilities, GetDiagonalInverse, Scalar, LocalOr
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
 
-  typedef typename Teuchos::ScalarTraits<Scalar> TST;
-
   RCP<const Teuchos::Comm<int>> comm = TestHelpers::Parameters::getDefaultComm();
 
   Xpetra::UnderlyingLib lib = TestHelpers::Parameters::getLib();
@@ -339,7 +337,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Utilities, GetLumpedDiagonal, Scalar, LocalOrd
   const Scalar ten   = four + four + two;
 
   {
-    using size_type = typename ArrayRCP<size_t>::size_type;
     ArrayRCP<size_t> row_ptr;
     ArrayRCP<LocalOrdinal> colInds;
     ArrayRCP<Scalar> values;
@@ -499,8 +496,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Utilities, GetInverse, Scalar, LocalOrdinal, G
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
 
-  typedef typename Teuchos::ScalarTraits<Scalar> TST;
-
   RCP<const Teuchos::Comm<int>> comm = TestHelpers::Parameters::getDefaultComm();
 
   Xpetra::UnderlyingLib lib = TestHelpers::Parameters::getLib();
@@ -532,7 +527,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Utilities, GetThresholdedMatrix, Scalar, Local
 
   using TST            = Teuchos::ScalarTraits<SC>;
   using magnitude_type = typename TST::magnitudeType;
-  using TMT            = Teuchos::ScalarTraits<magnitude_type>;
 
   RCP<const Teuchos::Comm<int>> comm = Parameters::getDefaultComm();
   Xpetra::UnderlyingLib lib          = MueLuTests::TestHelpers::Parameters::getLib();
@@ -558,9 +552,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Utilities, GetThresholdedGraph, Scalar, LocalO
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
 
-  using TST            = Teuchos::ScalarTraits<SC>;
-  using magnitude_type = typename TST::magnitudeType;
-  using TMT            = Teuchos::ScalarTraits<magnitude_type>;
+  using TST = Teuchos::ScalarTraits<SC>;
 
   RCP<const Teuchos::Comm<int>> comm = Parameters::getDefaultComm();
   Xpetra::UnderlyingLib lib          = MueLuTests::TestHelpers::Parameters::getLib();

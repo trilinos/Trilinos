@@ -308,6 +308,7 @@ public:
     }
 #endif
 #else
+    // Run on Host (if not CUDA or HIP)
     const value_type zero(0);
     auto h_w = Kokkos::create_mirror_view_and_copy(host_memory_space(), ((_nlvls-1-lvl)%2 == 0 ? t : w));
     auto h_t = Kokkos::create_mirror_view(host_memory_space(), ((_nlvls-1-lvl)%2 == 0 ? w : t));
@@ -485,6 +486,7 @@ public:
     }
 #endif
 #else
+    // Run on Host (if not CUDA or HIP)
     const value_type zero(0);
     auto h_w = Kokkos::create_mirror_view_and_copy(host_memory_space(), (lvl%2 == 0 ? t : w));
     auto h_t = Kokkos::create_mirror_view(host_memory_space(), (lvl%2 == 0 ? w : t));
@@ -529,7 +531,10 @@ public:
       printf("LevelSetTools:releaseCRS\n");
       printf("========================\n");
       printf(" Have%s been extracted\n", (_is_spmv_extracted == 0 ?  " not" : ""));
-      if (release_all) printf(" Release all\n");
+      if (release_all) {
+        if (_is_spmv_extracted != 0) printf(" Release all\n");
+        else printf(" No need to release all\n");
+      }
       printf("\n"); fflush(stdout);
     }
     if(_is_spmv_extracted != 0) {

@@ -387,8 +387,6 @@ gatherCrsMatrixAndMultiVector(LO& errCode,
   return std::make_pair(A_gathered, B_gathered);
 }
 
-using host_device_type = Kokkos::Device<Kokkos::DefaultHostExecutionSpace, Kokkos::HostSpace>;
-
 template <class SC = Tpetra::MultiVector<>::scalar_type,
           class LO = Tpetra::MultiVector<>::local_ordinal_type,
           class GO = Tpetra::MultiVector<>::global_ordinal_type,
@@ -396,7 +394,7 @@ template <class SC = Tpetra::MultiVector<>::scalar_type,
 using HostDenseMatrix =
     Kokkos::View<typename Tpetra::MultiVector<SC, LO, GO, NT>::impl_scalar_type**,
                  Kokkos::LayoutLeft,
-                 host_device_type>;
+                 Kokkos::Device<Kokkos::DefaultHostExecutionSpace, Kokkos::HostSpace>>;
 
 template <class SC, class LO, class GO, class NT>
 HostDenseMatrix<SC, LO, GO, NT>

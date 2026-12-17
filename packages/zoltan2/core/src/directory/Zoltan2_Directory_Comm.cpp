@@ -923,10 +923,10 @@ int Zoltan2_Directory_Comm::do_all_to_all(
   for (int i=0; i <nSendMsgs; i++) {
     nSendItems += plan->lengths_to[i];
   }
-  int nRecvItems = 0;
-  for (int i=0; i <nRecvMsgs; i++) {
-    nRecvItems += plan->lengths_from[i];
-  }
+  // int nRecvItems = 0;
+  // for (int i=0; i <nRecvMsgs; i++) {
+  //   nRecvItems += plan->lengths_from[i];
+  // }
 
   int nprocs = plan->comm->getSize();
 

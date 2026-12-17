@@ -2242,7 +2242,7 @@ void ModelEvaluatorBase::OutArgs<Scalar>::describe(
   typedef ModelEvaluatorBase MEB;
   typedef MEB::Derivative<Scalar> Deriv;
 
-  if( verbLevel == Teuchos::VERB_NONE && verbLevel == Teuchos::VERB_DEFAULT )
+  if( verbLevel == Teuchos::VERB_NONE || verbLevel == Teuchos::VERB_DEFAULT )
     return;
 
   RCP<Teuchos::FancyOStream>

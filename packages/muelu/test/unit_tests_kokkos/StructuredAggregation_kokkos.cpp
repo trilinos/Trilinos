@@ -32,7 +32,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(StructuredAggregation_kokkos, CreateCrsGraphCo
   typedef typename Teuchos::ScalarTraits<SC>::magnitudeType real_type;
   typedef typename Xpetra::MultiVector<real_type, LO, GO, NO> RealValuedMultiVector;
 
-  typedef Teuchos::ScalarTraits<Scalar> TST;
   typedef TestHelpers_kokkos::TestFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> test_factory;
 
   out << "version: " << MueLu::Version() << std::endl;
@@ -112,7 +111,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(StructuredAggregation_kokkos, CreateCrsGraphLi
   typedef typename Teuchos::ScalarTraits<SC>::magnitudeType real_type;
   typedef typename Xpetra::MultiVector<real_type, LO, GO, NO> RealValuedMultiVector;
 
-  typedef Teuchos::ScalarTraits<Scalar> TST;
   typedef TestHelpers_kokkos::TestFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> test_factory;
 
   out << "version: " << MueLu::Version() << std::endl;

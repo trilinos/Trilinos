@@ -44,6 +44,25 @@ fillLocalCellIDs(const Teuchos::RCP<const Teuchos::Comm<int>> & comm,
                  PHX::View<panzer::GlobalOrdinal*> & ghost_cells,
                  PHX::View<panzer::GlobalOrdinal*> & virtual_cells);
 
+/** \brief Get the owned and ghost global cell ids for this process, and the nodes of the owned cells
+ *
+ * Same as fillLocalCellIDs, but without virtual cells, which are expensive to build.
+ *
+ * \note This is a collective call over processors
+ *
+ * \param[in] comm Comm for global sync calls
+ * \param[in] conn Connectivity manager
+ * \param[out] owned_cells Will be filled with owned cell global indexes. These are cells owned by this process.
+ * \param[out] ghost_cells Will be filled with ghost cell global indexes. These are halo cells owned by other processors.
+ * \param[out] owned_cell_to_nodes Will be filled with the global node indexes of each owned cell, indexed by local cell id.
+ */
+void
+fillOwnedAndGhostCellIDs(const Teuchos::RCP<const Teuchos::Comm<int>> & comm,
+                         panzer::ConnManager & conn,
+                         PHX::View<panzer::GlobalOrdinal*> & owned_cells,
+                         PHX::View<panzer::GlobalOrdinal*> & ghost_cells,
+                         PHX::View<panzer::GlobalOrdinal**> & owned_cell_to_nodes);
+
 /** Create a set of partitions given a descriptor containing:
  * 1) Volume worksets
  *  - Element Block Name

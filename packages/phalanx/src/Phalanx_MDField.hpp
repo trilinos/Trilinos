@@ -759,11 +759,11 @@ namespace PHX {
 
   /// \brief free function to allow one to pass in a kokkos view or MDField and get out a view
   template <typename ...Args>
-  const auto as_view(const Kokkos::View<Args...> &a) { return a; }
+  auto as_view(const Kokkos::View<Args...> &a) { return a; }
   template <typename ...Args>
-  const auto as_view(const Kokkos::DynRankView<Args...> &a) { return a; }
+  auto as_view(const Kokkos::DynRankView<Args...> &a) { return a; }
   template <typename ...Args>
-  const auto as_view(const PHX::MDField<Args...> &a) { return a.get_static_view(); }
+  auto as_view(const PHX::MDField<Args...> &a) { return a.get_static_view(); }
 
 }
 

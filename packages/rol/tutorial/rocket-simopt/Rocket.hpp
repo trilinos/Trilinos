@@ -29,7 +29,8 @@ private:
   using V = ROL::Vector<double>;
 
   int N;
-  double T, dt, mt;
+  double T, dt;
+  [[maybe_unused]] double mt;
   double htarg, alpha;
   const ROL::Ptr<const V>  w; // Trapezoidal weights
 
@@ -77,7 +78,9 @@ private:
   using V = ROL::Vector<double>;
 
   int N;
-  double T, dt, gdt, mt, mf, ve;
+  double T, dt, gdt, mt;
+  [[maybe_unused]] double mf;
+  double ve;
 
   std::vector<double> mass;
 

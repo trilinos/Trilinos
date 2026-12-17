@@ -13,7 +13,6 @@
 #include "Panzer_GlobalIndexer.hpp"
 #include "Panzer_ConnManager.hpp"
 #include "PanzerDiscFE_config.hpp"
-#include "Panzer_NodalFieldPattern.hpp"
 #include "Panzer_LocalPartitioningUtilities.hpp"
 #include "Panzer_NodeType.hpp"
 #include "Tpetra_Import.hpp"
@@ -33,11 +32,12 @@ buildIntrepidOrientation(const Teuchos::RCP<const Teuchos::Comm<int>> & comm,
   using MVector = Tpetra::MultiVector<panzer::GlobalOrdinal, panzer::LocalOrdinal, panzer::GlobalOrdinal, panzer::TpetraNodeType>;
   using Map = Tpetra::Map<panzer::LocalOrdinal,panzer::GlobalOrdinal,panzer::TpetraNodeType>;
   using Importer = Tpetra::Import<panzer::LocalOrdinal,panzer::GlobalOrdinal,panzer::TpetraNodeType>;
-  using NodeView = Kokkos::View<panzer::GlobalOrdinal*, Kokkos::DefaultHostExecutionSpace>;
 
-  // First we need to build the indexing scheme
-  PHX::View<panzer::GlobalOrdinal*> owned_cells, ghost_cells, virtual_cells;
-  fillLocalCellIDs(comm, conn, owned_cells, ghost_cells, virtual_cells);
+  // First we need to build the indexing scheme. Virtual cells have no
+  // orientations, so skip them.
+  PHX::View<panzer::GlobalOrdinal*> owned_cells, ghost_cells;
+  PHX::View<panzer::GlobalOrdinal**> owned_cell_to_nodes;
+  fillOwnedAndGhostCellIDs(comm, conn, owned_cells, ghost_cells, owned_cell_to_nodes);
 
   // Build a map and importer for syncing the nodal connectivity
   auto owned_cell_map = Teuchos::rcp(new Map(Teuchos::OrdinalTraits<Tpetra::global_size_t>::invalid(),owned_cells,0,comm));
@@ -72,13 +72,13 @@ buildIntrepidOrientation(const Teuchos::RCP<const Teuchos::Comm<int>> & comm,
   auto owned_nodes_vector = Teuchos::rcp(new MVector(owned_cell_map,num_nodes_per_cell));
   auto ghost_nodes_vector = Teuchos::rcp(new MVector(ghost_cell_map,num_nodes_per_cell));
 
-  // Make sure the conn is setup for a nodal connectivity
-  panzer::NodalFieldPattern pattern(topology);
-  conn.buildConnectivity(pattern);
+  // Global node ids of the owned cells
   // TODO BWR see the note in IntrepidOrientation which muses on using the base topology (or at least the VERTICES, as requested by the intrepid call)
+  const auto owned_nodes = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), owned_cell_to_nodes);
 
   const int num_owned_cells = owned_cells.extent(0);
   const int num_ghost_cells = ghost_cells.extent(0);
+  TEUCHOS_ASSERT(num_owned_cells == 0 or static_cast<int>(owned_nodes.extent(1)) == num_nodes_per_cell);
 
   // Initialize the orientations vector
   orientations.clear();
@@ -87,37 +87,23 @@ buildIntrepidOrientation(const Teuchos::RCP<const Teuchos::Comm<int>> & comm,
   // Fill the owned vector with the nodal connectivity of the cells on this processor
   {
     auto vector_view = owned_nodes_vector->getLocalViewHost(Tpetra::Access::OverwriteAll);
-    for(int cell=0; cell<owned_cells.extent_int(0); ++cell){
-      const GlobalOrdinal * nodes = conn.getConnectivity(cell);
+    for(int cell=0; cell<num_owned_cells; ++cell)
       for(int node=0; node<num_nodes_per_cell; ++node)
-        vector_view(cell,node) = nodes[node];
-    }
+        vector_view(cell,node) = owned_nodes(cell,node);
   }
 
   // Import into the ghost vector
   ghost_nodes_vector->doImport(*owned_nodes_vector,*importer,Tpetra::CombineMode::REPLACE);
 
   // Add owned orientations
-  {
-    auto vector_view = owned_nodes_vector->getLocalViewHost(Tpetra::Access::ReadOnly);
-    for(int cell=0; cell<num_owned_cells; ++cell){
-      NodeView nodes("nodes",num_nodes_per_cell);
-      for(int node=0; node<num_nodes_per_cell; ++node)
-        nodes(node) = vector_view(cell,node);
-      orientations[cell] = Intrepid2::Orientation::getOrientation(topology, nodes);
-    }
-  }
+  for(int cell=0; cell<num_owned_cells; ++cell)
+    orientations[cell] = Intrepid2::Orientation::getOrientation(topology, Kokkos::subview(owned_nodes, cell, Kokkos::ALL()));
 
   // Add ghost orientations
   {
     auto vector_view = ghost_nodes_vector->getLocalViewHost(Tpetra::Access::ReadOnly);
-    for(int ghost_cell=0; ghost_cell<num_ghost_cells; ++ghost_cell){
-      const int cell = num_owned_cells + ghost_cell;
-      NodeView nodes("nodes",num_nodes_per_cell);
-      for(int node=0; node<num_nodes_per_cell; ++node)
-        nodes(node) = vector_view(ghost_cell,node);
-      orientations[cell] = Intrepid2::Orientation::getOrientation(topology, nodes);
-    }
+    for(int ghost_cell=0; ghost_cell<num_ghost_cells; ++ghost_cell)
+      orientations[num_owned_cells + ghost_cell] = Intrepid2::Orientation::getOrientation(topology, Kokkos::subview(vector_view, ghost_cell, Kokkos::ALL()));
   }
 
 }
@@ -147,7 +133,22 @@ buildIntrepidOrientation(const Teuchos::RCP<const GlobalIndexer> globalIndexer)
 OrientationsInterface::
 OrientationsInterface(const Teuchos::RCP<const panzer::GlobalIndexer> & indexer)
 {
+  PANZER_FUNC_TIME_MONITOR_DIFF("panzer::OrientationsInterface::OrientationsInterface(indexer)",orientations_interface_ctor);
   orientations_ = buildIntrepidOrientation(indexer);
+}
+
+OrientationsInterface::
+OrientationsInterface(PrecomputedTag, const Teuchos::RCP<const std::vector<Intrepid2::Orientation>> & orientations)
+  : orientations_(orientations)
+{
+  TEUCHOS_ASSERT(not orientations_.is_null());
+}
+
+Teuchos::RCP<const OrientationsInterface>
+OrientationsInterface::
+fromOrientations(const Teuchos::RCP<const std::vector<Intrepid2::Orientation>> & orientations)
+{
+  return Teuchos::rcp(new OrientationsInterface(PrecomputedTag(), orientations));
 }
 
 

@@ -736,9 +736,9 @@ void RILUK<MatrixType>::
     Teuchos::rcp_const_cast<crs_graph_type>(crsMat->getCrsGraph())->computeGlobalConstants();
 
   size_t NumIn = 0, NumL = 0, NumU = 0;
-  bool DiagFound         = false;
-  size_t NumNonzeroDiags = 0;
-  size_t MaxNumEntries   = A.getGlobalMaxNumRowEntries();
+  bool DiagFound = false;
+  // size_t NumNonzeroDiags = 0;
+  size_t MaxNumEntries = A.getGlobalMaxNumRowEntries();
 
   // Allocate temporary space for extracting the strictly
   // lower and upper parts of the matrix A.
@@ -817,7 +817,7 @@ void RILUK<MatrixType>::
     // Check in things for this row of L and U
 
     if (DiagFound) {
-      ++NumNonzeroDiags;
+      // ++NumNonzeroDiags;
     } else {
       DV(local_row) = Athresh_;
     }

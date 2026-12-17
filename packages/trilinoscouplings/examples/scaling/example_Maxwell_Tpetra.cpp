@@ -382,7 +382,7 @@ int body(int argc, char *argv[]) {
   // using IntrepidPoissonExample::setUpCommandLineArguments;
   using Teuchos::CommandLineProcessor;
 
-  int error = 0;
+  [[maybe_unused]] int error = 0;
   RCP<const Teuchos::Comm<int> > comm = Teuchos::DefaultComm<int>::getComm();
   int rank=comm->getRank();
   int numProcs=comm->getSize();
@@ -2094,12 +2094,10 @@ int body(int argc, char *argv[]) {
   {
     auto rhsV_data = rhsVector.getDataNonConst(0);
     auto rhsD_data = rhsDir.getDataNonConst(0);
-    int indbc=0;
     int indOwned=0;
     for (int i=0; i<numEdges; i++){
       if (edgeIsOwned[i]){
         if (edgeOnBoundary(i)){
-          indbc++;
           rhsV_data[indOwned]=bndyEdgeVal(bndyEdgeToEdge(i));
           rhsD_data[indOwned]=0.0;
         }

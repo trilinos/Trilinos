@@ -53,7 +53,7 @@ void lusolve_(HandleType& ahandle, ZRHSViewType& ZRHS, double *secs)
 
   double run_secs; // time (in secs) during which the prog ran
   double tsecs;    // intermediate storage of timing info
-  int totmem = 0;  // Initialize the total memory used
+  [[maybe_unused]] int totmem = 0;  // Initialize the total memory used
 
 #ifdef PRINT_STATUS
   printf("Rank %i -- lusolve_() Begin LU+Solve+Perm with blksz %d, value_type %s, execution_space %s, memory_space %s\n", ahandle.get_myrank(), blksz, typeid(value_type).name(), typeid(execution_space).name(), typeid(memory_space).name());

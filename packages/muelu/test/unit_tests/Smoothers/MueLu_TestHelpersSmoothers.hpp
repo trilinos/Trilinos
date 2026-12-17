@@ -166,7 +166,6 @@ void testDirectSolver(MueLu::SmootherPrototype<Scalar, LocalOrdinal, GlobalOrdin
                       Teuchos::FancyOStream& out, bool& success) {
 #include "MueLu_UseShortNames.hpp"
 
-  using ST             = Teuchos::ScalarTraits<SC>;
   using magnitude_type = typename Teuchos::ScalarTraits<SC>::magnitudeType;
   using MT             = Teuchos::ScalarTraits<magnitude_type>;
 

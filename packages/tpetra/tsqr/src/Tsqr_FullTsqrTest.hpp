@@ -344,7 +344,7 @@ class FullTsqrVerifier {
     using device_matrix_type =
         Kokkos::View<IST**, Kokkos::LayoutLeft>;
 
-    auto A_h      = getHostMatrixView(A_local.view());
+    // auto A_h      = getHostMatrixView(A_local.view());
     auto A_copy_h = getHostMatrixView(A_copy.view());
     auto Q_h      = getHostMatrixView(Q_local.view());
     device_matrix_type A_d;
@@ -862,9 +862,9 @@ class FullTsqrVerifier {
     using device_matrix_type =
         Kokkos::View<IST**, Kokkos::LayoutLeft>;
 
-    auto A_h      = getHostMatrixView(A_local.view());
+    // auto A_h      = getHostMatrixView(A_local.view());
     auto A_copy_h = getHostMatrixView(A_copy.view());
-    auto Q_h      = getHostMatrixView(Q_local.view());
+    // auto Q_h      = getHostMatrixView(Q_local.view());
     device_matrix_type A_d;
     device_matrix_type A_copy_d;
     device_matrix_type Q_d;

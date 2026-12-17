@@ -557,33 +557,49 @@ class SymmetrizeFunctor {
 
     bool hadOffdiagKeep = false;
     for (local_ordinal_type k = 0; k < row.length; ++k) {
-      if (results(offset + k) == KEEP) {
-        auto clid = row.colidx(k);
-        // record whether or not original row had a nonzero off-diagonal
-        if constexpr (weakWins && !offdiagNnzsCanBeReducedToZero) {
-          if (!hadOffdiagKeep && clid != rlid && results(offset + k) == KEEP) {
-            hadOffdiagKeep = true;
+      if constexpr (weakWins) {
+        if (results(offset + k) == KEEP) {
+          auto clid = row.colidx(k);
+          // record whether or not original row had a nonzero off-diagonal
+          if constexpr (weakWins && !offdiagNnzsCanBeReducedToZero) {
+            if (!hadOffdiagKeep && clid != rlid && results(offset + k) == KEEP) {
+              hadOffdiagKeep = true;
+            }
           }
-        }
-        if (clid >= A.numRows())
-          continue;
-        auto row2            = A.rowConst(clid);
-        const size_t offset2 = A.graph.row_map(clid);
-        for (local_ordinal_type k2 = 0; k2 < row2.length; ++k2) {
-          auto clid2 = row2.colidx(k2);
-          if (clid2 == rlid) {
-            if (results(offset2 + k2) == DROP) {
-              if constexpr (weakWins) {
+          if (clid >= A.numRows())
+            continue;
+          auto row2            = A.rowConst(clid);
+          const size_t offset2 = A.graph.row_map(clid);
+          for (local_ordinal_type k2 = 0; k2 < row2.length; ++k2) {
+            auto clid2 = row2.colidx(k2);
+            if (clid2 == rlid) {
+              if (results(offset2 + k2) == DROP) {
                 if constexpr (!offdiagNnzsCanBeReducedToZero) {
                   results(offset + k) = SYMDROP;
                 } else {
                   results(offset + k) = DROP;
                 }
-              } else {
-                results(offset2 + k2) = KEEP;
               }
+              break;
             }
-            break;
+          }
+        }
+      } else {
+        // strong wins
+        if (results(offset + k) == DROP) {
+          auto clid = row.colidx(k);
+          if (clid >= A.numRows())
+            continue;
+          auto row2            = A.rowConst(clid);
+          const size_t offset2 = A.graph.row_map(clid);
+          for (local_ordinal_type k2 = 0; k2 < row2.length; ++k2) {
+            auto clid2 = row2.colidx(k2);
+            if (clid2 == rlid) {
+              if (results(offset2 + k2) == KEEP) {
+                results(offset + k) = KEEP;
+              }
+              break;
+            }
           }
         }
       }

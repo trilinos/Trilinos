@@ -392,7 +392,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(SmootherFactory, Compilation, Scalar, LocalOrd
 #include <MueLu_UseShortNames.hpp>
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
-  typedef SmootherFactoryHelpers<SC, LO, GO, NO> SFH;
   SmootherFactory smooFact1(Teuchos::null);
   SmootherFactory smooFact2(Teuchos::null, Teuchos::null);
   smooFact1.SetSmootherPrototypes(Teuchos::null);

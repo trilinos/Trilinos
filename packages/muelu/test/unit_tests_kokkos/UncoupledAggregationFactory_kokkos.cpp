@@ -66,8 +66,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(UncoupledAggregationFactory, Build, Scalar, Lo
   galeriList.set("nx", nx);
   galeriList.set("ny", ny);
 
-  const GO nxx       = 200;
-  using test_factory = TestHelpers_kokkos::TestFactory<SC, LO, GO, NO>;
+  const GO nxx = 200;
   Teuchos::CommandLineProcessor clp(false);
   Galeri::Xpetra::Parameters<GO> matrixParameters(clp, 8748);  // manage parameters of the test case
   Xpetra::Parameters xpetraParameters(clp);                    // manage parameters of xpetra
@@ -111,8 +110,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(UncoupledAggregationFactory, Build_MIS2_Coarse
   galeriList.set("nx", nx);
   galeriList.set("ny", ny);
 
-  const GO nxx       = 200;
-  using test_factory = TestHelpers_kokkos::TestFactory<SC, LO, GO, NO>;
+  const GO nxx = 200;
   Teuchos::CommandLineProcessor clp(false);
   Galeri::Xpetra::Parameters<GO> matrixParameters(clp, 8748);  // manage parameters of the test case
   Xpetra::Parameters xpetraParameters(clp);                    // manage parameters of xpetra
@@ -158,8 +156,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(UncoupledAggregationFactory, Build_MIS2_Aggreg
   galeriList.set("nx", nx);
   galeriList.set("ny", ny);
 
-  const GO nxx       = 200;
-  using test_factory = TestHelpers_kokkos::TestFactory<SC, LO, GO, NO>;
+  const GO nxx = 200;
   Teuchos::CommandLineProcessor clp(false);
   Galeri::Xpetra::Parameters<GO> matrixParameters(clp, 8748);  // manage parameters of the test case
   Xpetra::Parameters xpetraParameters(clp);                    // manage parameters of xpetra

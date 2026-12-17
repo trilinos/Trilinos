@@ -141,10 +141,8 @@ LocalOrdinal checkAggregatesContiguous(MueLu::LWGraph_kokkos<LocalOrdinal, Globa
                                        MueLu::Aggregates<LocalOrdinal, GlobalOrdinal, Node> aggregates) {
   using LO              = LocalOrdinal;
   using GO              = GlobalOrdinal;
-  using Aggregates      = MueLu::Aggregates<LO, GO, Node>;
   using LWGraph_kokkos  = MueLu::LWGraph_kokkos<LO, GO, Node>;
   using execution_space = typename LWGraph_kokkos::execution_space;
-  using memory_space    = typename LWGraph_kokkos::memory_space;
   using device_type     = typename LWGraph_kokkos::device_type;
 
   const LO numNodes = graph.GetNodeNumVertices();
@@ -418,8 +416,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Aggregates_kokkos, DiscontiguousAggregates, Sc
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, NO);
   out << "version: " << MueLu::Version() << std::endl;
 
-  using device_type  = typename Aggregates::device_type;
-  using memory_space = typename device_type::memory_space;
+  using device_type = typename Aggregates::device_type;
 
   RCP<const Teuchos::Comm<int>> comm = TestHelpers_kokkos::Parameters::getDefaultComm();
   RCP<Matrix> A                      = TestHelpers_kokkos::TestFactory<SC, LO, GO, NO>::Build1DPoisson(3 * comm->getSize());

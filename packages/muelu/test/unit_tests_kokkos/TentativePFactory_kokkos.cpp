@@ -317,7 +317,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(TentativePFactory_kokkos, MakeTentativeUsingDe
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(SC, GO, NO);
 
-  using STS            = Teuchos::ScalarTraits<Scalar>;
   using magnitude_type = typename Teuchos::ScalarTraits<Scalar>::magnitudeType;
   using TMT            = Teuchos::ScalarTraits<magnitude_type>;
 

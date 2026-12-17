@@ -202,9 +202,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(VariableDofLaplacianFactory, VarLaplPtent, Sca
 
   GlobalOrdinal nx = 6, ny = 6;
 
-  typedef Xpetra::MultiVector<typename Teuchos::ScalarTraits<Scalar>::magnitudeType, LocalOrdinal, GlobalOrdinal, Node> mv_type_double;
-  typedef Xpetra::MultiVectorFactory<double, LocalOrdinal, GlobalOrdinal, Node> MVFactory_double;
-
   // Describes the initial layout of matrix rows across processors.
   Teuchos::ParameterList galeriList;
   galeriList.set("nx", nx);
@@ -234,7 +231,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(VariableDofLaplacianFactory, VarLaplPtent, Sca
   Teuchos::ArrayRCP<LocalOrdinal> dofPresent(A->getRowMap()->getLocalNumElements(), 1);
 
   // build hierarchy
-  typedef Teuchos::ScalarTraits<Scalar> TST;
   typedef TestHelpers::TestFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> test_factory;
 
   // generate laplacian matrix using level l

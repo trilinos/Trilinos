@@ -9,6 +9,7 @@ import questionary
 import argparse
 from shutil import which
 import os
+import sys
 from pprint import pformat
 import subprocess
 from github import Github
@@ -22,7 +23,8 @@ from tools import (is_valid_pr_number,
                    generate_package_enables,
                    image_available,
                    pull_image,
-                   launch_container)
+                   launch_container,
+                   ensure_podman_machine)
 import logging
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -77,6 +79,9 @@ logger.debug(f"container_engine_cmd = {container_engine_cmd}")
 if container_engine_cmd is None:
     logger.warning(f"No command \"{container_engine}\" in path. Aborting.")
     exit(1)
+# On Mac: make sure that we can get a running machine
+if container_engine == "podman" and sys.platform == "darwin":
+    ensure_podman_machine()
 
 ##################################################
 # Check that cmake is available
@@ -126,7 +131,7 @@ else:
         pr_number_default = None
     logger.debug(f"pr_number_default = {pr_number_default}")
 
-    pr_number = questionary.text("What is the number of the PR that should be reproduced?",
+    pr_number = questionary.text("What is the number of the PR that should be reproduced? (Use 0 for nightly/weekly builds.)",
                                  default=str(pr_number_default) if pr_number_default is not None else "",
                                  validate=is_valid_pr_number).ask()
     pr_number = convert_to_pr_number(pr_number)
@@ -160,66 +165,77 @@ else:
 dashboard_build_name = pr_builds[pr_build]["dashboard_build_name"]
 genconfig_build_id = pr_builds[pr_build]["genconfig_build_id"]
 cmake_extra_args = pr_builds[pr_build]["cmake_extra_args"]
+skipPackageEnables = pr_builds[pr_build]["skipPackageEnables"]
 logger.debug(f"image = {image}")
 logger.debug(f"tag = {tag}")
 logger.debug(f"genconfig_build_id = {genconfig_build_id}")
 logger.debug(f"cmake_extra_args = {cmake_extra_args}")
+logger.debug(f"skipPackageEnables = {skipPackageEnables}")
 
 ##################################################
 # Retrieve PR information from Github
 
-g = Github()
-repo = g.get_repo(repo)
-pr = repo.get_pull(pr_number)
-pr_head_ref = pr.head.ref
-logger.debug(f"pr.head.sha = {pr.head.sha}")
-logger.debug(f"pr.merge_commit_sha = {pr.merge_commit_sha}")
-pr_base_ref = pr.base.ref
-logger.debug(f"pr_base_ref = {pr_base_ref}")
+is_pr = pr_number > 0
 
-if pr.head.sha != local_git_sha:
-    do_continue = questionary.confirm(f"The current commit SHA {local_git_sha} of the local repo does not match the SHA {pr.head.sha} of the PR. This might not be a problem if you made additional local changes. Continue?", default=True).ask()
-    if not do_continue:
-        exit()
-else:
-    logger.debug("Local commit SHA matches PR.")
-g.close()
+if is_pr:
+    g = Github()
+    repo = g.get_repo(repo)
+    pr = repo.get_pull(pr_number)
+    pr_head_ref = pr.head.ref
+    logger.debug(f"pr.head.sha = {pr.head.sha}")
+    logger.debug(f"pr.merge_commit_sha = {pr.merge_commit_sha}")
+    pr_base_ref = pr.base.ref
+    logger.debug(f"pr_base_ref = {pr_base_ref}")
+
+    if pr.head.sha != local_git_sha:
+        do_continue = questionary.confirm(f"The current commit SHA {local_git_sha} of the local repo does not match the SHA {pr.head.sha} of the PR. This might not be a problem if you made additional local changes. Continue?", default=True).ask()
+        if not do_continue:
+            exit()
+    else:
+        logger.debug("Local commit SHA matches PR.")
+        g.close()
 
 ##################################################
 # Generate packageEnables.cmake
 
-packageEnablesFile = Path(".")/f'packageEnables-PR-{pr_number}.cmake'
-if packageEnablesFile.exists():
-    overwrite = questionary.confirm(f"File {packageEnablesFile} already exists. Overwrite?", default=True).ask()
-    if not overwrite:
-        questionary.print("Not overwriting file. Aborting.")
-        exit()
+if not skipPackageEnables:
+    packageEnablesFile = Path(".")/f'packageEnables-PR-{pr_number}.cmake'
+    if packageEnablesFile.exists():
+        overwrite = questionary.confirm(f"File {packageEnablesFile} already exists. Overwrite?", default=True).ask()
+        if not overwrite:
+            questionary.print("Not overwriting file. Aborting.")
+            exit()
 
-logger.debug("Fetching target branch")
-subprocess.run(["git", "fetch", remote, f"{pr_base_ref}:{pr_number}-target"],
-               capture_output=True, cwd=trilinos_source, universal_newlines=True)
-logger.debug("Fetching merge branch")
-subprocess.run(["git", "fetch", remote, f"refs/pull/{pr_number}/merge:{pr_number}-merge"],
-               capture_output=True, cwd=trilinos_source, universal_newlines=True)
+if is_pr:
+    logger.debug("Fetching target branch")
+    subprocess.run(["git", "fetch", remote, f"{pr_base_ref}:{pr_number}-target"],
+                   capture_output=True, cwd=trilinos_source, universal_newlines=True)
+    logger.debug("Fetching merge branch")
+    subprocess.run(["git", "fetch", remote, f"refs/pull/{pr_number}/merge:{pr_number}-merge"],
+                       capture_output=True, cwd=trilinos_source, universal_newlines=True)
 
-output = generate_package_enables(trilinos_source, packageEnablesFile, f"{pr_number}-target", f"{pr_number}-merge")
-if not packageEnablesFile.exists():
-    logger.info("Output from script that generates CMake fragment with package enables:\n"+output)
-    continueWithoutPackageEnables = questionary.confirm(f"No package enables generated. The PR might not have changed any packages. Continue anyway?", default=False).ask()
-    if not continueWithoutPackageEnables:
-        exit(1)
+if not skipPackageEnables:
+    output = generate_package_enables(trilinos_source, packageEnablesFile, f"{pr_number}-target", f"{pr_number}-merge")
+    if not packageEnablesFile.exists():
+        logger.info("Output from script that generates CMake fragment with package enables:\n"+output)
+        continueWithoutPackageEnables = questionary.confirm(f"No package enables generated. The PR might not have changed any packages. Continue anyway?", default=False).ask()
+        if not continueWithoutPackageEnables:
+            exit(1)
+    else:
+        with open(packageEnablesFile, 'r') as f:
+            packageEnables = f.readlines()
+        logger.debug(f"{packageEnablesFile}:" + ''.join(packageEnables))
 else:
-    with open(packageEnablesFile, 'r') as f:
-        packageEnables = f.readlines()
-    logger.debug(f"{packageEnablesFile}:" + ''.join(packageEnables))
+    packageEnablesFile = None
 
 ##################################################
 # Summary
 
-questionary.print(f"PR number:          {pr_number}")
-questionary.print(f"Title:              {pr.title}")
-questionary.print(f"Head ref:           {pr_head_ref}")
-questionary.print(f"Base ref:           {pr_base_ref}")
+if is_pr:
+    questionary.print(f"PR number:          {pr_number}")
+    questionary.print(f"Title:              {pr.title}")
+    questionary.print(f"Head ref:           {pr_head_ref}")
+    questionary.print(f"Base ref:           {pr_base_ref}")
 questionary.print(f"Build:              {pr_build}")
 questionary.print(f"CDash build name:   {dashboard_build_name}")
 questionary.print(f"Container image:    {image}:{tag}")

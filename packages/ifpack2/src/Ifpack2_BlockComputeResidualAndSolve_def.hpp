@@ -784,6 +784,6 @@ void ComputeResidualAndSolve<MatrixType, BlockTriDiContainerDetails::ImplSimdTag
 }  // namespace Ifpack2::BlockHelperDetails
 
 #define IFPACK2_BLOCKCOMPUTERESIDUALANDSOLVE_INSTANT(S, LO, GO, N) \
-  template class Ifpack2::BlockHelperDetails::ComputeResidualAndSolve<Tpetra::RowMatrix<S, LO, GO, N> >;
+  template struct Ifpack2::BlockHelperDetails::ComputeResidualAndSolve<Tpetra::RowMatrix<S, LO, GO, N> >;
 
 #endif

@@ -648,8 +648,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Aggregates, JustStructuredAggregationGlobal, S
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
   out << "version: " << MueLu::Version() << std::endl;
 
-  typedef typename Xpetra::MultiVector<typename Teuchos::ScalarTraits<Scalar>::magnitudeType, LO, GO, NO> xdMV;
-
   // Get MPI parameters
   RCP<const Teuchos::Comm<int>> comm = TestHelpers::Parameters::getDefaultComm();
   LO myRank                          = comm->getRank();
@@ -698,8 +696,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Aggregates, JustStructuredAggregationLocal, Sc
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
   out << "version: " << MueLu::Version() << std::endl;
-
-  typedef typename Xpetra::MultiVector<typename Teuchos::ScalarTraits<Scalar>::magnitudeType, LO, GO, NO> xdMV;
 
   // Get MPI parameter
   RCP<const Teuchos::Comm<int>> comm = TestHelpers::Parameters::getDefaultComm();

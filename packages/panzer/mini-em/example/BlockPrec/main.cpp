@@ -93,6 +93,8 @@ using mini_em::solverType, mini_em::AUGMENTATION, mini_em::MUELU, mini_em::CG, m
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class blockedLinObjFactory>
 int main_(int argc,char * argv[])
 {
+  // Reuse connectivity built more than once on the same mesh
+  panzer_stk::STKConnManager::cacheConnectivity();
 
   using Teuchos::RCP;
   using Teuchos::rcp;
@@ -784,6 +786,7 @@ int main_(int argc,char * argv[])
     Teuchos::TimeMonitor::summarize(*out,false,true,false,Teuchos::Union,"",true);
   }
 
+  panzer_stk::STKConnManager::clearCachedConnectivityData();
   return EXIT_SUCCESS;
 }
 

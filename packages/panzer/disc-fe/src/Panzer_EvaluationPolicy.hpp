@@ -58,8 +58,9 @@ namespace panzer {
   /**
    * \brief Set the CacheDependencies used by getters that do not take one.
    *
-   * This is a process-wide setting with a default of No. Set it at the start
-   * of a run, before any worksets or values are constructed.
+   * This is a process-wide setting with a default of Yes. Set it to No at the
+   * start of a run, before any worksets or values are constructed, to lower
+   * memory use at the cost of recomputing dependencies.
    */
   void setDefaultCacheDependencies(const CacheDependencies cache_dependencies);
 

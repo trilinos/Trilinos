@@ -123,8 +123,6 @@ private:
 #ifdef PANZER_HAVE_EPETRA_STACK
   Teuchos::RCP<Epetra_MultiVector> coordsVecEp_;
 #endif
-
-  bool returnTpetraObjects_;
 };
 
 }

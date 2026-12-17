@@ -57,7 +57,7 @@ void RegionRFactory_kokkos<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     Build(Level& fineLevel, Level& coarseLevel) const {
   // Set debug outputs based on environment variable
   RCP<Teuchos::FancyOStream> out;
-  if (const char* dbg = std::getenv("MUELU_REGIONRFACTORY_DEBUG")) {
+  if (std::getenv("MUELU_REGIONRFACTORY_DEBUG") != nullptr) {
     out = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
     out->setShowAllFrontMatter(false).setShowProcRank(true);
   } else {
@@ -170,7 +170,7 @@ void RegionRFactory_kokkos<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
 
   // Set debug outputs based on environment variable
   RCP<Teuchos::FancyOStream> out;
-  if (const char* dbg = std::getenv("MUELU_REGIONRFACTORY_DEBUG")) {
+  if (std::getenv("MUELU_REGIONRFACTORY_DEBUG") != nullptr) {
     out = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
     out->setShowAllFrontMatter(false).setShowProcRank(true);
   } else {

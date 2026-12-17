@@ -35,7 +35,15 @@ using Teuchos::implicit_ptr_cast;
 TEUCHOS_UNIT_TEST( ArrayView, assignSelf )
 {
   ArrayView<int> av;
+  // self-assignment is on purpose
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wself-assign-overloaded"
+#endif
   av = av;
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
   TEST_ASSERT(is_null(av));
   TEST_ASSERT(!nonnull(av));
 }

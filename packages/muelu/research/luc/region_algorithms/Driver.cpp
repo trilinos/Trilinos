@@ -53,7 +53,6 @@ int main_(Teuchos::CommandLineProcessor& clp, Xpetra::UnderlyingLib lib, int arg
   typedef typename crs_matrix_type::local_ordinal_type local_ordinal_type;
   typedef typename crs_matrix_type::global_ordinal_type global_ordinal_type;
   typedef typename crs_matrix_type::node_type node_type;
-  typedef typename crs_matrix_type::mag_type magnitude_type;
 
   bool success = false;
   bool verbose = true;

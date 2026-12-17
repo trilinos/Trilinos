@@ -40,12 +40,7 @@ template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 void testNullspaceConstraint(const std::string &matrixType, Teuchos::FancyOStream &out, bool &success) {
 #include "MueLu_UseShortNames.hpp"
 
-  using TST                   = Teuchos::ScalarTraits<SC>;
-  using magnitude_type        = typename TST::magnitudeType;
-  using TMT                   = Teuchos::ScalarTraits<magnitude_type>;
-  using real                  = typename TST::coordinateType;
-  using RealValuedMultiVector = Xpetra::MultiVector<real, LO, GO, NO>;
-  using test_factory          = TestHelpers::TestFactory<SC, LO, GO, NO>;
+  using test_factory = TestHelpers::TestFactory<SC, LO, GO, NO>;
 
   out << "version: " << MueLu::Version() << std::endl;
 
@@ -202,12 +197,9 @@ void testMaxwellConstraint(const std::string &inputDir,
                            Teuchos::FancyOStream &out, bool &success) {
 #include "MueLu_UseShortNames.hpp"
 
-  using TST                   = Teuchos::ScalarTraits<SC>;
-  using magnitude_type        = typename TST::magnitudeType;
-  using TMT                   = Teuchos::ScalarTraits<magnitude_type>;
-  using real                  = typename TST::coordinateType;
-  using RealValuedMultiVector = Xpetra::MultiVector<real, LO, GO, NO>;
-  using test_factory          = TestHelpers::TestFactory<SC, LO, GO, NO>;
+  using TST            = Teuchos::ScalarTraits<SC>;
+  using magnitude_type = typename TST::magnitudeType;
+  using test_factory   = TestHelpers::TestFactory<SC, LO, GO, NO>;
 
   out << "version: " << MueLu::Version() << std::endl;
 

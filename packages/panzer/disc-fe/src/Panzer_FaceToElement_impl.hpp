@@ -195,7 +195,7 @@ initialize(panzer::ConnManager & conn,
 
     // Since we added all of the arrays together, they're going to be broken
     // We need to fix all of the broken faces
-    int num_boundary=0;
+    // int num_boundary=0;
     for (size_t i=0; i<ob1.size();++i){
       
       // Make sure side 1 of face was set (either by this process or by multiple processes
@@ -205,8 +205,8 @@ initialize(panzer::ConnManager & conn,
       // handle purely internal faces
       if (ob1[i] == b1[shared_local_id] && ob2[i] == b2[shared_local_id] &&
           oe1[i] == e1[shared_local_id] && oe2[i] == e2[shared_local_id]) {
-        if (ob2[i] < 0 )
-          num_boundary++;
+        // if (ob2[i] < 0 )
+        //   num_boundary++;
         continue;
       }
       

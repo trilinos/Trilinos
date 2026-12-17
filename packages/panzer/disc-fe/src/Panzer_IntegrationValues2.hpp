@@ -113,8 +113,11 @@ namespace panzer {
      *
      * IntegrationValues2<double> values;   // Constructor
      * values.setup(ir, cell_node_coordinates);  // Required - must come before all other calls
-     * values.setupPermutations(...);            // Optional - only needed for surface integration and some side integration rules - must come before get*() calls
+     * values.setupPermutations(...);            // Optional - only needed for some side integration rules - must come before get*() calls
      * auto array = values.get*();               // Lazy evaluate whatever field you need
+     *
+     * Surface integration rules should use the setup overload that takes the face connectivity,
+     * so the point alignment is in place before any value can be evaluated.
      */
 
     /**
@@ -132,9 +135,27 @@ namespace panzer {
           const int num_cells = -1);
 
     /**
+     * \brief Setup call for surface integration rules
+     *
+     * Equivalent to setup() followed by setupPermutations(face_connectivity, num_virtual_cells).
+     *
+     * \param[in] ir Surface integration rule
+     * \param[in] cell_node_coordinates Node/Vertex <cell, node, dim> coordinates describing cell geometry
+     * \param[in] num_cells Number of cells to evaluate, or -1 for all cells
+     * \param[in] face_connectivity Connectivity describing how sides are connected to cells
+     * \param[in] num_virtual_cells Number of virtual cells at the end of the node coordinate array
+     */
+    void
+    setup(const Teuchos::RCP<const panzer::IntegrationRule>& ir,
+          const PHX::MDField<Scalar,Cell,NODE,Dim> & cell_node_coordinates,
+          const int num_cells,
+          const Teuchos::RCP<const SubcellConnectivity> & face_connectivity,
+          const int num_virtual_cells);
+
+    /**
      * \brief Initialize the permutation arrays given a face connectivity
      *
-     * \note REQUIRED FOR SURFACE INTEGRATION
+     * \note REQUIRED FOR SURFACE INTEGRATION - prefer the setup overload that takes the face connectivity
      * \note Must be called AFTER setup
      * \note Virtual cells have a unique way to generate surface normals and rotation matrices, hence we need to know how many are included
      *

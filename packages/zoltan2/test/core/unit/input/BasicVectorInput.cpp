@@ -18,8 +18,6 @@
 #include <Teuchos_CommHelpers.hpp>
 
 
-typedef Zoltan2::BasicUserTypes<zscalar_t, zlno_t, zgno_t> userTypes_t;
-
 int checkBasicVector(
   Zoltan2::BasicVectorAdapter<userTypes_t> *ia, int len, int glen,
   zgno_t *ids, int mvdim, const zscalar_t **values, int *valueStrides,

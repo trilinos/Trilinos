@@ -1079,9 +1079,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(CoalesceDropFactory_kokkos, MassMatrixSOC, Sca
 
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(CoalesceDropFactory_kokkos, MinvADropsTwoThirdsNNZ, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include <MueLu_UseShortNames.hpp>
-  typedef Teuchos::ScalarTraits<SC> STS;
-  typedef typename STS::magnitudeType real_type;
-  typedef Xpetra::MultiVector<real_type, LO, GO, NO> RealValuedMultiVector;
 
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
@@ -1162,9 +1159,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(CoalesceDropFactory_kokkos, MinvADropsTwoThird
 
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(CoalesceDropFactory_kokkos, MinvADirichletTest, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include <MueLu_UseShortNames.hpp>
-  typedef Teuchos::ScalarTraits<SC> STS;
-  typedef typename STS::magnitudeType real_type;
-  typedef Xpetra::MultiVector<real_type, LO, GO, NO> RealValuedMultiVector;
 
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
@@ -1301,14 +1295,12 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(CoalesceDropFactory_kokkos, StrongWeakSymmetry
   using ATS                = KokkosKernels::ArithTraits<SC>;
   using impl_scalar_type   = typename ATS::val_type;
   using implATS            = KokkosKernels::ArithTraits<impl_scalar_type>;
-  using magATS             = KokkosKernels::ArithTraits<typename implATS::magnitudeType>;
   using magnitudeType      = typename implATS::magnitudeType;
   using range_type         = Kokkos::RangePolicy<typename NO::execution_space, LocalOrdinal>;
   using device_type        = typename NO::device_type;
   using memory_space       = typename device_type::memory_space;
   using results_view_type  = Kokkos::View<MueLu::DecisionType *, memory_space>;
   using MatrixType         = Xpetra::CrsMatrix<SC, LocalOrdinal, GO, NO>;
-  using GraphType          = Xpetra::CrsGraph<LO, GO, NO>;
   using local_matrix_type  = typename MatrixType::local_matrix_device_type;
 
   MUELU_TESTING_SET_OSTREAM;
@@ -3736,10 +3728,99 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(CoalesceDropFactory_kokkos, 2x2, Scalar, Local
   }
 }
 
+TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(CoalesceDropFactory_kokkos, 2x2_strong_wins, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
+#include <MueLu_UseShortNames.hpp>
+  MUELU_TESTING_SET_OSTREAM;
+  MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
+  out << "version: " << MueLu::Version() << std::endl;
+
+  RCP<const Teuchos::Comm<int>> comm = Parameters::getDefaultComm();
+  Xpetra::UnderlyingLib lib          = TestHelpers_kokkos::Parameters::getLib();
+
+  // Set up a 2x2 matrix.
+  Teuchos::RCP<Matrix> mtx = TestHelpers_kokkos::TestFactory<SC, LO, GO, NO>::build2x2(lib,
+                                                                                       2.0, -0.0001,
+                                                                                       -1.0, 2.0);
+  mtx->SetFixedBlockSize(1);
+
+  using magnitudeType = typename Teuchos::ScalarTraits<Scalar>::magnitudeType;
+  Teuchos::RCP<Xpetra::MultiVector<magnitudeType, LocalOrdinal, GlobalOrdinal, Node>> coords;
+  coords = Xpetra::MultiVectorFactory<magnitudeType, LocalOrdinal, GlobalOrdinal, Node>::Build(mtx->getRowMap(), 1);
+  {
+    auto lclCoords  = coords->getLocalViewHost(Tpetra::Access::OverwriteAll);
+    auto rank       = comm->getRank();
+    lclCoords(0, 0) = 2 * rank;
+    lclCoords(1, 0) = 2 * rank + 1;
+  }
+
+  using TF = TestHelpers_kokkos::TestFactory<SC, LO, GO, NO>;
+
+  Teuchos::ParameterList params = Teuchos::ParameterList();
+  params.set("aggregation: Dirichlet threshold", 0.);
+  params.set("aggregation: drop tol", 0.1);
+  params.set("aggregation: dropping may create Dirichlet", false);
+  params.set("aggregation: symmetrize graph after dropping", "strong wins");
+  params.set("filtered matrix: reuse graph", false);
+  params.set("filtered matrix: use lumping", false);
+
+  auto expectedFilteredMatrix             = TF::buildLocal2x2Host(2.0, -0.0001,
+                                                                  -1.0, 2.0, false);
+  std::vector<bool> expectedBoundaryNodes = {false, false};
+
+  {
+    RCP<Matrix> filteredA;
+    Kokkos::View<bool *, Kokkos::HostSpace> boundaryNodes;
+    {
+      Level fineLevel;
+      TestHelpers_kokkos::TestFactory<SC, LO, GO, NO>::createSingleLevelHierarchy(fineLevel);
+      fineLevel.Set("A", mtx);
+      fineLevel.Set("Coordinates", coords);
+
+      RCP<MueLu::SingleLevelFactoryBase> dropFact;
+      RCP<MueLu::SingleLevelFactoryBase> filteredAFact;
+      dropFact = rcp(new CoalesceDropFactory_kokkos());
+      dropFact->SetParameterList(params);
+      filteredAFact = dropFact;
+
+      fineLevel.Request("A", filteredAFact.get());
+      fineLevel.Request("Graph", dropFact.get());
+      fineLevel.Request("DofsPerNode", dropFact.get());
+      dropFact->Build(fineLevel);
+
+      filteredA = fineLevel.Get<RCP<Matrix>>("A", filteredAFact.get());
+
+      auto graph           = fineLevel.Get<RCP<LWGraph_kokkos>>("Graph", dropFact.get());
+      auto boundaryNodes_d = graph->GetBoundaryNodeMap();
+      boundaryNodes        = Kokkos::View<bool *, Kokkos::HostSpace>("boundaryNodes_host", boundaryNodes_d.extent(0));
+      Kokkos::deep_copy(boundaryNodes, boundaryNodes_d);
+    }
+
+    auto lclFilteredA         = filteredA->getLocalMatrixHost();
+    auto lclExpectedFilteredA = expectedFilteredMatrix;
+
+    out << "Filtered A:\n"
+        << TF::localMatToString(lclFilteredA);
+
+    TEST_EQUALITY(lclFilteredA.graph.row_map.extent(0), lclExpectedFilteredA.graph.row_map.extent(0));
+    for (size_t row = 0; row < std::min(lclFilteredA.graph.row_map.extent(0), lclExpectedFilteredA.graph.row_map.extent(0)); ++row)
+      TEST_EQUALITY(lclFilteredA.graph.row_map(row), lclExpectedFilteredA.graph.row_map(row));
+
+    TEST_EQUALITY(lclFilteredA.graph.entries.extent(0), lclExpectedFilteredA.graph.entries.extent(0));
+    for (size_t entry = 0; entry < std::min(lclFilteredA.graph.entries.extent(0), lclExpectedFilteredA.graph.entries.extent(0)); ++entry) {
+      TEST_EQUALITY(lclFilteredA.graph.entries(entry), lclExpectedFilteredA.graph.entries(entry));
+      TEST_EQUALITY(lclFilteredA.values(entry), lclExpectedFilteredA.values(entry));
+    }
+
+    auto boundaryNodes_h = Kokkos::create_mirror_view(boundaryNodes);
+    Kokkos::deep_copy(boundaryNodes_h, boundaryNodes);
+    TEST_EQUALITY(boundaryNodes_h.extent(0), expectedBoundaryNodes.size());
+    for (size_t row = 0; row < std::min(boundaryNodes_h.extent(0), expectedBoundaryNodes.size()); ++row)
+      TEST_EQUALITY(boundaryNodes_h(row), expectedBoundaryNodes[row]);
+  }
+}
+
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(CoalesceDropFactory_kokkos, SignedClassicalDistanceLaplacian, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include <MueLu_UseShortNames.hpp>
-  typedef Teuchos::ScalarTraits<SC> STS;
-  typedef typename STS::magnitudeType real_type;
 
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
@@ -3789,8 +3870,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(CoalesceDropFactory_kokkos, SignedClassicalDis
 
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(CoalesceDropFactory_kokkos, SignedClassicalSADistanceLaplacian, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include <MueLu_UseShortNames.hpp>
-  typedef Teuchos::ScalarTraits<SC> STS;
-  typedef typename STS::magnitudeType real_type;
 
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
@@ -3847,8 +3926,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(CoalesceDropFactory_kokkos, SignedClassicalSAD
 
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(CoalesceDropFactory_kokkos, CountNegativeDiagonals, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include <MueLu_UseShortNames.hpp>
-  typedef Teuchos::ScalarTraits<SC> STS;
-  typedef typename STS::magnitudeType real_type;
 
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
@@ -3923,6 +4000,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(CoalesceDropFactory_kokkos, CountNegativeDiago
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(CoalesceDropFactory_kokkos, MinvADropsTwoThirdsNNZ, SC, LO, GO, NO)                      \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(CoalesceDropFactory_kokkos, MinvADirichletTest, SC, LO, GO, NO)                          \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(CoalesceDropFactory_kokkos, StrongWeakSymmetry, SC, LO, GO, NO)                          \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(CoalesceDropFactory_kokkos, 2x2_strong_wins, SC, LO, GO, NO)                             \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(CoalesceDropFactory_kokkos, CountNegativeDiagonals, SC, LO, GO, NO)
 
 // TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(CoalesceDropFactory_kokkos, ClassicBlockWithFiltering,     SC, LO, GO, NO) // not implemented yet

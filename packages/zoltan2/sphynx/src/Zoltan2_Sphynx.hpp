@@ -1008,9 +1008,6 @@ namespace Zoltan2 {
       Teuchos::RCP<const base_adapter_t> baseAdapter =
         Teuchos::rcp(dynamic_cast<const base_adapter_t *>(adapcoordinates.get()), false);
 
-      // Create the coordinate model using the base multivector adapter
-      Zoltan2::modelFlag_t flags;
-
       // Create the MJ object
       Teuchos::RCP<const Comm<int>> comm2 = comm_;
       Teuchos::RCP<mj_t> mj(new mj_t(env_, comm2, baseAdapter));

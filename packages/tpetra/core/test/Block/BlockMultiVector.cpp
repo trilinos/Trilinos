@@ -104,8 +104,8 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(BlockMultiVector, ctor, Scalar, LO, GO, Node) 
     BMV X2(X, Teuchos::Copy);
     auto X2_map        = X2.getMap();
     const bool maps_ok = !X2_map.is_null() &&
-                         !X.getMap().is_null() &
-                             X2_map->isSameAs(*(X.getMap()));
+                         !X.getMap().is_null() &&
+                         X2_map->isSameAs(*(X.getMap()));
     TEST_ASSERT(maps_ok);
 
     auto X_mv_h  = X.getMultiVectorView().getLocalViewHost(Tpetra::Access::ReadOnly);
@@ -119,8 +119,8 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(BlockMultiVector, ctor, Scalar, LO, GO, Node) 
     BMV X2(X, Teuchos::View);
     auto X2_map        = X2.getMap();
     const bool maps_ok = !X2_map.is_null() &&
-                         !X.getMap().is_null() &
-                             X2_map->isSameAs(*(X.getMap()));
+                         !X.getMap().is_null() &&
+                         X2_map->isSameAs(*(X.getMap()));
     TEST_ASSERT(maps_ok);
 
     auto X_mv_h  = X.getMultiVectorView().getLocalViewHost(Tpetra::Access::ReadOnly);
@@ -175,8 +175,8 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(BlockMultiVector, ctor, Scalar, LO, GO, Node) 
     BV V_a(V, Teuchos::Copy);
     auto V_a_map       = V_a.getMap();
     const bool maps_ok = !V_a_map.is_null() &&
-                         !V.getMap().is_null() &
-                             V_a_map->isSameAs(*(V.getMap()));
+                         !V.getMap().is_null() &&
+                         V_a_map->isSameAs(*(V.getMap()));
     TEST_ASSERT(maps_ok);
 
     auto V_v_h   = V.getVectorView().getLocalViewHost(Tpetra::Access::ReadOnly);
@@ -190,8 +190,8 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(BlockMultiVector, ctor, Scalar, LO, GO, Node) 
     BV V_a(V, Teuchos::View);
     auto V_a_map       = V_a.getMap();
     const bool maps_ok = !V_a_map.is_null() &&
-                         !V.getMap().is_null() &
-                             V_a_map->isSameAs(*(V.getMap()));
+                         !V.getMap().is_null() &&
+                         V_a_map->isSameAs(*(V.getMap()));
     TEST_ASSERT(maps_ok);
 
     auto V_v_h   = V.getVectorView().getLocalViewHost(Tpetra::Access::ReadOnly);

@@ -94,17 +94,18 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Regression, H2D, Scalar, LocalOrdinal, GlobalO
     kkNativeDeepCopies = 0;
 #endif
 
+  const int powerMethodIterationDeepCopies = 10 + 2;
   if (Node::is_cpu) {
     TEST_EQUALITY(Tpetra::Details::DeepCopyCounter::get_count_different_space(), 0);
   }
 #ifdef KOKKOS_HAS_SHARED_SPACE
   else {
-    size_t targetNumDeepCopies = kkNativeDeepCopies + (std::is_same_v<typename Node::memory_space, Kokkos::SharedSpace> ? 20 : 28);
+    size_t targetNumDeepCopies = kkNativeDeepCopies + (std::is_same_v<typename Node::memory_space, Kokkos::SharedSpace> ? 20 : 28) + powerMethodIterationDeepCopies;
     TEST_EQUALITY(Tpetra::Details::DeepCopyCounter::get_count_different_space(), targetNumDeepCopies);
   }
 #else
   else {
-    TEST_EQUALITY(Tpetra::Details::DeepCopyCounter::get_count_different_space(), kkNativeDeepCopies + 33);
+    TEST_EQUALITY(Tpetra::Details::DeepCopyCounter::get_count_different_space(), kkNativeDeepCopies + 33 + powerMethodIterationDeepCopies);
   }
 #endif  // KOKKOS_HAS_SHARED_SPACE
 
@@ -148,7 +149,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Regression, Aggregation, Scalar, LocalOrdinal,
   galeriList.set("nx", nx);
   galeriList.set("ny", ny);
 
-  using test_factory = TestHelpers_kokkos::TestFactory<SC, LO, GO, NO>;
   Teuchos::CommandLineProcessor clp(false);
   Galeri::Xpetra::Parameters<GO> matrixParameters(clp, 8748);  // manage parameters of the test case
   Xpetra::Parameters xpetraParameters(clp);                    // manage parameters of xpetra

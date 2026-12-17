@@ -394,7 +394,7 @@ class IDs {
     void print_lids(const std::vector<lid_t> &printIds, std::string name) const {
       std::cout << "  " << printIds.size() << " " << name << ": ";
       for (size_t i = 0; i < printIds.size() && i < maxPrintSize; i++) {
-        std::cout << lid_to_string(printIds[i]) << " ";
+        std::cout << lid_to_string(printIds[i]) << ' ';
       }
       if(printIds.size() > maxPrintSize) {
         std::cout << "... ";
@@ -410,7 +410,7 @@ class IDs {
       std::cout << "Find LIDs ";
       for(size_t n = 0; n < this->find_gids.size(); ++n) {
         std::cout << this->gid_to_string(this->find_gids[n]) << ":" <<
-          this->lid_to_string(this->find_lids[n]) << " ";
+          this->lid_to_string(this->find_lids[n]) << ' ';
       }
       std::cout << std::endl;
     }
@@ -660,11 +660,11 @@ class Single_GID : public virtual IDs<gid_t,lid_t,user_t>
     }
 
     virtual std::string gid_to_string(gid_t gid) const {
-      return "(" + std::to_string(gid) + ")";
+      return '(' + std::to_string(gid) + ')';
     };
 
     virtual std::string lid_to_string(lid_t lid) const {
-      return "(" + std::to_string(lid) + ")";
+      return '(' + std::to_string(lid) + ')';
     };
 
     virtual bool check_lid_equal(const lid_t & a, const lid_t & b) const {
@@ -917,7 +917,7 @@ class Single_User : public virtual IDs<gid_t,lid_t,user_t>
     virtual void print_user_data() const {
       std::cout << "Write GID user data ";
       for(size_t n = 0; n < this->update_gids.size(); ++n) {
-        std::cout << this->gid_to_string(this->update_gids[n]) << ":" <<
+        std::cout << this->gid_to_string(this->update_gids[n]) << ':' <<
           this->update_user[n] << " ";
       }
       std::cout << std::endl;

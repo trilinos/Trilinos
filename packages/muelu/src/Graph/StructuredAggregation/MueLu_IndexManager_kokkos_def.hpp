@@ -40,7 +40,7 @@ IndexManager_kokkos<LocalOrdinal, GlobalOrdinal, Node>::
   , lFineNodesPerDir("lFineNodesPerDir")
   , coarseNodesPerDir("lFineNodesPerDir") {
   RCP<Teuchos::FancyOStream> out;
-  if (const char* dbg = std::getenv("MUELU_INDEXMANAGER_DEBUG")) {
+  if (std::getenv("MUELU_INDEXMANAGER_DEBUG") != nullptr) {
     out = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
     out->setShowAllFrontMatter(false).setShowProcRank(true);
   } else {
@@ -97,7 +97,7 @@ void IndexManager_kokkos<LocalOrdinal, GlobalOrdinal, Node>::
 template <class LocalOrdinal, class GlobalOrdinal, class Node>
 void IndexManager_kokkos<LocalOrdinal, GlobalOrdinal, Node>::computeMeshParameters() {
   RCP<Teuchos::FancyOStream> out;
-  if (const char* dbg = std::getenv("MUELU_INDEXMANAGER_DEBUG")) {
+  if (std::getenv("MUELU_INDEXMANAGER_DEBUG") != nullptr) {
     out = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
     out->setShowAllFrontMatter(false).setShowProcRank(true);
   } else {

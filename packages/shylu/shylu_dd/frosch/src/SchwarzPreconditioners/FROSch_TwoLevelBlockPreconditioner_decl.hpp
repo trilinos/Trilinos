@@ -63,6 +63,8 @@ namespace FROSch {
 
     public:
 
+        using OneLevelPreconditioner<SC,LO,GO,NO>::initialize;
+
         TwoLevelBlockPreconditioner(ConstXMatrixPtr k,
                                     ParameterListPtr parameterList);
 

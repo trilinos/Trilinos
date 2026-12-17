@@ -13,7 +13,7 @@
 namespace panzer {
 
   namespace {
-    CacheDependencies default_cache_dependencies = CacheDependencies::No;
+    CacheDependencies default_cache_dependencies = CacheDependencies::Yes;
   }
 
   void setDefaultCacheDependencies(const CacheDependencies cache_dependencies)

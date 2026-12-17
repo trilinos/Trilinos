@@ -59,7 +59,6 @@ class ExportVTK : public MueLu::VisualizationHelpers<Scalar, LocalOrdinal, Globa
  public:
   void writeFile(std::ofstream& fout, Teuchos::RCP<RealValuedMultiVector>& coordinates, Teuchos::RCP<Xpetra::Vector<Scalar, LocalOrdinal, GlobalOrdinal, Node> >& sol) {
     using namespace std;
-    typedef MueLu::VisualizationHelpers<Scalar, LocalOrdinal, GlobalOrdinal, Node> VH;
     Teuchos::RCP<const Xpetra::Map<LocalOrdinal, GlobalOrdinal, Node> > nodeMap = coordinates->getMap();
     std::vector<LocalOrdinal> vertices;
     std::vector<LocalOrdinal> geomSize;

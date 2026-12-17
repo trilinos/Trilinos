@@ -679,7 +679,6 @@ void MV_Tpetra(const Tpetra::CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 void MV_KK(const Tpetra::CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>& A, const Tpetra::MultiVector<Scalar, LocalOrdinal, GlobalOrdinal, Node>& x, Tpetra::MultiVector<Scalar, LocalOrdinal, GlobalOrdinal, Node>& y) {
-  typedef typename Node::device_type device_type;
   const auto AK = A.getLocalMatrixDevice();
   auto X_lcl    = x.getLocalViewDevice(Tpetra::Access::ReadOnly);
   auto Y_lcl    = y.getLocalViewDevice(Tpetra::Access::OverwriteAll);
@@ -979,12 +978,10 @@ int main_(Teuchos::CommandLineProcessor& clp, Xpetra::UnderlyingLib& lib, int ar
     // typedefs shared among other TPLs
     typedef typename crs_matrix_type::local_matrix_host_type KCRS;
     typedef typename KCRS::StaticCrsGraphType graph_t;
-    typedef typename graph_t::row_map_type::non_const_type lno_view_t;
     typedef typename graph_t::row_map_type::const_type c_lno_view_t;
     typedef typename graph_t::entries_type::non_const_type lno_nnz_view_t;
     typedef typename graph_t::entries_type::const_type c_lno_nnz_view_t;
     typedef typename KCRS::values_type::non_const_type scalar_view_t;
-    typedef typename Node::device_type device_type;
 
     // data access common to other TPLs
     const KCRS Amat           = At->getLocalMatrixHost();

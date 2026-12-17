@@ -138,7 +138,15 @@ TEUCHOS_UNIT_TEST( RCP, move_construct_nonnull )
 TEUCHOS_UNIT_TEST( RCP, assign_self_null )
 {
   RCP<A> a_rcp;
+  // self-assignment is on purpose
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wself-assign-overloaded"
+#endif
   a_rcp = a_rcp;
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
   TEST_ASSERT(is_null(a_rcp));
 }
 
@@ -147,7 +155,15 @@ TEUCHOS_UNIT_TEST( RCP, copy_assign_self_nonnull )
 {
   RCP<A> a_rcp(new A);
   A *a_raw_ptr = a_rcp.getRawPtr();
+  // self-assignment is on purpose
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wself-assign-overloaded"
+#endif
   a_rcp = a_rcp;
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
   TEST_ASSERT(nonnull(a_rcp));
   TEST_EQUALITY(a_rcp.getRawPtr(), a_raw_ptr);
 }

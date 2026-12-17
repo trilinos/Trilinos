@@ -202,6 +202,14 @@ private:
   using stream_array_host = std::vector<hipStream_t>;
   #define getBlasHandle(id)   _handles[id]
   #define getLapackHandle(id) _handles[id]
+#elif defined(KOKKOS_ENABLE_SYCL)
+  bool _is_sycl_queue_created;
+  sycl::queue _handle_lapack;
+  using blas_handle_type = sycl::queue;
+  using lapack_handle_type = sycl::queue;
+  using stream_array_host = std::vector<int>;
+  #define getBlasHandle()   _handle_lapack
+  #define getLapackHandle() _handle_lapack
 #else
   int _handle_blas, _handle_lapack; // dummy handle for convenience
   using blas_handle_type = int;
@@ -241,8 +249,15 @@ private:
 #elif defined(KOKKOS_ENABLE_HIP)
     constexpr bool is_host = std::is_same<exec_memory_space, Kokkos::HostSpace>::value;
     checkStatus(func, is_host ? "HostLapack" : "RocSolver");
+#elif defined(KOKKOS_ENABLE_SYCL)
+    constexpr bool is_host = std::is_same<exec_memory_space, Kokkos::HostSpace>::value;
+    checkStatus(func, is_host ? "HostLapack" : "oneAPI(Lapack)");
+#elif defined(TACHO_HAVE_KOKKOS_KERNELS)
+    constexpr bool is_host = std::is_same<exec_memory_space, Kokkos::HostSpace>::value;
+    checkStatus(func, is_host ? "HostLapack" : "KokkosKernels(Lapack)");
 #else
-    checkStatus(func, "HostLapack");
+    constexpr bool is_host = std::is_same<exec_memory_space, Kokkos::HostSpace>::value;
+    checkStatus(func, is_host ? "HostLapack" : "Unknown Lapack");
 #endif
   }
   inline void checkDeviceBlasStatus(const char *func) {
@@ -252,8 +267,15 @@ private:
 #elif defined(KOKKOS_ENABLE_HIP)
     constexpr bool is_host = std::is_same<exec_memory_space, Kokkos::HostSpace>::value;
     checkStatus(func, is_host ? "HostBlas" : "RocBlas");
+#elif defined(KOKKOS_ENABLE_SYCL)
+    constexpr bool is_host = std::is_same<exec_memory_space, Kokkos::HostSpace>::value;
+    checkStatus(func, is_host ? "HostBlas" : "oneAPI(Blas)");
+#elif defined(TACHO_HAVE_KOKKOS_KERNELS)
+    constexpr bool is_host = std::is_same<exec_memory_space, Kokkos::HostSpace>::value;
+    checkStatus(func, is_host ? "HostBlas" : "KokkosKernels(Blas)");
 #else
-    checkStatus(func, "HostBlas");
+    constexpr bool is_host = std::is_same<exec_memory_space, Kokkos::HostSpace>::value;
+    checkStatus(func, is_host ? "HostBlas" : "Unknown Blas");
 #endif
   }
   inline void checkDeviceStatus(const char *func) {
@@ -263,8 +285,12 @@ private:
 #elif defined(KOKKOS_ENABLE_HIP)
     constexpr bool is_host = std::is_same<exec_memory_space, Kokkos::HostSpace>::value;
     checkStatus(func, is_host ? "Host" : "HIP");
+#elif defined(KOKKOS_ENABLE_SYCL)
+    constexpr bool is_host = std::is_same<exec_memory_space, Kokkos::HostSpace>::value;
+    checkStatus(func, is_host ? "Host" : "SYCL");
 #else
-    checkStatus(func, "Host");
+    constexpr bool is_host = std::is_same<exec_memory_space, Kokkos::HostSpace>::value;
+    checkStatus(func, is_host ? "Host" : "Unknown");
 #endif
   }
 
@@ -538,6 +564,15 @@ public:
       _is_rocblas_created = true;
     }
 #endif
+#if defined(KOKKOS_ENABLE_SYCL)
+    if (!_is_sycl_queue_created) {
+      //_handle_lapack = sycl::queue(sycl::gpu_selector_v, sycl::property::queue::in_order());
+      // Make sure all run on "default" queue
+      sycl::queue default_q = Kokkos::SYCL().sycl_queue();
+      _handle_lapack = sycl::queue(default_q.get_context(), default_q.get_device(), sycl::property::queue::in_order());
+      _is_sycl_queue_created = true;
+    }
+#endif
     // pre-allocate buf
     _nrhs = 1;
     Kokkos::resize(_buf, max(_bufsize_factorize, _bufsize_solve));
@@ -547,14 +582,14 @@ public:
     switch (this->getSolutionMethod()) {
     case 0:   /// LDL no-pivot
     case 1: { /// Cholesky
-#if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
+#if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP) || defined(KOKKOS_ENABLE_SYCL)
       value_type_matrix T(NULL, _info.max_supernode_size, _info.max_supernode_size);
       _worksize = Chol<Uplo::Upper, Algo::OnDevice>::invoke(_handle_lapack, T, _work);
 #endif
       break;
     }
     case 2: { /// LDL
-#if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
+#if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP) || defined(KOKKOS_ENABLE_SYCL)
       value_type_matrix T(NULL, _info.max_supernode_size, _info.max_supernode_size);
       ordinal_type_array P(NULL, _info.max_supernode_size);
       _worksize = LDL<Uplo::Lower, Algo::OnDevice>::invoke(_handle_lapack, T, P, _work);
@@ -564,7 +599,7 @@ public:
       break;
     }
     case 3: { /// LU
-#if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
+#if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP) || defined(KOKKOS_ENABLE_SYCL)
       value_type_matrix T(NULL, _info.max_supernode_size, _info.max_num_cols);
       ordinal_type_array P(NULL, std::min(_info.max_supernode_size, _info.max_num_cols));
       _worksize = LU<Algo::OnDevice>::invoke(_handle_lapack, T, P, _work);
@@ -744,6 +779,9 @@ public:
 #if defined(KOKKOS_ENABLE_HIP)
     _is_rocblas_created = 0;
 #endif
+#if defined(KOKKOS_ENABLE_SYCL)
+    _is_sycl_queue_created = 0;
+#endif
     if (variant == 3)
       _spmv = new SpMV_type(_keep_zeros);
     else
@@ -785,6 +823,12 @@ public:
     for (ordinal_type i = 0; i < _nstreams; ++i) {
       _status = hipStreamDestroy(_streams[i]);
       checkDeviceStatus("cudaStreamDestroy");
+    }
+#endif
+#if defined(KOKKOS_ENABLE_SYCL)
+    if (_is_sycl_queue_created) {
+      // no need to free sycl::queue
+      _is_sycl_queue_created = 0;
     }
 #endif
     _streams.clear();
@@ -844,7 +888,7 @@ public:
     for (ordinal_type i = 0; i < _nstreams; ++i) {
       ExecSpaceFactory<exec_space>::createInstance(_streams[i], _exec_instances[i]);
     }
-#else
+#else // end of (CUDA or HIP)
     // just one dummy stream
     _streams.clear();
     _streams.resize(1);
@@ -852,7 +896,11 @@ public:
     // just one default execution space.
     _exec_instances.clear();
     _exec_instances.resize(1);
+#if defined(KOKKOS_ENABLE_SYCL)
+    ExecSpaceFactory<exec_space>::createInstance(_handle_lapack, _exec_instances[0]);
+#else
     _exec_instances[0] = exec_space();
+#endif
 #endif
     if (verbose) {
       printf("Summary: CreateStream : %3d\n", _nstreams);
@@ -958,7 +1006,7 @@ public:
               // ABR = -ATR*W
               _status = GemmTriangular<Trans::Transpose, Trans::NoTranspose, Uplo::Upper, Algo::OnDevice>::invoke(
                   handle_blas, minus_one, ATR, T, zero, ABR);
-              checkDeviceBlasStatus("gemm");
+              checkDeviceBlasStatus("gemm-triangle");
             } else if (ndefs > 0) {
               LDL_nopiv<Uplo::Upper, Algo::OnDevice>::reset_zero_diags(handle_blas, exec_instance, ATL);
             }
@@ -1107,7 +1155,7 @@ public:
         value_type_array W(work.data() + worksize * qid, worksize);
         ++q;
 #else
-        blas_handle_type   handle_blas   = getBlasHandle();
+        blas_handle_type handle_blas = getBlasHandle();
         value_type_array W = work;
 #endif
 
@@ -1161,14 +1209,16 @@ public:
               }
               {
                 // additional things
+                // > copy ATL to D
                 UnmanagedViewType<value_type_matrix> D(bptr, m, m);
                 _status = Copy<Algo::OnDevice>::invoke(exec_instance, D, ATL);
                 checkDeviceBlasStatus("Copy");
-
+                // > set ATL to I
                 _status = SetIdentity<Algo::OnDevice>::invoke(exec_instance, ATL, minus_one);
                 checkDeviceBlasStatus("SetIdentity");
 
-                UnmanagedViewType<value_type_matrix> AT(ATL.data(), m, n);
+                // D^{-1}[I, ATR]
+                UnmanagedViewType<value_type_matrix> AT(ATL.data(), m, n); // AT = [ATL, ATR], where ATL is I now
                 _status = Trsm<Side::Left, Uplo::Upper, Trans::NoTranspose, Algo::OnDevice>::invoke(
                     handle_blas, Diag::Unit(), minus_one, D, AT);
                 checkDeviceBlasStatus("trsm");
@@ -1306,6 +1356,7 @@ public:
 
               _status = Herk<Uplo::Upper, Trans::ConjTranspose, Algo::OnDevice>::invoke(handle_blas, minus_one, ATR,
                                                                                         zero, ABR);
+              checkDeviceBlasStatus("herk");
             }
             num_device_calls ++;
           }
@@ -1410,6 +1461,7 @@ public:
               // ABR = -ATR'*ATR
               _status = Herk<Uplo::Upper, Trans::ConjTranspose, Algo::OnDevice>::invoke(handle_blas, minus_one, ATR,
                                                                                         zero, ABR);
+              checkDeviceBlasStatus("herk");
             } else {
               _status = Copy<Algo::OnDevice>::invoke(exec_instance, ATL, T);
               checkDeviceBlasStatus("Copy");
@@ -1503,6 +1555,7 @@ public:
 
               _status = Herk<Uplo::Upper, Trans::ConjTranspose, Algo::OnDevice>::invoke(handle_blas, minus_one, ATR,
                                                                                         zero, ABR);
+              checkDeviceBlasStatus("herk");
 
               /// additional things
               UnmanagedViewType<value_type_matrix> T(bptr, m, m);
@@ -2047,24 +2100,27 @@ public:
             value_type *bptr = _buf.data() + h_buf_factor_ptr(p - pbeg);
 
             if (n_m > 0) {
-              UnmanagedViewType<value_type_matrix> ATL(s.u_buf, m, m);
-              UnmanagedViewType<value_type_matrix> ATR(s.u_buf + ATL.span(), m, n_m);
+              UnmanagedViewType<value_type_matrix> ATL(s.u_buf, m, m); // diagonal
+              UnmanagedViewType<value_type_matrix> ATR(s.u_buf + ATL.span(), m, n_m); // upper off-diag
 
               UnmanagedViewType<value_type_matrix> AL(s.l_buf, n, m);
               const auto ATL2 = Kokkos::subview(AL, range_type(0, m), Kokkos::ALL());
-              const auto ABL = Kokkos::subview(AL, range_type(m, n), Kokkos::ALL());
+              const auto ABL = Kokkos::subview(AL, range_type(m, n), Kokkos::ALL()); // lower off-diag
 
               UnmanagedViewType<value_type_matrix> ABR(bptr, n_m, n_m);
               UnmanagedViewType<value_type_matrix> T(bptr + ABR.span(), m, m);
 
-              _status = Copy<Algo::OnDevice>::invoke(exec_instance, T, ATL);
+              // compute L's off-diagonal
+              _status = Copy<Algo::OnDevice>::invoke(exec_instance, T, ATL); // T = LU
               _status = Trsm<Side::Right, Uplo::Upper, Trans::NoTranspose, Algo::OnDevice>::invoke(
-                  handle_blas, Diag::NonUnit(), one, ATL, ABL);
+                  handle_blas, Diag::NonUnit(), one, ATL, ABL); // ABL  = A(2,1)\U
               checkDeviceBlasStatus("trsm");
 
               _status = SetIdentity<Algo::OnDevice>::invoke(exec_instance, ATL, minus_one);
               _status = SetIdentity<Algo::OnDevice>::invoke(exec_instance, ATL2, minus_one);
+              checkDeviceBlasStatus("identity");
 
+              // update trailing submatrix
               _status = Gemm<Trans::NoTranspose, Trans::NoTranspose, Algo::OnDevice>::invoke(handle_blas, minus_one,
                                                                                              ABL, ATR, zero, ABR);
               checkDeviceBlasStatus("gemm");
@@ -2075,7 +2131,6 @@ public:
               _status = Trsm<Side::Right, Uplo::Lower, Trans::NoTranspose, Algo::OnDevice>::invoke(
                   handle_blas, Diag::Unit(), minus_one, T, AL);
               checkDeviceBlasStatus("trsm");
-
             } else {
               UnmanagedViewType<value_type_matrix> ATL(s.u_buf, m, m);
               UnmanagedViewType<value_type_matrix> ATL2(s.l_buf, m, m);
@@ -2292,7 +2347,7 @@ public:
 
             // Solve diag (ATL is square)
             _status = Trmv<Uplo::Upper, Trans::Transpose, Algo::OnDevice>::invoke(handle_blas, Diag::Unit(), ATL, tT, bT);
-            checkDeviceBlasStatus("gemv");
+            checkDeviceBlasStatus("trmv");
 
             if (n_m > 0) {
               // Update offdiag
@@ -3412,6 +3467,7 @@ public:
 
             _status = ApplyPivots<PivotMode::Flame, Side::Left, Direct::Forward, Algo::OnDevice> /// row inter-change
                 ::invoke(exec_instance, fpiv, tT);
+            checkDeviceBlasStatus("pivot");
 
             _status =
                 Trsv<Uplo::Lower, Trans::NoTranspose, Algo::OnDevice>::invoke(handle_blas, Diag::Unit(), ATL, tT);
@@ -3476,6 +3532,7 @@ public:
               _status =
                   ApplyPermutation<Side::Left, Trans::NoTranspose, Algo::OnDevice>::invoke(exec_instance, tT, perm, bT);
             }
+            checkDeviceBlasStatus("pivot");
 
             _status = Gemv<Trans::NoTranspose, Algo::OnDevice>::invoke(handle_blas, one, ATL, bT, zero, tT);
             checkDeviceBlasStatus("gemv");
@@ -3535,6 +3592,7 @@ public:
               _status =
                   ApplyPermutation<Side::Left, Trans::NoTranspose, Algo::OnDevice>::invoke(exec_instance, bT, perm, tT);
             }
+            checkDeviceBlasStatus("pivot");
             _status = Gemv<Trans::NoTranspose, Algo::OnDevice>::invoke(handle_blas, one, AL, tT, zero, b);
             checkDeviceBlasStatus("gemv");
             num_device_calls ++;
@@ -4087,7 +4145,6 @@ public:
           }
         }
       } /// end of upper tri solve
-
     } // end of solve
     stat.t_solve = timer.seconds();
 
@@ -4809,7 +4866,6 @@ public:
           }
         }
       } /// end of upper tri solve
-
     } // end of solve
     stat.t_solve = timer.seconds();
 

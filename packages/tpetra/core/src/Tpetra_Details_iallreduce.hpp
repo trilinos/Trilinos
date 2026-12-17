@@ -169,7 +169,7 @@ iallreduceImpl(const InputViewType& sendbuf,
       Kokkos::deep_copy(recvbuf, sendbuf);
     return emptyCommRequest();
   }
-  Packet examplePacket;
+  Packet examplePacket     = Packet();
   const size_t count       = sendbuf.size();
   MPI_Datatype mpiDatatype = count ? MpiTypeTraits<Packet>::getType(examplePacket) : MPI_BYTE;
   bool datatypeNeedsFree   = MpiTypeTraits<Packet>::needsFree;

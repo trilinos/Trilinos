@@ -144,8 +144,7 @@ bool convex_hulls_intersect(const std::vector<Point<Scalar>>& hull1, const std::
 
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Zoltan2Repartition, DeterminePartition, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include <MueLu_UseShortNames.hpp>
-  using real_type             = typename Teuchos::ScalarTraits<SC>::coordinateType;
-  using RealValuedMultiVector = typename Xpetra::MultiVector<real_type, LO, GO, NO>;
+  using real_type = typename Teuchos::ScalarTraits<SC>::coordinateType;
 
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);

@@ -41,7 +41,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MatrixFreeTentativePFactory, MakeTentative, Sc
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(SC, GO, NO);
 
-  using STS            = Teuchos::ScalarTraits<Scalar>;
   using magnitude_type = typename Teuchos::ScalarTraits<Scalar>::magnitudeType;
   using TMT            = Teuchos::ScalarTraits<magnitude_type>;
 
@@ -127,9 +126,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MatrixFreeTentativePFactory, MakeTentativeVect
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(SC, GO, NO);
 
-  using STS            = Teuchos::ScalarTraits<Scalar>;
   using magnitude_type = typename Teuchos::ScalarTraits<Scalar>::magnitudeType;
-  using TMT            = Teuchos::ScalarTraits<magnitude_type>;
 
   out << "version: " << MueLu::Version() << std::endl;
   out << "Test when nullspace isn't supplied by user" << std::endl;
@@ -214,7 +211,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MatrixFreeTentativePFactory, MakeTentativeUsin
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(SC, GO, NO);
 
-  using STS            = Teuchos::ScalarTraits<Scalar>;
   using magnitude_type = typename Teuchos::ScalarTraits<Scalar>::magnitudeType;
   using TMT            = Teuchos::ScalarTraits<magnitude_type>;
 
@@ -291,7 +287,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MatrixFreeTentativePFactory, MatrixVsMatrixFre
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(SC, GO, NO);
 
-  using STS            = Teuchos::ScalarTraits<Scalar>;
   using magnitude_type = typename Teuchos::ScalarTraits<Scalar>::magnitudeType;
   using TMT            = Teuchos::ScalarTraits<magnitude_type>;
 

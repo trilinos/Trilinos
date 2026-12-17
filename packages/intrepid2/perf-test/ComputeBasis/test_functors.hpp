@@ -140,12 +140,12 @@ namespace Intrepid2 {
         const auto basis_grad = Kokkos::subview(_basis_grads, Kokkos::ALL(), pt, Kokkos::ALL());
         
         {
-          const ordinal_type card = basis_grad.extent(0);
-          const ordinal_type dim = basis_grad.extent(1);
-          for (ordinal_type bf=0;bf<card;++bf)
-            for (ordinal_type i=0;i<dim;++i) {
+          const ordinal_type card2 = basis_grad.extent(0);
+          const ordinal_type dim2 = basis_grad.extent(1);
+          for (ordinal_type bf=0;bf<card2;++bf)
+            for (ordinal_type i=0;i<dim2;++i) {
               weighted_grad(bf, i) = 0;
-              for (ordinal_type j=0;j<dim;++j) 
+              for (ordinal_type j=0;j<dim2;++j)
                 weighted_grad(bf, i) += jac_inv(i,j)*basis_grad(bf, j);
               weighted_grad(bf, i) *= cell_measure;
             }

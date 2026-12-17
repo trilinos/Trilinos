@@ -44,7 +44,7 @@
 #endif
 
 int common_main(int argc, char *argv[]) {
-  using Ordinal = int;
+  using OrdinalType = int;
   Teuchos::CommandLineProcessor clp(false, false);
 
   // CAG: The commented out logic allows to select the scalar type via
@@ -79,7 +79,7 @@ int common_main(int argc, char *argv[]) {
   clp.recogniseAllOptions(true);
 
   if (denseMatrix == Belos::TeuchosSerialDenseMatrix) {
-    using DM = Teuchos::SerialDenseMatrix<Ordinal, BELOS_DEFAULT_SCALAR>;
+    using DM = Teuchos::SerialDenseMatrix<OrdinalType, BELOS_DEFAULT_SCALAR>;
     return BELOS_MAIN_FUNC<BELOS_DEFAULT_SCALAR, DM>(clp, argc, argv);
   } else if (denseMatrix == Belos::KokkosDualView) {
     using MV = Tpetra::MultiVector<BELOS_DEFAULT_SCALAR>;
@@ -90,7 +90,7 @@ int common_main(int argc, char *argv[]) {
 //   if (denseMatrix == TeuchosSerialDenseMatrix) {
 //     if (scalarOption == "double") {
 // #if defined(HAVE_TPETRA_INST_DOUBLE)
-//       using DM = Teuchos::SerialDenseMatrix<Ordinal, double>;
+//       using DM = Teuchos::SerialDenseMatrix<OrdinalType, double>;
 //       return BELOS_MAIN_FUNC<double, DM>(clp, argc, argv);
 // #else
 //       std::cout << "Tpetra has not been instantiated for scalar type double\n";
@@ -98,7 +98,7 @@ int common_main(int argc, char *argv[]) {
 // #endif
 //     } else if (scalarOption == "float") {
 // #if defined(HAVE_TPETRA_INST_FLOAT)
-//       using DM = Teuchos::SerialDenseMatrix<Ordinal, float>;
+//       using DM = Teuchos::SerialDenseMatrix<OrdinalType, float>;
 //       return BELOS_MAIN_FUNC<float, DM>(clp, argc, argv);
 // #else
 //       std::cout << "Tpetra has not been instantiated for scalar type float\n";
@@ -106,7 +106,7 @@ int common_main(int argc, char *argv[]) {
 // #endif
 //     } else if (scalarOption == "complex_double") {
 // #if defined(HAVE_TPETRA_INST_COMPLEX_DOUBLE)
-//       using DM = Teuchos::SerialDenseMatrix<Ordinal, std::complex<double>>;
+//       using DM = Teuchos::SerialDenseMatrix<OrdinalType, std::complex<double>>;
 //       return BELOS_MAIN_FUNC<std::complex<double>, DM>(clp, argc, argv);
 // #else
 //       std::cout << "Tpetra has not been instantiated for scalar type complex<double>\n";
@@ -114,7 +114,7 @@ int common_main(int argc, char *argv[]) {
 // #endif
 //     } else if (scalarOption == "complex_float") {
 //       // #if defined(HAVE_TPETRA_INST_COMPLEX_FLOAT)
-//       //   using DM = Teuchos::SerialDenseMatrix<Ordinal, std::complex<float>>;
+//       //   using DM = Teuchos::SerialDenseMatrix<OrdinalType, std::complex<float>>;
 //       //   return BELOS_MAIN_FUNC<std::complex<float>, DM>(clp, argc, argv);
 //       // #endif
 //     }

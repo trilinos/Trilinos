@@ -11,7 +11,14 @@
 #include "Teuchos_ParameterList.hpp"
 #include "Teuchos_TestForException.hpp"
 
+#include <MueLu_ParameterListInterpreter.hpp>
+#include <MueLu_Hierarchy.hpp>
+
+#include <map>
+#include <sstream>
+
 #include <MueLu_ML2MueLuParameterTranslator.hpp>
+
 using Teuchos::ParameterList;
 
 namespace MueLu {
@@ -302,6 +309,169 @@ std::string ML2MueLuParameterTranslator::GetSmootherFactory(const Teuchos::Param
   return mueluss.str();
 }
 
+int ML2MueLuParameterTranslator::ParseLevelID(const std::string& pname, const std::string& expectedType) {
+  // Scan pname (ex: pname="smoother: list (level 2)")
+  typedef Teuchos::ArrayRCP<char>::size_type size_type;
+  Teuchos::Array<char> ctype(size_type(pname.size() + 1));
+  Teuchos::Array<char> coption(size_type(pname.size() + 1));
+
+  int levelID      = -1;
+  int matched      = sscanf(pname.c_str(), "%s %[^(](level %d)", ctype.getRawPtr(), coption.getRawPtr(), &levelID);  // use [^(] instead of %s to allow for strings with white-spaces (ex: "ifpack list")
+  std::string type = std::string(ctype.getRawPtr());
+
+  TEUCHOS_TEST_FOR_EXCEPTION(matched != 3 || type != expectedType || levelID < 0, MueLu::Exceptions::RuntimeError,
+                             "MueLu::ML2MueLuParameterTranslator: Error in parsing level-specific sublist name." << std::endl
+                                                                                                                 << "Offending parameter: \"" << pname << "\" (expected \"" << expectedType << " ... (level N)\" with N >= 0)" << std::endl);
+  return levelID;
+}
+
+std::string ML2MueLuParameterTranslator::MapAggregationType(const std::string& mlType) {
+  std::stringstream ss;
+  if (mlType == "Uncoupled" || mlType == "Uncoupled-MIS") {
+    ss << "<Parameter name=\"aggregation: type\"      type=\"string\"     value=\"uncoupled\"/>" << std::endl;
+    ss << "<Parameter name=\"aggregation: backend\"      type=\"string\"     value=\"host\"/>" << std::endl;
+  } else
+    TEUCHOS_TEST_FOR_EXCEPTION(true, MueLu::Exceptions::RuntimeError, "Only \"Uncoupled\" aggregation is supported, not \"" << mlType << "\"\n");
+  return ss.str();
+}
+
+std::string ML2MueLuParameterTranslator::TranslateAuxAggregation(const Teuchos::ParameterList& list, const Teuchos::ParameterList* parentList, const std::string& context) {
+  // Special handling of ML's aux aggregation
+  //
+  // In ML, when "aggregation: aux: enable" == true, the threshold
+  // is set via "aggregation: aux: threshold" instead of
+  // "aggregation: threshold". In MueLu, we use "aggregation: drop
+  // tol" regardless of "sa: use filtering". So depending on
+  // "aggregation: aux: enable" we use either one or the other
+  // threshold to set "aggregation: drop tol".
+  const std::string auxEnableName = "aggregation: aux: enable";
+  const std::string auxThrName    = "aggregation: aux: threshold";
+  const std::string thrName       = "aggregation: threshold";
+
+  std::stringstream ss;
+  // Values are stringified from the ParameterEntry, as in the generic translation path of SetParameterList
+  auto writeDropTol = [&ss](const Teuchos::ParameterEntry& entry) {
+    std::stringstream valuess;
+    valuess << entry;
+    std::string valuestr = valuess.str();
+    replaceAll(valuestr, "[unused]", "");
+    replaceAll(valuestr, "[default]", "");
+    valuestr = trim(valuestr);
+    ss << MasterList::interpretParameterName("aggregation: drop tol", "\"" + valuestr + "\"") << std::endl;
+  };
+  auto writeDropScheme = [&ss](const std::string& value) {
+    ss << "<Parameter name=\"aggregation: drop scheme\" type=\"string\"     value=\"" << value << "\"/>" << std::endl;
+  };
+
+  const bool localAuxSet    = list.isParameter(auxEnableName);
+  const bool localAuxThrSet = list.isParameter(auxThrName);
+  const bool localThrSet    = list.isParameter(thrName);
+
+  if (parentList == nullptr) {
+    // Top-level list
+    const bool auxOn = localAuxSet && list.get<bool>(auxEnableName);
+    if (auxOn)
+      writeDropScheme("distance laplacian");
+    if (auxOn && localAuxThrSet)
+      writeDropTol(list.getEntry(auxThrName));
+    else if (localThrSet)
+      writeDropTol(list.getEntry(thrName));
+    return ss.str();
+  }
+
+  // Level-specific list: parameters that are not set locally are inherited from the parent (top-level) list.
+  const bool parentAux = parentList->isParameter(auxEnableName) && parentList->get<bool>(auxEnableName);
+  const bool auxOn     = localAuxSet ? list.get<bool>(auxEnableName) : parentAux;
+
+  if (localAuxSet && auxOn != parentAux)
+    writeDropScheme(auxOn ? "distance laplacian" : "classical");
+
+  if (auxOn) {
+    TEUCHOS_TEST_FOR_EXCEPTION(localAuxThrSet && localThrSet, MueLu::Exceptions::RuntimeError,
+                               "MueLu::ML2MueLuParameterTranslator: " << context << " sets both \"" << auxThrName << "\" and \"" << thrName << "\" while aux aggregation is enabled. "
+                                                                      << "Both map to MueLu's \"aggregation: drop tol\"; please specify only one of them.");
+    if (localAuxThrSet)
+      writeDropTol(list.getEntry(auxThrName));
+    else if (localThrSet)
+      writeDropTol(list.getEntry(thrName));  // a level-specific threshold overrides the inherited aux threshold
+    else if (localAuxSet && !parentAux) {
+      // aux gets switched on for this level only: the level inherits the threshold of the parent list
+      // evaluated with aux enabled (same precedence as at the top level).
+      if (parentList->isParameter(auxThrName))
+        writeDropTol(parentList->getEntry(auxThrName));
+      else if (parentList->isParameter(thrName))
+        writeDropTol(parentList->getEntry(thrName));
+    }
+  } else {
+    // A local "aggregation: aux: threshold" is ignored when aux is off, matching ML.
+    if (localThrSet)
+      writeDropTol(list.getEntry(thrName));
+    else if (localAuxSet && parentAux) {
+      // aux gets switched off for this level only: do not inherit the parent's aux threshold
+      if (parentList->isParameter(thrName))
+        writeDropTol(parentList->getEntry(thrName));
+      else
+        writeDropTol(Teuchos::ParameterEntry(MasterList::getDefault<double>("aggregation: drop tol")));
+    }
+  }
+
+  return ss.str();
+}
+
+std::string ML2MueLuParameterTranslator::TranslateAggregationList(const Teuchos::ParameterList& aggList, const Teuchos::ParameterList& parentList, int mlLevel) {
+  const std::string levelSuffix = " (level " + Teuchos::toString(mlLevel) + ")";
+
+  std::stringstream ss;
+  for (ParameterList::ConstIterator param = aggList.begin(); param != aggList.end(); ++param) {
+    const std::string& name = aggList.name(param);
+
+    TEUCHOS_TEST_FOR_EXCEPTION(aggList.isSublist(name), MueLu::Exceptions::RuntimeError,
+                               "MueLu::ML2MueLuParameterTranslator: Nested sublist \"" << name << "\" is not supported in \"aggregation: list" << levelSuffix << "\".");
+
+    if (name == "aggregation: aux: enable" || name == "aggregation: aux: threshold" || name == "aggregation: threshold")
+      continue;  // handled by TranslateAuxAggregation below
+
+    if (name == "aggregation: type") {
+      ss << MapAggregationType(aggList.get<std::string>(name));
+      continue;
+    }
+
+    // ML aggregation parameters that have no MueLu equivalent in the translator
+    static const char* const unsupportedMLParams[] = {
+        "aggregation: nodes per aggregate",
+        "aggregation: local aggregates",
+        "aggregation: global aggregates",
+        "aggregation: next-level aggregates per process",
+        "aggregation: smoothing sweeps",
+        "aggregation: use tentative restriction",
+        "aggregation: symmetrize",
+        "aggregation: block scaling",
+        "aggregation: edge prolongator drop threshold"};
+    for (const char* unsupported : unsupportedMLParams)
+      TEUCHOS_TEST_FOR_EXCEPTION(name == unsupported, MueLu::Exceptions::RuntimeError,
+                                 "MueLu::ML2MueLuParameterTranslator: The ML parameter \"" << name << levelSuffix << "\" has no MueLu equivalent and cannot be translated. "
+                                                                                           << "Please remove it from your parameter list.");
+
+    // Generic translation
+    std::stringstream valuess;
+    valuess << aggList.entry(param);
+    std::string valuestr = valuess.str();
+    replaceAll(valuestr, "[unused]", "");
+    replaceAll(valuestr, "[default]", "");
+    valuestr = trim(valuestr);
+
+    std::string ret = MasterList::interpretParameterName(MasterList::ML2MueLu(name), "\"" + valuestr + "\"");
+    TEUCHOS_TEST_FOR_EXCEPTION(ret == "", MueLu::Exceptions::RuntimeError,
+                               "MueLu::ML2MueLuParameterTranslator: The parameter \"" << name << levelSuffix << "\" is not supported as a level-specific aggregation parameter. "
+                                                                                      << "Supported level-specific aggregation parameters are \"aggregation: type\", \"aggregation: threshold\", "
+                                                                                      << "\"aggregation: damping factor\", \"aggregation: aux: enable\" and \"aggregation: aux: threshold\".");
+    ss << ret << std::endl;
+  }
+
+  ss << TranslateAuxAggregation(aggList, &parentList, "\"aggregation: list" + levelSuffix + "\"");
+  return ss.str();
+}
+
 Teuchos::RCP<Teuchos::ParameterList> ML2MueLuParameterTranslator::SetParameterList(const Teuchos::ParameterList& paramList_in, const std::string& defaultVals) {
   Teuchos::ParameterList paramList = paramList_in;
 
@@ -313,7 +483,6 @@ Teuchos::RCP<Teuchos::ParameterList> ML2MueLuParameterTranslator::SetParameterLi
   } else {
     paramList.set("repartition: start level", 2);
   }
-  paramList.set("repartition: partitioner", "zoltan");
 
   // ML sets this to 5000
   if (!paramList.isParameter("repartition: put on single proc")) {
@@ -346,27 +515,20 @@ Teuchos::RCP<Teuchos::ParameterList> ML2MueLuParameterTranslator::SetParameterLi
   paramList                                = paramListWithSubList;  // swap
   Teuchos::ParameterList adaptingParamList = paramList;             // copy of paramList which is used to removed already interpreted parameters
 
-  {
-    // Special handling of ML's aux aggregation
-    //
-    // In ML, when "aggregation: aux: enable" == true, the threshold
-    // is set via "aggregation: aux: threshold" instead of
-    // "aggregation: threshold". In MueLu, we use "aggregation: drop
-    // tol" regardless of "sa: use filtering". So depending on
-    // "aggregation: aux: enable" we use either one or the other
-    // threshold to set "aggregation: drop tol".
-    if (paramListWithSubList.isParameter("aggregation: aux: enable") && paramListWithSubList.get<bool>("aggregation: aux: enable")) {
-      if (paramListWithSubList.isParameter("aggregation: aux: threshold")) {
-        paramListWithSubList.set("aggregation: threshold", paramListWithSubList.get<double>("aggregation: aux: threshold"));
-        paramListWithSubList.remove("aggregation: aux: threshold");
-      }
-    }
-  }
+  // Number of levels, used to check level-specific aggregation lists
+  const int maxLevels = paramListWithSubList.isParameter("max levels") ? paramListWithSubList.get<int>("max levels") : MasterList::getDefault<int>("max levels");
+
+  // XML content of the MueLu "level N" sublists, keyed by MueLu level number.
+  // Every level sublist is written exactly once, after the main loop.
+  std::map<int, std::string> levelXml;
 
   // stringstream for concatenating xml parameter strings.
   std::stringstream mueluss;
   // create surrounding MueLu parameter list
   mueluss << "<ParameterList name=\"MueLu\">" << std::endl;
+
+  // Top-level aux aggregation and threshold ("aggregation: aux: enable", "aggregation: aux: threshold", "aggregation: threshold")
+  mueluss << TranslateAuxAggregation(paramListWithSubList, nullptr, "");
 
   // make sure that MueLu's phase1 matches ML's
   mueluss << "<Parameter name=\"aggregation: match ML phase1\"       type=\"bool\"     value=\"true\"/>" << std::endl;
@@ -401,22 +563,22 @@ Teuchos::RCP<Teuchos::ParameterList> ML2MueLuParameterTranslator::SetParameterLi
     // extract corresponding (ML) value
     // remove ParameterList specific information from result string
     std::stringstream valuess;
-    valuess << paramList.entry(param);
+    valuess << paramListWithSubList.entry(param);
     std::string valuestr = valuess.str();
     replaceAll(valuestr, "[unused]", "");
     replaceAll(valuestr, "[default]", "");
     valuestr = trim(valuestr);
 
+    // Top-level aux aggregation and threshold parameters have already been translated by TranslateAuxAggregation
+    if (pname == "aggregation: aux: enable" || pname == "aggregation: aux: threshold" || pname == "aggregation: threshold") {
+      adaptingParamList.remove(pname, false);
+      continue;
+    }
+
     // transform ML parameter to corresponding MueLu parameter and generate XML string
     std::string valueInterpreterStr = "\"" + valuestr + "\"";
     std::string ret                 = MasterList::interpretParameterName(MasterList::ML2MueLu(pname), valueInterpreterStr);
     bool hasBeenProcessed           = false;
-
-    if ((pname == "aggregation: aux: enable") && (paramListWithSubList.get<bool>("aggregation: aux: enable"))) {
-      mueluss << "<Parameter name=\"aggregation: drop scheme\" type=\"string\"     value=\""
-              << "distance laplacian"
-              << "\"/>" << std::endl;
-    }
 
     // special handling for verbosity level
     if (pname == "ML output") {
@@ -460,32 +622,26 @@ Teuchos::RCP<Teuchos::ParameterList> ML2MueLuParameterTranslator::SetParameterLi
     }
 
     // special handling for level-specific smoothers
+    // ML and MueLu use the same level numbering for smoothers.
     if (pname.find("smoother: list (level", 0) == 0) {
-      // Scan pname (ex: pname="smoother: type (level 2)")
-      std::string type, option;
-      int levelID = -1;
-      {
-        typedef Teuchos::ArrayRCP<char>::size_type size_type;
-        Teuchos::Array<char> ctype(size_type(pname.size() + 1));
-        Teuchos::Array<char> coption(size_type(pname.size() + 1));
-
-        int matched = sscanf(pname.c_str(), "%s %[^(](level %d)", ctype.getRawPtr(), coption.getRawPtr(), &levelID);  // use [^(] instead of %s to allow for strings with white-spaces (ex: "ifpack list")
-        type        = std::string(ctype.getRawPtr());
-        option      = std::string(coption.getRawPtr());
-        option.resize(option.size() - 1);  // remove final white-space
-
-        if (matched != 3 || (type != "smoother:")) {
-          TEUCHOS_TEST_FOR_EXCEPTION(true, MueLu::Exceptions::RuntimeError, "MueLu::CreateSublist(), Line " << __LINE__ << ". "
-                                                                                                            << "Error in creating level-specific sublists" << std::endl
-                                                                                                            << "Offending parameter: " << pname << std::endl);
-        }
-
-        mueluss << "<ParameterList name=\"level " << levelID << "\">" << std::endl;
-        mueluss << GetSmootherFactory(paramList.sublist(pname), adaptingParamList.sublist(pname), "smoother: type", paramList.sublist(pname).get<std::string>("smoother: type"));
-        mueluss << "</ParameterList>" << std::endl;
-      }
+      int levelID = ParseLevelID(pname, "smoother:");
+      levelXml[levelID] += GetSmootherFactory(paramListWithSubList.sublist(pname), adaptingParamList.sublist(pname), "smoother: type", paramListWithSubList.sublist(pname).get<std::string>("smoother: type"));
       hasBeenProcessed = true;
     }
+
+    // special handling for level-specific aggregation
+    // ML "(level N)" aggregation parameters control the aggregation of level N, which in MueLu is done by the
+    // factory manager of the coarse level N+1. Hence ML level N maps to MueLu "level N+1".
+    if (pname.find("aggregation: list (level", 0) == 0) {
+      int mlLevel = ParseLevelID(pname, "aggregation:");
+      TEUCHOS_TEST_FOR_EXCEPTION(mlLevel + 1 >= maxLevels, MueLu::Exceptions::RuntimeError,
+                                 "MueLu::ML2MueLuParameterTranslator: \"" << pname << "\" controls the aggregation of ML level " << mlLevel
+                                                                          << ", which requires at least " << mlLevel + 2 << " levels, but \"max levels\" is " << maxLevels << ".");
+      levelXml[mlLevel + 1] += TranslateAggregationList(paramListWithSubList.sublist(pname), paramListWithSubList, mlLevel);
+      adaptingParamList.remove(pname, false);
+      hasBeenProcessed = true;
+    }
+
     // special handling for coarse level
     TEUCHOS_TEST_FOR_EXCEPTION(paramList.isParameter("coarse: type"), Exceptions::RuntimeError, "MueLu::MLParameterListInterpreter::Setup(): The parameter \"coarse: type\" should not exist but being stored in \"coarse: list\" instead.");
 
@@ -505,11 +661,7 @@ Teuchos::RCP<Teuchos::ParameterList> ML2MueLuParameterTranslator::SetParameterLi
     }
 
     if (pname == "aggregation: type") {
-      if (valuestr == "Uncoupled" || valuestr == "Uncoupled-MIS") {
-        mueluss << "<Parameter name=\"aggregation: type\"      type=\"string\"     value=\"uncoupled\"/>" << std::endl;
-        mueluss << "<Parameter name=\"aggregation: backend\"      type=\"string\"     value=\"host\"/>" << std::endl;
-      } else
-        TEUCHOS_TEST_FOR_EXCEPTION(true, MueLu::Exceptions::RuntimeError, "Only \"Uncoupled\" aggregation is supported, not \"" << valuestr << "\"\n");
+      mueluss << MapAggregationType(valuestr);
       hasBeenProcessed = true;
     }
 
@@ -540,15 +692,23 @@ Teuchos::RCP<Teuchos::ParameterList> ML2MueLuParameterTranslator::SetParameterLi
     )
       hasBeenProcessed = true;
 
-    if (paramList.isSublist(pname))
+    if (paramListWithSubList.isSublist(pname))
       hasBeenProcessed = true;
 
     if (!hasBeenProcessed) {
       if (MasterList::List()->isParameter(pname)) {
-        mueluList.setEntry(pname, paramList.entry(param));
+        mueluList.setEntry(pname, paramListWithSubList.entry(param));
       }
     }
   }  // for
+
+  // Write the level-specific sublists (smoother and aggregation parameters of a level end up in the same sublist)
+  for (const auto& level : levelXml) {
+    mueluss << "<ParameterList name=\"level " << level.first << "\">" << std::endl;
+    mueluss << level.second;
+    mueluss << "</ParameterList>" << std::endl;
+  }
+
   mueluss << "</ParameterList>" << std::endl;
 
   auto translatedList = Teuchos::getParametersFromXmlString(mueluss.str());
@@ -560,6 +720,11 @@ Teuchos::RCP<Teuchos::ParameterList> ML2MueLuParameterTranslator::SetParameterLi
   }
   // Add the MueLu parameters to the translated list
   translatedList->setParameters(mueluList);
+
+  if (!translatedList->isType<std::string>("repartition: partitioner"))
+    translatedList->set("repartition: partitioner", "zoltan");
+  if (!translatedList->isType<bool>("repartition: remap parts"))
+    translatedList->set("repartition: remap parts", false);
 
   if (defaultVals == "Maxwell") {
     // ML used a flat list for Maxwell1.

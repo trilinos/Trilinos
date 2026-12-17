@@ -164,8 +164,6 @@ void createProblem(const LocalOrdinal numDofsPerNode,
                    Teuchos::Array<LocalOrdinal>& rNodesPerDim) {
 #include <MueLu_UseShortNames.hpp>
   using TST                   = Teuchos::ScalarTraits<SC>;
-  using magnitude_type        = typename TST::magnitudeType;
-  using TMT                   = Teuchos::ScalarTraits<magnitude_type>;
   using real_type             = typename TST::coordinateType;
   using RealValuedMultiVector = Xpetra::MultiVector<real_type, LO, GO, NO>;
 
@@ -282,8 +280,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(RegionRFactory, RegionRFactLaplace3D, Scalar, 
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
 
   using TST                   = Teuchos::ScalarTraits<SC>;
-  using magnitude_type        = typename TST::magnitudeType;
-  using TMT                   = Teuchos::ScalarTraits<magnitude_type>;
   using real_type             = typename TST::coordinateType;
   using RealValuedMultiVector = Xpetra::MultiVector<real_type, LO, GO, NO>;
   using test_factory          = TestHelpers::TestFactory<SC, LO, GO, NO>;
@@ -446,8 +442,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(RegionRFactory, RegionRFactElasticity3D, Scala
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
 
   using TST                   = Teuchos::ScalarTraits<SC>;
-  using magnitude_type        = typename TST::magnitudeType;
-  using TMT                   = Teuchos::ScalarTraits<magnitude_type>;
   using real_type             = typename TST::coordinateType;
   using RealValuedMultiVector = Xpetra::MultiVector<real_type, LO, GO, NO>;
   using test_factory          = TestHelpers::TestFactory<SC, LO, GO, NO>;
@@ -621,8 +615,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(RegionRFactory, RegionRFactLaplace3DKokkos, Sc
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
 
   using TST                   = Teuchos::ScalarTraits<SC>;
-  using magnitude_type        = typename TST::magnitudeType;
-  using TMT                   = Teuchos::ScalarTraits<magnitude_type>;
   using real_type             = typename TST::coordinateType;
   using RealValuedMultiVector = Xpetra::MultiVector<real_type, LO, GO, NO>;
   using test_factory          = TestHelpers::TestFactory<SC, LO, GO, NO>;
@@ -785,8 +777,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(RegionRFactory, RegionRFactElasticity3DKokkos,
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
 
   using TST                   = Teuchos::ScalarTraits<SC>;
-  using magnitude_type        = typename TST::magnitudeType;
-  using TMT                   = Teuchos::ScalarTraits<magnitude_type>;
   using real_type             = typename TST::coordinateType;
   using RealValuedMultiVector = Xpetra::MultiVector<real_type, LO, GO, NO>;
   using test_factory          = TestHelpers::TestFactory<SC, LO, GO, NO>;

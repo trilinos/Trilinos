@@ -735,7 +735,7 @@ TEUCHOS_UNIT_TEST(PhalanxViewOfViews,CtorAndAssignmentWithFadData) {
   // Test the move assignment operator
   VoV vov;
   for (int i=0; i < 2; ++i) {
-    vov = std::move(createVoV());
+    vov = createVoV();
     initializeVoV(vov);
     testVoV(vov, out, success);
   }
@@ -747,9 +747,11 @@ TEUCHOS_UNIT_TEST(PhalanxViewOfViews,CtorAndAssignmentWithFadData) {
     testVoV(vov2, out, success);
   }
 
-  // Test the move contructor
+  // Test the move contructor. Use a named object, a prvalue would be
+  // elided and never call the move ctor.
   {
-    VoV vov3(std::move(createVoV()));
+    auto tmp = createVoV();
+    VoV vov3(std::move(tmp));
     initializeVoV(vov3);
     testVoV(vov3, out, success);
   }

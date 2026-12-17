@@ -693,8 +693,8 @@ bool tSIMPLEPreconditionerFactory_tpetra::test_result(int verbosity, std::ostrea
 }
 
 bool tSIMPLEPreconditionerFactory_tpetra::test_iterativeSolves(int verbosity, std::ostream& os) {
-  bool status    = false;
-  bool allPassed = true;
+  bool status                     = false;
+  [[maybe_unused]] bool allPassed = true;
 
   RCP<ParameterList> params = Teuchos::rcp(new ParameterList());
   ParameterList& tekoList   = params->sublist("Preconditioner Types").sublist("Teko");
@@ -721,8 +721,8 @@ bool tSIMPLEPreconditionerFactory_tpetra::test_iterativeSolves(int verbosity, st
 }
 
 bool tSIMPLEPreconditionerFactory_tpetra::test_hierarchicalSolves(int verbosity, std::ostream& os) {
-  bool status    = false;
-  bool allPassed = true;
+  bool status                     = false;
+  [[maybe_unused]] bool allPassed = true;
 
   const RCP<Thyra::PhysicallyBlockedLinearOpBase<ST> > blkOp = Thyra::defaultBlockedLinearOp<ST>();
   blkOp->beginBlockFill(3, 3);

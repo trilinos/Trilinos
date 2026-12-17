@@ -1600,7 +1600,7 @@ long long Inline_Mesh_Desc::get_neighbor(Topo_Loc tl,
 /****************************************************************************/
 void Inline_Mesh_Desc::get_face_nodes(Topo_Loc tl,
 				      long long global_element_id,
-				      long long the_nodes[])
+				      long long the_nodes[4])
 /****************************************************************************/
 {
   long long gl_l,gl_i,gl_j,gl_k;

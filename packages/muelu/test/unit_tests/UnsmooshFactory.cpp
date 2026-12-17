@@ -42,7 +42,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(UnsmooshFactory, UnsmooshTentativeP, Scalar, L
   GlobalOrdinal nx = 6, ny = 6;
 
   typedef Xpetra::MultiVector<typename Teuchos::ScalarTraits<Scalar>::magnitudeType, LocalOrdinal, GlobalOrdinal, Node> mv_type_double;
-  typedef Xpetra::MultiVectorFactory<double, LocalOrdinal, GlobalOrdinal, Node> MVFactory_double;
 
   // Describes the initial layout of matrix rows across processors.
   Teuchos::ParameterList galeriList;

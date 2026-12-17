@@ -76,11 +76,6 @@ using namespace Teko;
 using namespace std;
 
 TEUCHOS_UNIT_TEST(tModALPreconditioner, test_tpetra) {
-  using ST = Teko::ST;
-  using LO = Teko::LO;
-  using GO = Teko::GO;
-  using NT = Teko::NT;
-
   using map_t = Tpetra::Map<LO, GO, NT>;
   using crs_t = Tpetra::CrsMatrix<ST, LO, GO, NT>;
   using vec_t = Tpetra::Vector<ST, LO, GO, NT>;

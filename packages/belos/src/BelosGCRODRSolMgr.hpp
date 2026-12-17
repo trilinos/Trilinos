@@ -220,7 +220,7 @@ Systems," SIAM Journal on Scientific Computing, 28(5), pp. 1651-1674,
      *   blocks allocated for the Krylov basis. Default: 5.
      * - "Maximum Iterations": an \c int specifying the maximum number
      *   of iterations the underlying solver is allowed to
-     *   perform. Default: 5000.
+     *   perform. Default: 1000.
      * - "Maximum Restarts": an \c int specifying the maximum number
      *   of restarts the underlying solver is allowed to
      *   perform. Default: 100.
