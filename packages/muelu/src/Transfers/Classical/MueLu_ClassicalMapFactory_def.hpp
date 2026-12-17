@@ -96,10 +96,11 @@ void ClassicalMapFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::Build(Level
   RCP<LocalOrdinalVector> fc_splitting;
   std::string coloringAlgo = pL.get<std::string>("aggregation: coloring algorithm");
 
+  const Xpetra::UnderlyingLib graphLib = graph.is_null() ? graphKokkos->GetDomainMap()->lib() : graph->GetDomainMap()->lib();
+
   // Switch to Zoltan2 if we're parallel and Tpetra (and not file)
 #ifdef HAVE_MUELU_ZOLTAN2
   int numProcs                         = A->getRowMap()->getComm()->getSize();
-  const Xpetra::UnderlyingLib graphLib = graph.is_null() ? graphKokkos->GetDomainMap()->lib() : graph->GetDomainMap()->lib();
   if (coloringAlgo != "file" && numProcs > 1 && graphLib == Xpetra::UseTpetra)
     coloringAlgo = "Zoltan2";
 #endif
