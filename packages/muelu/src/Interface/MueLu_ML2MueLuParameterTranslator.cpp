@@ -330,9 +330,6 @@ std::string ML2MueLuParameterTranslator::MapAggregationType(const std::string& m
   if (mlType == "Uncoupled" || mlType == "Uncoupled-MIS") {
     ss << "<Parameter name=\"aggregation: type\"      type=\"string\"     value=\"uncoupled\"/>" << std::endl;
     ss << "<Parameter name=\"aggregation: backend\"      type=\"string\"     value=\"host\"/>" << std::endl;
-  } else if (mlType == "mis") {
-    ss << "<Parameter name=\"aggregation: type\"      type=\"string\"     value=\"mis\"/>" << std::endl;
-    ss << "<Parameter name=\"aggregation: backend\"      type=\"string\"     value=\"host\"/>" << std::endl;
   } else
     TEUCHOS_TEST_FOR_EXCEPTION(true, MueLu::Exceptions::RuntimeError, "Only \"Uncoupled\" and \"mis\" aggregation are supported, not \"" << mlType << "\"\n");
   return ss.str();
