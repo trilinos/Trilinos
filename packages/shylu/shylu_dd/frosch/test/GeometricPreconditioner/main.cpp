@@ -493,7 +493,7 @@ main(int argc, char* argv[])
   // When something goes wrong, the number of Iterations probably goes up.
  
   int numIters = solver->getNumIters();
-  assert(numIters == 3);
+  TEUCHOS_ASSERT_EQUALITY(numIters, 3);
 
   
   // ---------------------------------------------------------------------------------
@@ -520,7 +520,7 @@ main(int argc, char* argv[])
   double solutionError = solution->getVector(0)->norm2();
 
   // Check that the solution is correct:
-  assert(solutionError < 1e-6);
+  TEUCHOS_ASSERT_INEQUALITY(solutionError, <, 1e-6);
 
   return(EXIT_SUCCESS);
 }
