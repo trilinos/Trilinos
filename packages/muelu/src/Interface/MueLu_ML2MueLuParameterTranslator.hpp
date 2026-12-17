@@ -163,6 +163,38 @@ class ML2MueLuParameterTranslator {
   /// @param [in] value: currently processed value TODO
   static std::string GetSmootherFactory(const Teuchos::ParameterList& paramList, Teuchos::ParameterList& adaptingParamList, const std::string& pname, const std::string& value);
 
+  /// @brief: Extract the level number from a level-specific ML sublist name
+  ///
+  /// @param [in] pname: sublist name, e.g. "smoother: list (level 2)" or "aggregation: list (level 0)"
+  /// @param [in] expectedType: expected prefix, e.g. "smoother:" or "aggregation:"
+  /// @return the (ML) level number. Throws if pname cannot be parsed, has the wrong prefix or a negative level.
+  static int ParseLevelID(const std::string& pname, const std::string& expectedType);
+
+  /// @brief: Translate an ML "aggregation: type" value to MueLu XML parameters
+  ///
+  /// @param [in] mlType: ML aggregation type ("Uncoupled", "Uncoupled-MIS" or "mis")
+  /// @return XML string setting "aggregation: type" and "aggregation: backend". Throws for unsupported types.
+  static std::string MapAggregationType(const std::string& mlType);
+
+  /// @brief: Translate the ML aux-aggregation and threshold parameters of one list to MueLu XML parameters
+  ///
+  /// Handles "aggregation: aux: enable", "aggregation: aux: threshold" and "aggregation: threshold".
+  ///
+  /// @param [in] list: list containing the parameters (top-level list or level-specific aggregation list)
+  /// @param [in] parentList: top-level list the level inherits from, or nullptr when translating the top-level list itself
+  /// @param [in] context: description of the list used in error messages (only used if parentList != nullptr)
+  /// @return XML string with "aggregation: drop scheme" and/or "aggregation: drop tol" as needed
+  static std::string TranslateAuxAggregation(const Teuchos::ParameterList& list, const Teuchos::ParameterList* parentList, const std::string& context);
+  /// @brief: Translate a level-specific ML aggregation list ("aggregation: list (level N)") to MueLu XML parameters
+  ///
+  /// Unknown or untranslatable parameters throw.
+  ///
+  /// @param [in] aggList: level-specific ML aggregation list
+  /// @param [in] parentList: top-level ML list, used to resolve inherited aux-aggregation settings
+  /// @param [in] mlLevel: ML level number of aggList (used in error messages)
+  /// @return XML string with the parameters for the MueLu "level mlLevel+1" sublist
+  static std::string TranslateAggregationList(const Teuchos::ParameterList& aggList, const Teuchos::ParameterList& parentList, int mlLevel);
+
   //@}
 
   //

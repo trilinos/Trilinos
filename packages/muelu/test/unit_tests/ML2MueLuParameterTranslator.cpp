@@ -16,6 +16,7 @@
 #include <MueLu_Version.hpp>
 
 #include <MueLu_ML2MueLuParameterTranslator.hpp>
+#include <MueLu_ParameterListInterpreter.hpp>
 
 namespace MueLuTests {
 
@@ -310,5 +311,284 @@ TEUCHOS_UNIT_TEST(ML2MueLuParameterTranslator, RefMaxwell) {
 
   TEST_EQUALITY(compareLists(List, goldList), true);
 }
+
+//
+// Level-specific aggregation parameters
+//
+// ML "aggregation: X (level N)" controls the aggregation of level N. In MueLu, the aggregation of level N
+// is done by the factory manager of level N+1, so the translator writes these parameters to "level N+1".
+//
+
+TEUCHOS_UNIT_TEST(ML2MueLuParameterTranslator, LevelAggregation_threshold) {
+  Teuchos::ParameterList List;
+  List.set("max levels", 4);
+  List.set("aggregation: threshold (level 0)", 0.02);
+  List.set("aggregation: threshold (level 1)", 0.0);
+
+  Teuchos::ParameterList res = *MueLu::ML2MueLuParameterTranslator::translate(List, "");
+  std::cout << "\n-----------------------\n"
+            << res << std::endl;
+
+  TEST_EQUALITY(res.isParameter("aggregation: drop tol"), false);
+  TEST_EQUALITY(res.isSublist("level 0"), false);
+  TEST_EQUALITY(res.isSublist("level 1"), true);
+  TEST_EQUALITY(res.isSublist("level 2"), true);
+  TEST_EQUALITY(res.sublist("level 1").get<double>("aggregation: drop tol"), 0.02);
+  TEST_EQUALITY(res.sublist("level 2").get<double>("aggregation: drop tol"), 0.0);
+  TEST_EQUALITY(res.sublist("level 1").numParams(), 1);
+  TEST_EQUALITY(res.sublist("level 2").numParams(), 1);
+
+  // Global ML settings stay global
+  TEST_EQUALITY(res.get<bool>("aggregation: use ml scaling of drop tol"), true);
+  TEST_EQUALITY(res.sublist("level 1").isParameter("aggregation: use ml scaling of drop tol"), false);
+}
+
+TEUCHOS_UNIT_TEST(ML2MueLuParameterTranslator, LevelAggregation_sublist) {
+  // An explicit "aggregation: list (level N)" sublist is equivalent to "(level N)" parameters
+  Teuchos::ParameterList List;
+  List.set("max levels", 4);
+  List.sublist("aggregation: list (level 1)").set("aggregation: threshold", 0.05);
+  List.sublist("aggregation: list (level 1)").set("aggregation: damping factor", 0.0);
+
+  Teuchos::ParameterList res = *MueLu::ML2MueLuParameterTranslator::translate(List, "");
+  std::cout << "\n-----------------------\n"
+            << res << std::endl;
+
+  TEST_EQUALITY(res.isSublist("level 1"), false);
+  TEST_EQUALITY(res.isSublist("level 2"), true);
+  TEST_EQUALITY(res.sublist("level 2").get<double>("aggregation: drop tol"), 0.05);
+  TEST_EQUALITY(res.sublist("level 2").get<double>("sa: damping factor"), 0.0);
+}
+
+TEUCHOS_UNIT_TEST(ML2MueLuParameterTranslator, LevelAggregation_mergedWithSmoother) {
+  // Smoother levels are not shifted, aggregation levels are. Smoother (level 1) and aggregation (level 0)
+  // both end up in MueLu "level 1", which has to be a single sublist.
+  Teuchos::ParameterList List;
+  List.set("max levels", 4);
+  List.set("smoother: type (level 1)", "Jacobi");
+  List.set("aggregation: threshold (level 0)", 0.02);
+
+  Teuchos::ParameterList res = *MueLu::ML2MueLuParameterTranslator::translate(List, "");
+  std::cout << "\n-----------------------\n"
+            << res << std::endl;
+
+  TEST_EQUALITY(res.isSublist("level 1"), true);
+  TEST_EQUALITY(res.sublist("level 1").get<std::string>("smoother: type"), "RELAXATION");
+  TEST_EQUALITY(res.sublist("level 1").get<double>("aggregation: drop tol"), 0.02);
+}
+
+TEUCHOS_UNIT_TEST(ML2MueLuParameterTranslator, LevelAggregation_auxGlobalOnLocalOff) {
+  Teuchos::ParameterList List;
+  List.set("max levels", 4);
+  List.set("aggregation: aux: enable", true);
+  List.set("aggregation: aux: threshold", 0.1);
+  List.set("aggregation: threshold", 0.01);
+  List.set("aggregation: aux: enable (level 0)", false);
+
+  Teuchos::ParameterList res = *MueLu::ML2MueLuParameterTranslator::translate(List, "");
+  std::cout << "\n-----------------------\n"
+            << res << std::endl;
+
+  // top level: aux threshold wins
+  TEST_EQUALITY(res.get<std::string>("aggregation: drop scheme"), "distance laplacian");
+  TEST_EQUALITY(res.get<double>("aggregation: drop tol"), 0.1);
+  // level: aux switched off, falls back to the global non-aux threshold
+  TEST_EQUALITY(res.sublist("level 1").get<std::string>("aggregation: drop scheme"), "classical");
+  TEST_EQUALITY(res.sublist("level 1").get<double>("aggregation: drop tol"), 0.01);
+}
+
+TEUCHOS_UNIT_TEST(ML2MueLuParameterTranslator, LevelAggregation_auxGlobalOffLocalOn) {
+  Teuchos::ParameterList List;
+  List.set("max levels", 4);
+  List.set("aggregation: threshold", 0.01);
+  List.set("aggregation: aux: enable (level 1)", true);
+  List.set("aggregation: aux: threshold (level 1)", 0.2);
+
+  Teuchos::ParameterList res = *MueLu::ML2MueLuParameterTranslator::translate(List, "");
+  std::cout << "\n-----------------------\n"
+            << res << std::endl;
+
+  TEST_EQUALITY(res.isParameter("aggregation: drop scheme"), false);
+  TEST_EQUALITY(res.get<double>("aggregation: drop tol"), 0.01);
+  TEST_EQUALITY(res.sublist("level 2").get<std::string>("aggregation: drop scheme"), "distance laplacian");
+  TEST_EQUALITY(res.sublist("level 2").get<double>("aggregation: drop tol"), 0.2);
+}
+
+TEUCHOS_UNIT_TEST(ML2MueLuParameterTranslator, LevelAggregation_auxLocalThresholdOnly) {
+  {
+    // aux enabled globally: a level-specific aux threshold overrides the global one
+    Teuchos::ParameterList List;
+    List.set("max levels", 4);
+    List.set("aggregation: aux: enable", true);
+    List.set("aggregation: aux: threshold", 0.1);
+    List.set("aggregation: aux: threshold (level 0)", 0.3);
+
+    Teuchos::ParameterList res = *MueLu::ML2MueLuParameterTranslator::translate(List, "");
+    std::cout << "\n-----------------------\n"
+              << res << std::endl;
+
+    TEST_EQUALITY(res.get<double>("aggregation: drop tol"), 0.1);
+    TEST_EQUALITY(res.sublist("level 1").isParameter("aggregation: drop scheme"), false);
+    TEST_EQUALITY(res.sublist("level 1").get<double>("aggregation: drop tol"), 0.3);
+  }
+  {
+    // aux disabled: a level-specific aux threshold is ignored, as in ML
+    Teuchos::ParameterList List;
+    List.set("max levels", 4);
+    List.set("aggregation: aux: threshold (level 0)", 0.3);
+
+    Teuchos::ParameterList res = *MueLu::ML2MueLuParameterTranslator::translate(List, "");
+    std::cout << "\n-----------------------\n"
+              << res << std::endl;
+
+    TEST_EQUALITY(res.isSublist("level 1"), true);
+    TEST_EQUALITY(res.sublist("level 1").numParams(), 0);
+  }
+  {
+    // aux enabled globally: a level-specific (non-aux) threshold overrides the inherited aux threshold
+    Teuchos::ParameterList List;
+    List.set("max levels", 4);
+    List.set("aggregation: aux: enable", true);
+    List.set("aggregation: aux: threshold", 0.1);
+    List.set("aggregation: threshold (level 0)", 0.05);
+
+    Teuchos::ParameterList res = *MueLu::ML2MueLuParameterTranslator::translate(List, "");
+    TEST_EQUALITY(res.sublist("level 1").get<double>("aggregation: drop tol"), 0.05);
+  }
+  {
+    // aux enabled: setting both thresholds on one level is a conflict
+    Teuchos::ParameterList List;
+    List.set("max levels", 4);
+    List.set("aggregation: aux: enable", true);
+    List.set("aggregation: aux: threshold (level 0)", 0.3);
+    List.set("aggregation: threshold (level 0)", 0.05);
+    TEST_THROW(MueLu::ML2MueLuParameterTranslator::translate(List, ""), MueLu::Exceptions::RuntimeError);
+  }
+}
+
+TEUCHOS_UNIT_TEST(ML2MueLuParameterTranslator, LevelAggregation_errors) {
+  {
+    // unknown key
+    Teuchos::ParameterList List;
+    List.set("max levels", 4);
+    List.set("aggregation: bogus (level 1)", 1);
+    TEST_THROW(MueLu::ML2MueLuParameterTranslator::translate(List, ""), MueLu::Exceptions::RuntimeError);
+  }
+  {
+    // ML parameter without MueLu equivalent
+    Teuchos::ParameterList List;
+    List.set("max levels", 4);
+    List.set("aggregation: nodes per aggregate (level 0)", 27);
+    TEST_THROW(MueLu::ML2MueLuParameterTranslator::translate(List, ""), MueLu::Exceptions::RuntimeError);
+  }
+  {
+    // unsupported aggregation type
+    Teuchos::ParameterList List;
+    List.set("max levels", 4);
+    List.set("aggregation: type (level 0)", "METIS");
+    TEST_THROW(MueLu::ML2MueLuParameterTranslator::translate(List, ""), MueLu::Exceptions::RuntimeError);
+  }
+  {
+    // ML level 3 maps to MueLu level 4, which does not exist with 4 levels
+    Teuchos::ParameterList List;
+    List.set("max levels", 4);
+    List.set("aggregation: threshold (level 3)", 0.01);
+    TEST_THROW(MueLu::ML2MueLuParameterTranslator::translate(List, ""), MueLu::Exceptions::RuntimeError);
+  }
+  {
+    // ML level 2 maps to MueLu level 3, which is fine with 4 levels
+    Teuchos::ParameterList List;
+    List.set("max levels", 4);
+    List.set("aggregation: threshold (level 2)", 0.01);
+    TEST_NOTHROW(MueLu::ML2MueLuParameterTranslator::translate(List, ""));
+  }
+  {
+    // without "max levels" the MueLu default is used
+    const int defaultMaxLevels = MueLu::MasterList::getDefault<int>("max levels");
+    Teuchos::ParameterList List;
+    List.set("aggregation: threshold (level " + Teuchos::toString(defaultMaxLevels - 1) + ")", 0.01);
+    TEST_THROW(MueLu::ML2MueLuParameterTranslator::translate(List, ""), MueLu::Exceptions::RuntimeError);
+  }
+}
+
+TEUCHOS_UNIT_TEST(ML2MueLuParameterTranslator, LevelAggregation_noLevelKeysUnchanged) {
+  // Without level-specific aggregation parameters no level sublists are created
+  Teuchos::ParameterList List;
+  MueLu::ML2MueLuParameterTranslator::SetDefaults("SA", List);
+  List.remove("parameterlist: syntax");
+  List.set("aggregation: threshold", 0.02);
+
+  Teuchos::ParameterList res = *MueLu::ML2MueLuParameterTranslator::translate(List, "");
+  std::cout << "\n-----------------------\n"
+            << res << std::endl;
+
+  TEST_EQUALITY(res.get<double>("aggregation: drop tol"), 0.02);
+  for (int levelID = 0; levelID < 10; levelID++)
+    TEST_EQUALITY(res.isSublist("level " + Teuchos::toString(levelID)), false);
+}
+
+TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(ML2MueLuParameterTranslator, LevelAggregation_shift, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
+#include <MueLu_UseShortNames.hpp>
+  MUELU_TESTING_SET_OSTREAM;
+  MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
+  MUELU_TEST_ONLY_FOR(Xpetra::UseTpetra) {
+    using MT = typename Teuchos::ScalarTraits<Scalar>::magnitudeType;
+
+    RCP<const Teuchos::Comm<int> > comm = TestHelpers::Parameters::getDefaultComm();
+    RCP<Matrix> A                       = TestHelpers::TestFactory<SC, LO, GO, NO>::Build1DPoisson(300);
+
+    // ML: unsmoothed prolongator for the aggregation of ML level 0
+    Teuchos::ParameterList mlList;
+    mlList.set("max levels", 3);
+    mlList.set("aggregation: type", "Uncoupled");
+    mlList.set("aggregation: damping factor", 1.333);
+    mlList.set("aggregation: damping factor (level 0)", 0.0);
+    mlList.set("coarse: max size", 10);
+    mlList.set("ML output", 10);
+    Teuchos::ParameterList translatedList = *MueLu::ML2MueLuParameterTranslator::translate(mlList, "");
+
+    std::cout << mlList << std::endl;
+
+    // Hand-written MueLu equivalent: the prolongator from level 0 to level 1 is built on MueLu level 1
+    Teuchos::ParameterList handList = translatedList;
+    handList.remove("level 1");
+    handList.sublist("level 1").set("sa: damping factor", 0.0);
+
+    // Reference with smoothed prolongators everywhere
+    Teuchos::ParameterList refList = translatedList;
+    refList.remove("level 1");
+
+    auto setup = [&](Teuchos::ParameterList& params) {
+      params.set("use kokkos refactor", false);
+      MueLu::ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node> mueluFactory(params, comm);
+      RCP<Hierarchy> H = mueluFactory.CreateHierarchy();
+      H->GetLevel(0)->Set("A", A);
+      mueluFactory.SetupHierarchy(*H);
+      return H;
+    };
+
+    RCP<Hierarchy> Htranslated = setup(translatedList);
+    RCP<Hierarchy> Hhand       = setup(handList);
+    RCP<Hierarchy> Href        = setup(refList);
+
+    TEST_EQUALITY(Htranslated->GetNumLevels(), Hhand->GetNumLevels());
+    TEST_EQUALITY(Htranslated->GetNumLevels(), 3);
+    if (Htranslated->GetNumLevels() != Hhand->GetNumLevels() || Htranslated->GetNumLevels() < 3)
+      return;
+
+    const MT tol = 100 * Teuchos::ScalarTraits<MT>::eps();
+    for (int j = 1; j < Htranslated->GetNumLevels(); j++) {
+      RCP<Matrix> At = Htranslated->GetLevel(j)->template Get<RCP<Matrix> >("A");
+      RCP<Matrix> Ah = Hhand->GetLevel(j)->template Get<RCP<Matrix> >("A");
+      TEST_EQUALITY(At->getGlobalNumRows(), Ah->getGlobalNumRows());
+      TEST_FLOATING_EQUALITY(At->getFrobeniusNorm(), Ah->getFrobeniusNorm(), tol);
+    }
+  }
+}
+
+#define MUELU_ETI_GROUP(Scalar, LocalOrdinal, GlobalOrdinal, Node) \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(ML2MueLuParameterTranslator, LevelAggregation_shift, Scalar, LocalOrdinal, GlobalOrdinal, Node)
+
+#include <MueLu_ETI_4arg.hpp>
 
 }  // namespace MueLuTests
