@@ -7,3 +7,7 @@ ADD_SUBDIRECTORIES(
 ADD_SUBDIRECTORIES(
   LinearSolverSetupFailure
   )
+
+ADD_SUBDIRECTORIES(
+  LinearSolverFactorySharedRegistry
+  )
