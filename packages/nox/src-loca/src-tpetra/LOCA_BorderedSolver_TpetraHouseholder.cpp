@@ -133,13 +133,24 @@ TpetraHouseholder(const Teuchos::RCP<LOCA::GlobalData>& global_data,
   validParams.set("Constraint Parameter Names",Teuchos::RCP<std::vector<std::string>>(Teuchos::null));
   validParams.set("Scale Augmented Rows", true);
   validParams.set("Preconditioner Method", "Jacobian", "Matrix to use for Preconditioning",
-    rcp(new Teuchos::StringValidator(Teuchos::tuple<std::string>("Jacobian"))));
+    rcp(new Teuchos::StringValidator(Teuchos::tuple<std::string>("Jacobian","SMW"))));
   validParams.set("Include UV In Preconditioner", false);
   validParams.set("Use P For Preconditioner", false);
   solverParams->validateParametersAndSetDefaults(validParams);
 
   scale_rows = solverParams->get<bool>("Scale Augmented Rows");
-  precMethod = JACOBIAN;
+  std::string prec_method =
+    solverParams->get<std::string>("Preconditioner Method");
+  if (prec_method == "Jacobian")
+    precMethod = JACOBIAN;
+  else if (prec_method == "SMW")
+    precMethod = SMW;
+  else
+    globalData->locaErrorCheck->throwError(
+        "LOCA::BorderedSolver::TpetraHouseholder::TpetraHouseholder()",
+        "Unknown preconditioner method!  Choices are Jacobian, SMW");
+  TEUCHOS_TEST_FOR_EXCEPTION(precMethod == SMW, std::runtime_error,
+                             "ERROR: LOCA::BorderedSolver::TpetraHouseholder does not support \"Preconditioner Method\" = \"SMW\" yet.");
 
   includeUV =
     solverParams->get<bool>("Include UV In Preconditioner");
