@@ -387,7 +387,7 @@ public:
    /** \brief Get the global IDs for a particular element. This function
      * overwrites the <code>gids</code> variable.
      */
-   virtual void getElementGIDs(panzer::LocalOrdinal /* localElmtId */, std::vector<std::pair<int, panzer::GlobalOrdinal>>& /* gids */, const std::string& /* blockId="" */) const
+   virtual void getElementGIDs(panzer::LocalOrdinal /* localElmtId */, std::vector<panzer::GlobalOrdinal>& /* gids */, const std::string& /* blockId="" */) const
    { TEUCHOS_ASSERT(false); }
 
    virtual void getElementOrientation(panzer::LocalOrdinal /* localElmtId */, std::vector<double>& /* gidsOrientation */) const
@@ -419,18 +419,18 @@ public:
 
    /** Get set of indices owned by this processor
      */
-   virtual void getOwnedIndices(std::vector<std::pair<int, panzer::GlobalOrdinal>>& /* indices */) const
+   virtual void getOwnedIndices(std::vector<panzer::GlobalOrdinal>& /* indices */) const
    { TEUCHOS_ASSERT(false); }
 
    /** Get set of indices owned and ghosted by this processor.
      * This can be thought of as the ``ghosted'' indices.
      */
-   virtual void getOwnedAndGhostedIndices(std::vector<std::pair<int, panzer::GlobalOrdinal>>& /* indices */) const
+   virtual void getOwnedAndGhostedIndices(std::vector<panzer::GlobalOrdinal>& /* indices */) const
    { TEUCHOS_ASSERT(false); }
 
    /** Get a yes/no on ownership for each index in a vector
      */
-   virtual void ownedIndices(const std::vector<std::pair<int, panzer::GlobalOrdinal>>& /* indices */, std::vector<bool>& /* isOwned */) const
+   virtual void ownedIndices(const std::vector<panzer::GlobalOrdinal>& /* indices */, std::vector<bool>& /* isOwned */) const
    { TEUCHOS_ASSERT(false); }
 
    void getCoordinates(panzer::LocalOrdinal /* localElementId */, Kokkos::DynRankView<double, PHX::Device>& /* points */)

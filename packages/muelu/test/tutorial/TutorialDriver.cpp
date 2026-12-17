@@ -75,8 +75,7 @@ int main(int argc, char* argv[]) {
       using MultiVector = Tpetra::MultiVector<>;
       using Operator    = Tpetra::Operator<>;
 
-      using STS            = Teuchos::ScalarTraits<SC>;
-      using magnitude_type = typename Teuchos::ScalarTraits<SC>::magnitudeType;
+      using STS = Teuchos::ScalarTraits<SC>;
 
       using real_type             = typename STS::coordinateType;
       using RealValuedMultiVector = Tpetra::MultiVector<real_type, LO, GO, NO>;

@@ -201,7 +201,7 @@ void local_test_array()
   ArrayAppend< Array<double,FortranOrder,TagA,TagB,TagC> , TagD >::type
     aaf4( af4 );
 
-  Array<double,FortranOrder,TagA,TagB,TagC,TagD> atf4( af5.truncate(0) );
+  [[maybe_unused]] Array<double,FortranOrder,TagA,TagB,TagC,TagD> atf4( af5.truncate(0) );
 
   //--------------------------------
 

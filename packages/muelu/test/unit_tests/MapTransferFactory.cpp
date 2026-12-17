@@ -188,8 +188,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MapTransferFactory, TransferFullMap3DElasticit
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
 
-  using test_factory = TestHelpers::TestFactory<SC, LO, GO, NO>;
-
   out << "version: " << MueLu::Version() << std::endl;
   out << "Test transfer of a map with the MapTransferFactory" << std::endl;
 
@@ -280,8 +278,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MapTransferFactory, TransferFullMap3DElasticit
 #include "MueLu_UseShortNames.hpp"
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
-
-  using test_factory = TestHelpers::TestFactory<SC, LO, GO, NO>;
 
   out << "version: " << MueLu::Version() << std::endl;
   out << "Test transfer of a map with the MapTransferFactory" << std::endl;
@@ -402,8 +398,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(MapTransferFactory, TransferFullMap2DElasticit
 #include "MueLu_UseShortNames.hpp"
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
-
-  using test_factory = TestHelpers::TestFactory<SC, LO, GO, NO>;
 
   out << "version: " << MueLu::Version() << std::endl;
   out << "Test transfer of a map with the MapTransferFactory" << std::endl;

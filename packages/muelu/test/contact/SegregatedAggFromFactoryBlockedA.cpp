@@ -51,7 +51,6 @@ int main_(Teuchos::CommandLineProcessor &clp, Xpetra::UnderlyingLib &lib, int ar
   using Teuchos::RCP;
   using Teuchos::rcp;
 
-  using ST  = Teuchos::ScalarTraits<Scalar>;
   using GST = Teuchos::ScalarTraits<GO>;
 
   RCP<const Teuchos::Comm<int>> comm = Teuchos::DefaultComm<int>::getComm();

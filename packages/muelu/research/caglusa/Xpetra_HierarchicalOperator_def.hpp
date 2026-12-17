@@ -25,7 +25,6 @@ HierarchicalOperator<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   using Teuchos::RCP;
   using Teuchos::rcp;
   using TpCrs   = TpetraCrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
-  using TpGOVec = TpetraMultiVector<GlobalOrdinal, LocalOrdinal, GlobalOrdinal, Node>;
   using CrsWrap = CrsMatrixWrap<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
 
   std::vector<RCP<typename tHOp::blocked_matrix_type> > tTransferMatrices;

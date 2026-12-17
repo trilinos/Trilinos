@@ -58,13 +58,10 @@ int main_(Teuchos::CommandLineProcessor &clp, Xpetra::UnderlyingLib &lib, int ar
   using Teuchos::RCP;
   using Teuchos::rcp;
 
-  using SparseMatrixType    = Tpetra::CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
-  using tpetra_mvector_type = Tpetra::MultiVector<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
-  using tpetra_map_type     = Tpetra::Map<LocalOrdinal, GlobalOrdinal, Node>;
+  using tpetra_map_type = Tpetra::Map<LocalOrdinal, GlobalOrdinal, Node>;
   using namespace Teuchos;
 
-  using ST  = Teuchos::ScalarTraits<Scalar>;
-  using GST = Teuchos::ScalarTraits<GO>;
+  using ST = Teuchos::ScalarTraits<Scalar>;
 
   RCP<const Teuchos::Comm<int>> comm = Teuchos::DefaultComm<int>::getComm();
 

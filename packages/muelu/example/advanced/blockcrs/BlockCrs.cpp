@@ -97,10 +97,6 @@ void solve_system_belos(
   using Teuchos::RCP;
   using Teuchos::rcp;
   typedef Tpetra::Operator<Scalar, LocalOrdinal, GlobalOrdinal, Node> Tpetra_Operator;
-  typedef Tpetra::CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node> Tpetra_CrsMatrix;
-  typedef Tpetra::BlockCrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node> Tpetra_BlockCrsMatrix;
-  typedef Xpetra::TpetraBlockCrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node> Xpetra_TpetraBlockCrsMatrix;
-  typedef Tpetra::Vector<Scalar, LocalOrdinal, GlobalOrdinal, Node> Tpetra_Vector;
   typedef Tpetra::MultiVector<Scalar, LocalOrdinal, GlobalOrdinal, Node> Tpetra_MultiVector;
 
   RCP<Tpetra_Operator> At    = Xpetra::toTpetraRowMatrix(A);
@@ -132,13 +128,8 @@ void solve_system_ifpack2(
     Teuchos::ParameterList &Ifpack2List) {
   using Teuchos::RCP;
   using Teuchos::rcp;
-  typedef Tpetra::Operator<Scalar, LocalOrdinal, GlobalOrdinal, Node> Tpetra_Operator;
   typedef Ifpack2::Preconditioner<Scalar, LocalOrdinal, GlobalOrdinal, Node> Ifpack2_Preconditioner;
-  typedef Tpetra::CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node> Tpetra_CrsMatrix;
   typedef Tpetra::RowMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node> Tpetra_RowMatrix;
-  typedef Tpetra::BlockCrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node> Tpetra_BlockCrsMatrix;
-  typedef Xpetra::TpetraBlockCrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node> Xpetra_TpetraBlockCrsMatrix;
-  typedef Tpetra::Vector<Scalar, LocalOrdinal, GlobalOrdinal, Node> Tpetra_Vector;
   typedef Tpetra::MultiVector<Scalar, LocalOrdinal, GlobalOrdinal, Node> Tpetra_MultiVector;
 
   RCP<Tpetra_RowMatrix> At   = Xpetra::toTpetraRowMatrix(A);
@@ -164,7 +155,6 @@ void generate_user_matrix_and_nullspace(std::string &matrixType, Xpetra::Underly
 
   typedef typename Xpetra::Map<LocalOrdinal, GlobalOrdinal, Node> map_type;
   typedef typename Xpetra::MultiVector<Scalar, LocalOrdinal, GlobalOrdinal, Node> multivector_type;
-  typedef typename Xpetra::MultiVector<typename Teuchos::ScalarTraits<Scalar>::magnitudeType, LocalOrdinal, GlobalOrdinal, Node> realvaluedmultivector_type;
   typedef typename Xpetra::CrsMatrixWrap<Scalar, LocalOrdinal, GlobalOrdinal, Node> matrixwrap_type;
   RCP<const map_type> map;
   RCP<multivector_type> coordinates;
@@ -219,8 +209,6 @@ int main_(Teuchos::CommandLineProcessor &clp, Xpetra::UnderlyingLib lib, int arg
     RCP<Teuchos::FancyOStream> fancy = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
     Teuchos::FancyOStream &out       = *fancy;
 
-    typedef Teuchos::ScalarTraits<SC> STS;
-
     // =========================================================================
     // Parameters initialization
     // =========================================================================
@@ -255,7 +243,6 @@ int main_(Teuchos::CommandLineProcessor &clp, Xpetra::UnderlyingLib lib, int arg
     RCP<MultiVector> nullspace;
 
     typedef Tpetra::CrsMatrix<SC, LO, GO, NO> Tpetra_CrsMatrix;
-    typedef Tpetra::Operator<SC, LO, GO, NO> Tpetra_Operator;
     typedef Tpetra::BlockCrsMatrix<SC, LO, GO, NO> Tpetra_BlockCrsMatrix;
     typedef Xpetra::TpetraBlockCrsMatrix<SC, LO, GO, NO> Xpetra_TpetraBlockCrsMatrix;
     typedef Xpetra::CrsMatrix<SC, LO, GO, NO> Xpetra_CrsMatrix;

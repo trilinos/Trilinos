@@ -42,9 +42,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, CreatePreconditioner, Scalar, L
   out << "version: " << MueLu::Version() << std::endl;
 
   using Teuchos::RCP;
-  typedef MueLu::Utilities<SC, LO, GO, NO> Utils;
-  typedef typename Teuchos::ScalarTraits<SC>::magnitudeType real_type;
-  typedef Xpetra::MultiVector<real_type, LO, GO, NO> RealValuedMultiVector;
 
   Xpetra::UnderlyingLib lib           = TestHelpers::Parameters::getLib();
   RCP<const Teuchos::Comm<int> > comm = TestHelpers::Parameters::getDefaultComm();
@@ -111,10 +108,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, CreatePreconditioner_XMLOnList,
   out << "version: " << MueLu::Version() << std::endl;
 
   using Teuchos::RCP;
-  typedef MueLu::Utilities<SC, LO, GO, NO> Utils;
-  typedef typename Teuchos::ScalarTraits<SC>::magnitudeType real_type;
-  typedef Xpetra::MultiVector<real_type, LO, GO, NO> dMultiVector;
-  typedef Xpetra::MultiVector<real_type, LO, GO, NO> RealValuedMultiVector;
 
   Xpetra::UnderlyingLib lib           = TestHelpers::Parameters::getLib();
   RCP<const Teuchos::Comm<int> > comm = TestHelpers::Parameters::getDefaultComm();
@@ -192,9 +185,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, CreatePreconditioner_PDESystem,
   out << "version: " << MueLu::Version() << std::endl;
 
   using Teuchos::RCP;
-  typedef MueLu::Utilities<SC, LO, GO, NO> Utils;
-  typedef typename Teuchos::ScalarTraits<Scalar>::coordinateType real_type;
-  typedef Xpetra::MultiVector<real_type, LO, GO, NO> dMultiVector;
 
 #if defined(HAVE_MUELU_ZOLTAN) && defined(HAVE_MPI)
 
@@ -278,9 +268,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, ReusePreconditioner, Scalar, Lo
   out << "version: " << MueLu::Version() << std::endl;
 
   using Teuchos::RCP;
-  typedef MueLu::Utilities<SC, LO, GO, NO> Utils;
-  typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType real_type;
-  typedef Xpetra::MultiVector<real_type, LO, GO, NO> dMultiVector;
 
   Xpetra::UnderlyingLib lib           = TestHelpers::Parameters::getLib();
   RCP<const Teuchos::Comm<int> > comm = TestHelpers::Parameters::getDefaultComm();
@@ -342,8 +329,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, ReusePreconditioner2, Scalar, L
   using Teuchos::null;
   using Teuchos::RCP;
   typedef MueLu::Utilities<SC, LO, GO, NO> Utils;
-  typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType real_type;
-  typedef Xpetra::MultiVector<real_type, LO, GO, NO> dMultiVector;
 
   Xpetra::UnderlyingLib lib           = TestHelpers::Parameters::getLib();
   RCP<const Teuchos::Comm<int> > comm = TestHelpers::Parameters::getDefaultComm();

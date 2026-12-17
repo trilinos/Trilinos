@@ -274,7 +274,7 @@ template <int T> struct is_valid_partition_tag {
 };
 
 struct Uplo {
-  enum : int { tag = 400 };
+  enum : int { top_tag = 400 };
   struct Upper {
     enum : int { tag = 401 };
     static constexpr char param = 'U';
@@ -316,7 +316,7 @@ template <> struct transpose_uplo_tag<Uplo::Lower> { typedef Uplo::Upper type; }
 template <> struct transpose_uplo_tag<Uplo::Upper> { typedef Uplo::Lower type; };
 
 struct Side {
-  enum : int { tag = 500 };
+  enum : int { top_tag = 500 };
   struct Left {
     enum : int { tag = 501 };
     static constexpr char param = 'L';
@@ -358,7 +358,7 @@ template <> struct flip_side_tag<Side::Left> { typedef Side::Right type; };
 template <> struct flip_side_tag<Side::Right> { typedef Side::Left type; };
 
 struct Diag {
-  enum : int { tag = 600 };
+  enum : int { top_tag = 600 };
   struct Unit {
     enum : int { tag = 601 };
     static constexpr char param = 'U';
@@ -397,7 +397,7 @@ template <typename T> struct is_valid_diag_tag {
 };
 
 struct Trans {
-  enum : int { tag = 700 };
+  enum : int { top_tag = 700 };
   struct Transpose {
     enum : int { tag = 701 };
     static constexpr char param = 'T';
@@ -465,7 +465,7 @@ template <> struct conj_transpose_trans_tag<Trans::ConjTranspose> { typedef Tran
 template <> struct conj_transpose_trans_tag<Trans::NoTranspose> { typedef Trans::ConjTranspose type; };
 
 struct Direct {
-  enum : int { tag = 800 };
+  enum : int { top_tag = 800 };
   struct Forward {
     enum : int { tag = 801 };
   };

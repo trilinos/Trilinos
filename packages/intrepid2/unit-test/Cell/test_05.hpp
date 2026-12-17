@@ -384,8 +384,10 @@ namespace Intrepid2 {
           INTREPID2_TEST_ERROR_EXPECTED( ct::getReferenceEdgeTangent(refEdgeTangent, 0, cell ) );
 
           // 47. Incorrect dimension D for Tet<10> cell
-          refEdgeTangent = DynRankView("refEdgeTangent", 2);
-          INTREPID2_TEST_ERROR_EXPECTED( ct::getReferenceEdgeTangent(refEdgeTangent, 0, cell ) );
+          if (cell.getKey() == shards::Tetrahedron<10>::key) {
+            refEdgeTangent = DynRankView("refEdgeTangent", 2);
+            INTREPID2_TEST_ERROR_EXPECTED( ct::getReferenceEdgeTangent(refEdgeTangent, 0, cell ) );
+          }
 
           // 48. Invalid edge ordinal for Tet<10>
           refEdgeTangent = DynRankView("refEdgeTangent", C,P,D);
@@ -445,10 +447,18 @@ namespace Intrepid2 {
           INTREPID2_TEST_ERROR_EXPECTED( ct::getReferenceSideNormal(refSideNormal, 10, cell ) );
 
           // 62. Cannot call the "face" method for 2D cells
-          refSideNormal = DynRankView("refSideNormal", D);
-          INTREPID2_TEST_ERROR_EXPECTED( ct::getReferenceFaceNormal(refSideNormal, 0, cell ) );
+          if (D != 3) {
+            refSideNormal = DynRankView("refSideNormal", D);
+            INTREPID2_TEST_ERROR_EXPECTED( ct::getReferenceFaceNormal(refSideNormal, 0, cell ) );
+          }
 
 
+          // Check if number of thrown exceptions matches the one we expect
+          if (nthrow != ncatch) {
+            errorFlag++;
+            *outStream << std::setw(70) << "^^^^----FAILURE!" << "\n";
+            *outStream << "# of catch ("<< ncatch << ") is different from # of throw (" << nthrow << ")\n";
+          }
         }
 #endif
       } catch (std::exception &err) {

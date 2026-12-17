@@ -46,11 +46,6 @@ void ComputeResidualVector<MatrixType, BlockTriDiContainerDetails::ImplSimdTag>:
     const local_ordinal_type_1d_view &dm2cm,
     int blocksize,
     bool ownedRemoteSeparate) {
-  using impl_type                 = ImplType<MatrixType>;
-  using i64_3d_view               = typename impl_type::i64_3d_view;
-  using size_type                 = typename impl_type::size_type;
-  using local_ordinal_type        = typename impl_type::local_ordinal_type;
-  using execution_space           = typename impl_type::execution_space;
   auto local_graph                = g->getLocalGraphDevice();
   const auto A_block_rowptr       = local_graph.row_map;
   const auto A_colind             = local_graph.entries;
@@ -1026,6 +1021,6 @@ void ComputeResidualVector<MatrixType, BlockTriDiContainerDetails::ImplSimdTag>:
 }  // namespace Ifpack2::BlockHelperDetails
 
 #define IFPACK2_BLOCKCOMPUTERESIDUALVECTOR_INSTANT(S, LO, GO, N) \
-  template class Ifpack2::BlockHelperDetails::ComputeResidualVector<Tpetra::RowMatrix<S, LO, GO, N>>;
+  template struct Ifpack2::BlockHelperDetails::ComputeResidualVector<Tpetra::RowMatrix<S, LO, GO, N>>;
 
 #endif

@@ -82,6 +82,9 @@ namespace FROSch {
 
     protected:
 
+        using HarmonicCoarseOperator<SC,LO,GO,NO>::computeTranslations;
+        using HarmonicCoarseOperator<SC,LO,GO,NO>::computeRotations;
+
         virtual XMultiVectorPtrVecPtr computeTranslations(UN blockId,
                                                           EntitySetPtr Roots,
                                                           EntitySetPtrVecPtr entitySetVector,

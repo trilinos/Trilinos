@@ -24,7 +24,6 @@ template <typename ArgUplo, typename ArgTransA> struct Trmv<ArgUplo, ArgTransA, 
   template <typename DiagType, typename ViewTypeA, typename ViewTypeB, typename ViewTypeC>
   inline static int blas_invoke(const DiagType diagA, const ViewTypeA &A, const ViewTypeB &B, const ViewTypeC &C) {
     using value_type =  typename ViewTypeA::non_const_value_type;
-    using range_type = Kokkos::pair<ordinal_type, ordinal_type>;
 
     static_assert(ArgUplo::param == 'U' || ArgUplo::param == 'u', "A is not upper-triangular.");
 
@@ -35,10 +34,6 @@ template <typename ArgUplo, typename ArgTransA> struct Trmv<ArgUplo, ArgTransA, 
       const value_type one(1);
       const value_type zero(0);
       const bool transA = (ArgTransA::param != 'N' && ArgTransA::param != 'n');
-      const ordinal_type mn = (mA < nA ? mA : nA);
-
-      const auto dB = Kokkos::subview(B, range_type(0, mn), Kokkos::ALL());
-      const auto dC = Kokkos::subview(C, range_type(0, mn), Kokkos::ALL());
 
       if (nC == 1) {
         Blas<value_type>::trmv(ArgUplo::param, ArgTransA::param, diagA.param,

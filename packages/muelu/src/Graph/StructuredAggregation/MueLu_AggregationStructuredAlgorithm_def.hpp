@@ -39,7 +39,7 @@ void AggregationStructuredAlgorithm<LocalOrdinal, GlobalOrdinal, Node>::
   Monitor m(*this, "BuildAggregates");
 
   RCP<Teuchos::FancyOStream> out;
-  if (const char* dbg = std::getenv("MUELU_STRUCTUREDALGORITHM_DEBUG")) {
+  if (std::getenv("MUELU_STRUCTUREDALGORITHM_DEBUG") != nullptr) {
     out = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
     out->setShowAllFrontMatter(false).setShowProcRank(true);
   } else {
@@ -107,7 +107,7 @@ void AggregationStructuredAlgorithm<LocalOrdinal, GlobalOrdinal, Node>::
   Monitor m(*this, "BuildGraphP");
 
   RCP<Teuchos::FancyOStream> out;
-  if (const char* dbg = std::getenv("MUELU_STRUCTUREDALGORITHM_DEBUG")) {
+  if (std::getenv("MUELU_STRUCTUREDALGORITHM_DEBUG") != nullptr) {
     out = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
     out->setShowAllFrontMatter(false).setShowProcRank(true);
   } else {
@@ -238,7 +238,7 @@ void AggregationStructuredAlgorithm<LocalOrdinal, GlobalOrdinal, Node>::
                              ArrayRCP<size_t>& nnzOnRow, Array<size_t>& rowPtr,
                              Array<LO>& colIndex) const {
   RCP<Teuchos::FancyOStream> out;
-  if (const char* dbg = std::getenv("MUELU_STRUCTUREDALGORITHM_DEBUG")) {
+  if (std::getenv("MUELU_STRUCTUREDALGORITHM_DEBUG") != nullptr) {
     out = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
     out->setShowAllFrontMatter(false).setShowProcRank(true);
   } else {
@@ -297,7 +297,7 @@ void AggregationStructuredAlgorithm<LocalOrdinal, GlobalOrdinal, Node>::
                            ArrayRCP<size_t>& nnzOnRow, Array<size_t>& rowPtr,
                            Array<LO>& colIndex) const {
   RCP<Teuchos::FancyOStream> out;
-  if (const char* dbg = std::getenv("MUELU_STRUCTUREDALGORITHM_DEBUG")) {
+  if (std::getenv("MUELU_STRUCTUREDALGORITHM_DEBUG") != nullptr) {
     out = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
     out->setShowAllFrontMatter(false).setShowProcRank(true);
   } else {
@@ -395,7 +395,7 @@ void AggregationStructuredAlgorithm<LocalOrdinal, GlobalOrdinal, Node>::
   Monitor m(*this, "BuildAggregates");
 
   RCP<Teuchos::FancyOStream> out;
-  if (const char* dbg = std::getenv("MUELU_STRUCTUREDALGORITHM_DEBUG")) {
+  if (std::getenv("MUELU_STRUCTUREDALGORITHM_DEBUG") != nullptr) {
     out = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
     out->setShowAllFrontMatter(false).setShowProcRank(true);
   } else {
@@ -433,7 +433,7 @@ void AggregationStructuredAlgorithm<LocalOrdinal, GlobalOrdinal, Node>::
   Monitor m(*this, "BuildGraphP");
 
   RCP<Teuchos::FancyOStream> out;
-  if (const char* dbg = std::getenv("MUELU_STRUCTUREDALGORITHM_DEBUG")) {
+  if (std::getenv("MUELU_STRUCTUREDALGORITHM_DEBUG") != nullptr) {
     out = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
     out->setShowAllFrontMatter(false).setShowProcRank(true);
   } else {

@@ -76,18 +76,15 @@ int main_(Teuchos::CommandLineProcessor &clp, Xpetra::UnderlyingLib lib, int arg
   stacked_timer->setVerboseOstream(verbose_out);
   Teuchos::TimeMonitor::setStackedTimer(stacked_timer);
 
-  using HOp                 = Xpetra::HierarchicalOperator<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
-  using op_type             = Xpetra::Operator<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
-  using blocked_matrix_type = typename HOp::blocked_matrix_type;
-  using blocked_map_type    = typename blocked_matrix_type::blocked_map_type;
-  using matrix_type         = typename HOp::matrix_type;
-  using map_type            = typename HOp::map_type;
-  using mv_type             = typename HOp::mv_type;
-  using lo_vec_type         = typename blocked_map_type::lo_vec_type;
-  using coord_mv            = Xpetra::MultiVector<typename Teuchos::ScalarTraits<Scalar>::coordinateType, LocalOrdinal, GlobalOrdinal, Node>;
-  using MagnitudeType       = typename Teuchos::ScalarTraits<Scalar>::magnitudeType;
-  using IO                  = Xpetra::IO<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
-  using IOhelpers           = MueLu::IOhelpers<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
+  using HOp           = Xpetra::HierarchicalOperator<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
+  using op_type       = Xpetra::Operator<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
+  using matrix_type   = typename HOp::matrix_type;
+  using map_type      = typename HOp::map_type;
+  using mv_type       = typename HOp::mv_type;
+  using coord_mv      = Xpetra::MultiVector<typename Teuchos::ScalarTraits<Scalar>::coordinateType, LocalOrdinal, GlobalOrdinal, Node>;
+  using MagnitudeType = typename Teuchos::ScalarTraits<Scalar>::magnitudeType;
+  using IO            = Xpetra::IO<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
+  using IOhelpers     = MueLu::IOhelpers<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
 
   RCP<Teuchos::FancyOStream> fancy = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
   Teuchos::FancyOStream &out       = *fancy;

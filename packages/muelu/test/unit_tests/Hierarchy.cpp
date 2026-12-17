@@ -185,7 +185,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Hierarchy, Iterate, Scalar, LocalOrdinal, Glob
 #include <MueLu_UseShortNames.hpp>
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
-  using TST                   = Teuchos::ScalarTraits<Scalar>;
   using magnitude_type        = typename Teuchos::ScalarTraits<Scalar>::magnitudeType;
   using TMT                   = Teuchos::ScalarTraits<magnitude_type>;
   using real_type             = typename Teuchos::ScalarTraits<SC>::coordinateType;
@@ -284,7 +283,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Hierarchy, IterateWithFusedProlongationUpdate,
 #include <MueLu_UseShortNames.hpp>
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
-  using TST                   = Teuchos::ScalarTraits<Scalar>;
   using magnitude_type        = typename Teuchos::ScalarTraits<Scalar>::magnitudeType;
   using TMT                   = Teuchos::ScalarTraits<magnitude_type>;
   using real_type             = typename Teuchos::ScalarTraits<SC>::coordinateType;
@@ -1350,7 +1348,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Hierarchy, Write, Scalar, LocalOrdinal, Global
   MUELU_TESTING_SET_OSTREAM;
   Teuchos::RCP<Teuchos::FancyOStream> allOut = Teuchos::rcp(new Teuchos::FancyOStream(Teuchos::rcpFromRef(std::cout)));
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
-  using TST                   = Teuchos::ScalarTraits<Scalar>;
   using magnitude_type        = typename Teuchos::ScalarTraits<Scalar>::magnitudeType;
   using TMT                   = Teuchos::ScalarTraits<magnitude_type>;
   using real_type             = typename Teuchos::ScalarTraits<SC>::coordinateType;

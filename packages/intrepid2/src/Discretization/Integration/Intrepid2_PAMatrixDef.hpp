@@ -1897,14 +1897,14 @@ void PAMatrix<DeviceType,Scalar>::extractDiagonal(const Data<Scalar,DeviceType> 
     std::vector<int> fieldExtents(numTensorComponents);
     std::vector<int> pointExtents(numTensorComponents);
     int fieldProduct = 1;
-    int pointProduct = 1;
+    // int pointProduct = 1;
     int maxScratchEntriesPerCell = 1;
     for (int r=0; r<numTensorComponents; r++)
     {
       fieldExtents[r] = leftOps[r].M;
       pointExtents[r] = leftOps[r].N;
       fieldProduct *= fieldExtents[r];
-      pointProduct *= pointExtents[r];
+      // pointProduct *= pointExtents[r];
     }
     for (int r=1; r<numTensorComponents; r++)
     {
@@ -1993,8 +1993,8 @@ void PAMatrix<DeviceType,Scalar>::extractDiagonal(const Data<Scalar,DeviceType> 
       const int previousPrefixPointProduct = prefixPointProduct * pointExtent;
       int suffixFieldProduct = 1;
       for (int s=r; s<numTensorComponents; s++) suffixFieldProduct *= fieldExtents[s];
-      int suffixTailProduct = 1;
-      for (int s=r+1; s<numTensorComponents; s++) suffixTailProduct *= fieldExtents[s];
+      // int suffixTailProduct = 1;
+      // for (int s=r+1; s<numTensorComponents; s++) suffixTailProduct *= fieldExtents[s];
       const size_t totalEntries = size_t(diagonalCellDataExtent) * prefixPointProduct * suffixFieldProduct;
 
       Kokkos::parallel_for("PAMatrix::extractDiagonal(): diagonal tensor contraction stage", Kokkos::RangePolicy<ExecutionSpace,Kokkos::IndexType<size_t>>(0,totalEntries),
@@ -2026,8 +2026,8 @@ void PAMatrix<DeviceType,Scalar>::extractDiagonal(const Data<Scalar,DeviceType> 
       auto leftOp  = leftOps[0];
       auto rightOp = rightOps[0];
       const int pointExtent = pointExtents[0];
-      int suffixTailProduct = 1;
-      for (int s=1; s<numTensorComponents; s++) suffixTailProduct *= fieldExtents[s];
+      // int suffixTailProduct = 1;
+      // for (int s=1; s<numTensorComponents; s++) suffixTailProduct *= fieldExtents[s];
       const size_t totalEntries = size_t(diagonalCellDataExtent) * fieldProduct;
       Kokkos::parallel_for("PAMatrix::extractDiagonal(): final diagonal accumulation", Kokkos::RangePolicy<ExecutionSpace,Kokkos::IndexType<size_t>>(0,totalEntries),
       KOKKOS_LAMBDA(const size_t &entryOrdinal)

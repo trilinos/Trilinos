@@ -109,7 +109,7 @@ namespace FROSch {
         if (0>this->OverlappingOperator_->initialize(overlap,repeatedMap)) ret -= 1;
         if (0>CoarseOperator_->initialize(dimension,repeatedMap)) ret -= 10;
 
-        return 0;
+        return ret;
     }
 
     template <class SC,class LO,class GO,class NO>
@@ -123,7 +123,7 @@ namespace FROSch {
         if (0>this->OverlappingOperator_->initialize(overlap,repeatedMap)) ret -= 1;
         if (0>CoarseOperator_->initialize(dimension,repeatedMap,dirichletBoundaryDofs)) ret -= 10;
 
-        return 0;
+        return ret;
     }
 
     template <class SC,class LO,class GO,class NO>

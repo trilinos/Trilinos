@@ -61,7 +61,6 @@ namespace Intrepid2 {
       using range_type = Kokkos::pair<ordinal_type,ordinal_type>;
 
       typedef typename DeviceSpaceType::array_layout DeviceArrayLayout;
-      typedef typename HostSpaceType::array_layout HostArrayLayout;
 
       constexpr size_t LLC_CAPACITY = 32*1024*1024;
       Intrepid2::Test::Flush<LLC_CAPACITY,DeviceSpaceType> flush;

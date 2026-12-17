@@ -150,8 +150,14 @@ int HDIV_WEDGE_I1_FEM_Test01(const bool verbose) {
     // exception #16: incorrect 2nd dimension of output array (must equal the space dimension)
     DynRankView ConstructWithLabel(badVals7, wedgeBasis.getCardinality(), wedgeNodes.extent(0), 4);
     INTREPID2_TEST_ERROR_EXPECTED( wedgeBasis.getValues(badVals7, wedgeNodes, OPERATOR_VALUE));
-#endif
 
+    // Check if number of thrown exceptions matches the one we expect
+    if (nthrow != ncatch) {
+      errorFlag++;
+      *outStream << std::setw(70) << "^^^^----FAILURE!" << "\n";
+      *outStream << "# of catch ("<< ncatch << ") is different from # of throw (" << nthrow << ")\n";
+    }
+#endif
   } catch (std::logic_error &err) {
     *outStream << "UNEXPECTED ERROR !!! ----------------------------------------------------------\n";
     *outStream << err.what() << '\n';

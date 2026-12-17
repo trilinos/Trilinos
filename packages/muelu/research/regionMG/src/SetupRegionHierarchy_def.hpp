@@ -388,7 +388,6 @@ RCP<Amesos2::Solver<Tpetra::CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>
 MakeCompositeDirectSolver(RCP<Xpetra::Matrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>>& compOp) {
   using Tpetra_CrsMatrix   = Tpetra::CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
   using Tpetra_MultiVector = Tpetra::MultiVector<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
-  using Utilities          = MueLu::Utilities<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
   using Teuchos::TimeMonitor;
 
   RCP<Amesos2::Solver<Tpetra_CrsMatrix, Tpetra_MultiVector>> coarseSolver;

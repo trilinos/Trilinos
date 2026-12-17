@@ -90,7 +90,7 @@ do_time_teuchos_double_dot(unsigned int m, unsigned int nloop)
 
   Teuchos::Time timer("Teuchos Double DOT", false);
   timer.start(true);
-  double z = 0.0;
+  [[maybe_unused]] double z = 0.0;
   for (unsigned int j=0; j<nloop; j++) {
     z += blas.DOT(m, &X[0], 1, &Y[0], 1);
   }

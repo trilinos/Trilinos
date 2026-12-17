@@ -494,7 +494,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Ifpack2Smoother, BlockRelaxation_Autosize, Sca
 #include <MueLu_UseShortNames.hpp>
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
-  typedef typename Teuchos::ScalarTraits<SC>::magnitudeType magnitude_type;
   MUELU_TEST_ONLY_FOR(Xpetra::UseTpetra) {
     Teuchos::ParameterList matrixParams, ifpack2Params;
 

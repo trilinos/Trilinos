@@ -64,8 +64,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(AggregateQualityEstimateFactory, Constructor, 
 #include "MueLu_UseShortNames.hpp"
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
-  typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
-  typedef Xpetra::MultiVector<MT, LO, GO, Node> MultiVectorDouble;
 
   out << "version: " << MueLu::Version() << std::endl;
 
@@ -84,7 +82,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(AggregateQualityEstimateFactory, Poisson2D, Sc
   out << "version: " << MueLu::Version() << std::endl;
 
   typedef MueLu::AggregateQualityEstimateFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> AggregateQualityEstimateFactory;
-  typedef typename Teuchos::ScalarTraits<Scalar> TST;
   typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
   typedef Xpetra::MultiVector<MT, LO, GO, NO> MultiVectorDouble;
 

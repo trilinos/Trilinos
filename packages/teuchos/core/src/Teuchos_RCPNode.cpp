@@ -440,12 +440,12 @@ void RCPNodeTracer::addNewRCPNode( RCPNode* rcp_node, const std::string &info )
   std::lock_guard<std::mutex> lockGuard(*rcp_node_list_mutex());
 #endif // USE_MUTEX_TO_PROTECT_NODE_TRACING
 
+#ifdef TEUCHOS_DEBUG
   // Used to allow unique identification of rcp_node to allow setting breakpoints
   static int insertionNumber = 0;
 
   // Set the insertion number right away in case an exception gets thrown so
   // that you can set a break point to debug this.
-#ifdef TEUCHOS_DEBUG
   rcp_node->set_insertion_number(insertionNumber);
 #endif
 
@@ -511,8 +511,10 @@ void RCPNodeTracer::addNewRCPNode( RCPNode* rcp_node, const std::string &info )
     // range.  I suspect that this might also ensure that the elements are
     // sorted in natural order.
 
+#ifdef TEUCHOS_DEBUG
     // Update the insertion number an node tracing statistics
     ++insertionNumber;
+#endif
     ++loc_rcpNodeStatistics().totalNumRCPNodeAllocations;
     loc_rcpNodeStatistics().maxNumRCPNodes =
       TEUCHOS_MAX(loc_rcpNodeStatistics().maxNumRCPNodes, numActiveRCPNodes());
@@ -723,7 +725,7 @@ ActiveRCPNodesSetup::~ActiveRCPNodesSetup()
 
 void Teuchos::ActiveRCPNodesSetup::foo()
 {
-  int dummy = count_;
+  [[maybe_unused]] int dummy = count_;
   ++dummy; // Avoid unused variable warning (bug 2664)
 }
 

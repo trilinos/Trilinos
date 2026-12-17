@@ -121,11 +121,11 @@ Intrepid2::PAMatrix<DeviceType,Scalar> constructPAMatrix(Intrepid2::CellGeometry
 
   using ExecutionSpace = typename DeviceType::execution_space;
 
-  int numVertices = 1;
-  for (int d=0; d<spaceDim; d++)
-  {
-    numVertices *= 2;
-  }
+  // int numVertices = 1;
+  // for (int d=0; d<spaceDim; d++)
+  // {
+  //   numVertices *= 2;
+  // }
 
   auto initialSetupTimer = Teuchos::TimeMonitor::getNewTimer("Initial Setup");
   initialSetupTimer->start();

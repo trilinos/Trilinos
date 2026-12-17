@@ -3634,8 +3634,8 @@ void CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   auto valuesPackedHost  = valuesPacked_wdv.getHostView(Access::ReadOnly);
   Kokkos::parallel_for("Tpetra::CrsMatrix::getLocalDiagCopy",
                        range_type(0, myNumRows),
-                       [&, INV, h_offsets](const LO lclRow) {  // Value capture is a workaround for cuda + gcc-7.2 compiler bug w/c++14
-                         lclVecHost1d(lclRow) = STS::zero();   // default value if no diag entry
+                       [&, h_offsets](const LO lclRow) {      // Value capture is a workaround for cuda + gcc-7.2 compiler bug w/c++14
+                         lclVecHost1d(lclRow) = STS::zero();  // default value if no diag entry
                          if (h_offsets[lclRow] != INV) {
                            auto curRowOffset = rowPtrsPackedHost(lclRow);
                            lclVecHost1d(lclRow) =
@@ -7008,7 +7008,7 @@ void CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     // entries.  In that case, we're in trouble.  One way to fix this would be
     // for each row's data to contain the run-time size.  This is only
     // necessary if the size is not a compile-time constant.
-    Scalar val;
+    Scalar val       = Scalar();
     numBytesPerValue = PackTraits<ST>::packValueCount(val);
   }
 
@@ -7072,7 +7072,7 @@ void CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     // entries.  In that case, we're in trouble.  One way to fix this would be
     // for each row's data to contain the run-time size.  This is only
     // necessary if the size is not a compile-time constant.
-    Scalar val;
+    Scalar val = Scalar();
     gblColInds = ScalarViewTraits<GO, HES>::allocateArray(
         gid, maxRowNumEnt, "gids");
     lclColInds = ScalarViewTraits<LO, HES>::allocateArray(

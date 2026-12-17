@@ -185,9 +185,6 @@ public:
         UnmanagedViewType<value_type_matrix> bT(bptr, m, _nrhs);
         bptr += m * _nrhs;
 
-        const ordinal_type offm = s.row_begin;
-        auto tT = Kokkos::subview(_t, range_type(offm, offm + m), Kokkos::ALL());
-
         if (n_m > 0) {
           UnmanagedViewType<value_type_matrix> bB(bptr, n_m, _nrhs);
 

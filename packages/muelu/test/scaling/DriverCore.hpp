@@ -163,7 +163,6 @@ bool cg_solve(Teuchos::RCP<Xpetra::Matrix<Scalar, LocalOrdinal, GlobalOrdinal, N
   auto comm  = A->getRowMap()->getComm();
   int myproc = comm->getRank();
 
-  typedef typename Vector::scalar_type ScalarType;
   typedef typename Vector::local_ordinal_type LO;
   Teuchos::RCP<Vector> r, p, Ap;
   // int max_iter=200;

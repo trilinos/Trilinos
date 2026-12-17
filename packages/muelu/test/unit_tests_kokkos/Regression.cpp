@@ -149,7 +149,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Regression, Aggregation, Scalar, LocalOrdinal,
   galeriList.set("nx", nx);
   galeriList.set("ny", ny);
 
-  using test_factory = TestHelpers_kokkos::TestFactory<SC, LO, GO, NO>;
   Teuchos::CommandLineProcessor clp(false);
   Galeri::Xpetra::Parameters<GO> matrixParameters(clp, 8748);  // manage parameters of the test case
   Xpetra::Parameters xpetraParameters(clp);                    // manage parameters of xpetra

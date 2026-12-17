@@ -238,8 +238,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(RAPShiftFactory, CreatePreconditioner_Factory,
   typedef GlobalOrdinal GO;
   typedef LocalOrdinal LO;
   typedef Node NO;
-  typedef TestHelpers::TestFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> test_factory;
-  typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
 
   typedef typename Teuchos::ScalarTraits<SC>::coordinateType real_type;
   typedef typename Xpetra::MultiVector<real_type, LO, GO, NO> RealValuedMultiVector;
@@ -345,8 +343,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(RAPShiftFactory, CreatePreconditioner_Easy, Sc
   typedef GlobalOrdinal GO;
   typedef LocalOrdinal LO;
   typedef Node NO;
-  typedef TestHelpers::TestFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> test_factory;
-  typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
 
   typedef typename Teuchos::ScalarTraits<SC>::magnitudeType real_type;
   typedef typename Xpetra::MultiVector<real_type, LO, GO, NO> RealValuedMultiVector;
@@ -420,8 +416,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(RAPShiftFactory, CreatePreconditioner_Easy_Dia
   typedef GlobalOrdinal GO;
   typedef LocalOrdinal LO;
   typedef Node NO;
-  typedef TestHelpers::TestFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> test_factory;
-  typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
 
   typedef typename Teuchos::ScalarTraits<SC>::magnitudeType real_type;
   typedef typename Xpetra::MultiVector<real_type, LO, GO, NO> RealValuedMultiVector;
@@ -506,8 +500,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(RAPShiftFactory, CreatePreconditioner_Low_Stor
   typedef GlobalOrdinal GO;
   typedef LocalOrdinal LO;
   typedef Node NO;
-  typedef TestHelpers::TestFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> test_factory;
-  typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
 
   typedef typename Teuchos::ScalarTraits<SC>::magnitudeType real_type;
   typedef typename Xpetra::MultiVector<real_type, LO, GO, NO> RealValuedMultiVector;
@@ -591,8 +583,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(RAPShiftFactory, CreatePreconditioner_Low_Stor
   typedef GlobalOrdinal GO;
   typedef LocalOrdinal LO;
   typedef Node NO;
-  typedef TestHelpers::TestFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> test_factory;
-  typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
 
   typedef typename Teuchos::ScalarTraits<SC>::magnitudeType real_type;
   typedef typename Xpetra::MultiVector<real_type, LO, GO, NO> RealValuedMultiVector;
@@ -678,8 +668,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(RAPShiftFactory, CreatePreconditioner_Low_Stor
   typedef GlobalOrdinal GO;
   typedef LocalOrdinal LO;
   typedef Node NO;
-  typedef TestHelpers::TestFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> test_factory;
-  typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
 
   typedef typename Teuchos::ScalarTraits<SC>::magnitudeType real_type;
   typedef typename Xpetra::MultiVector<real_type, LO, GO, NO> RealValuedMultiVector;

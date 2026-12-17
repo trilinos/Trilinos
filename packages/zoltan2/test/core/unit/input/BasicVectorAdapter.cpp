@@ -20,8 +20,6 @@
 
 #include <iostream>
 
-typedef Zoltan2::BasicUserTypes<zscalar_t, zlno_t, zgno_t> userTypes_t;
-
 void testBasisVector(Zoltan2::BasicVectorAdapter<userTypes_t> *ia, int *valueStrides, int wdim, int mvdim) {
 
     Teuchos::RCP<const Teuchos::Comm<int> > comm = Tpetra::getDefaultComm();

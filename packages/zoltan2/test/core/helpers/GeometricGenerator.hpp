@@ -1411,7 +1411,7 @@ private:
         }
         else if(paramName == "perturbation_ratio"){
           float perturbation = fromString<float>(getParamVal<std::string>(pe, paramName));
-          if(perturbation < 0 && perturbation > 1){
+          if(perturbation < 0 || perturbation > 1){
             throw INVALID(paramName);
           } else {
             this->perturbation_ratio = perturbation;

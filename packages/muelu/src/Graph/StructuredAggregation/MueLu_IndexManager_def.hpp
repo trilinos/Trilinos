@@ -54,7 +54,7 @@ template <class LocalOrdinal, class GlobalOrdinal, class Node>
 void IndexManager<LocalOrdinal, GlobalOrdinal, Node>::
     computeMeshParameters() {
   RCP<Teuchos::FancyOStream> out;
-  if (const char* dbg = std::getenv("MUELU_INDEXMANAGER_DEBUG")) {
+  if (std::getenv("MUELU_INDEXMANAGER_DEBUG") != nullptr) {
     out = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
     out->setShowAllFrontMatter(false).setShowProcRank(true);
   } else {

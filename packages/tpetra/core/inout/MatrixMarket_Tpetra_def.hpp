@@ -557,7 +557,6 @@ MatrixMarketReader<Scalar, LocalOrdinal, GlobalOrdinal, Node>::makeMatrix(Teucho
   using Teuchos::rcp;
   // Typedef to make certain type declarations shorter.
   typedef typename MatrixMarketReader<Scalar, LocalOrdinal, GlobalOrdinal, Node>::global_ordinal_type GO;
-  using size_type = typename MatrixMarketReader<Scalar, LocalOrdinal, GlobalOrdinal, Node>::size_type;
 
   // The row pointer array always has at least one entry, even
   // if the matrix has zero rows.  myNumEntriesPerRow, myColInd,

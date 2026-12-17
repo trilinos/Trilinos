@@ -217,7 +217,7 @@ public:
     int c = fe_->gradN().extent_int(0);
     int f = fe_->gradN().extent_int(1);
     int p = fe_->gradN().extent_int(2);
-    int d = fe_->gradN().extent_int(3);
+    // int d = fe_->gradN().extent_int(3);
     // Initialize output grad
     grad = scalar_view("grad", c, f);
     // Evaluate on FE basis
@@ -267,7 +267,7 @@ public:
     int c = fe_->gradN().extent_int(0);
     int f = fe_->gradN().extent_int(1);
     int p = fe_->gradN().extent_int(2);
-    int d = fe_->gradN().extent_int(3);
+    // int d = fe_->gradN().extent_int(3);
     // Initialize output grad
     hess = scalar_view("hess",c,f);
     // Evaluate on FE basis

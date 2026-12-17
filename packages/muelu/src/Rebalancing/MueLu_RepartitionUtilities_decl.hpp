@@ -35,10 +35,11 @@ template <class Scalar        = DefaultScalar,
           class LocalOrdinal  = DefaultLocalOrdinal,
           class GlobalOrdinal = DefaultGlobalOrdinal,
           class Node          = DefaultNode>
-struct RepartitionUtilities {
+class RepartitionUtilities {
 #undef MUELU_REPARTITIONFACTORY_SHORT
 #include "MueLu_UseShortNames.hpp"
 
+ public:
   std::tuple<Array<GO>, GO> static ConstructGIDs(RCP<GOVector> decomposition);
 };
 

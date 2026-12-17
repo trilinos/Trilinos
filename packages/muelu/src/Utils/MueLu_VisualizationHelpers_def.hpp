@@ -59,11 +59,11 @@ void VisualizationHelpers<Scalar, LocalOrdinal, GlobalOrdinal, Node>::doJacks(st
   {
     while (!isRoot[root])
       root++;
-    int numInAggFound = 0;
+    // int numInAggFound = 0;
     for (int j = 0; j < numFineNodes; j++) {
       if (j == root)  // don't make a connection from the root to itself
       {
-        numInAggFound++;
+        // numInAggFound++;
         continue;
       }
       if (vertex2AggId[root] == vertex2AggId[j]) {
@@ -73,7 +73,7 @@ void VisualizationHelpers<Scalar, LocalOrdinal, GlobalOrdinal, Node>::doJacks(st
         // Also draw the free endpoint explicitly for the current line
         vertices.push_back(j);
         geomSizes.push_back(1);
-        numInAggFound++;
+        // numInAggFound++;
         // if(numInAggFound == aggSizes_[vertex2AggId_[root]]) //don't spend more time looking if done with that root
         //   break;
       }

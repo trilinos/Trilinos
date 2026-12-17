@@ -153,8 +153,6 @@ void ReadSplittingFromDisk(const std::string &partitionFile,
 
 template <class SC, class LO, class GO, class NO>
 int solve_thyra(RCP<Tpetra::CrsMatrix<SC, LO, GO, NO> > &crsMat, const std::string &xmlFile) {
-  typedef Tpetra::CrsMatrix<SC> TP_Crs;
-
   typedef Thyra::MultiVectorBase<SC> MV;
   typedef Thyra::LinearOpBase<SC> OP;
   auto comm = crsMat->getRowMap()->getComm();
@@ -226,8 +224,6 @@ template <class SC, class LO, class GO, class NO>
 int solve_tpetra(RCP<Tpetra::CrsMatrix<SC, LO, GO, NO> > &crsMat, RCP<Tpetra::Vector<SC, LO, GO, NO> > &b, RCP<Tpetra::MultiVector<SC, LO, GO, NO> > &coords, const std::string &xmlFile, const std::string &partitionFile) {
   // typedef Tpetra::Map<>               TP_Map;
   // typedef Tpetra::Vector<SC>          TP_Vec;
-  typedef Tpetra::CrsMatrix<SC> TP_Crs;
-  typedef Thyra::PreconditionerFactoryBase<SC> Base;
 
   typedef Thyra::MultiVectorBase<SC> MV;
   typedef Thyra::LinearOpBase<SC> OP;

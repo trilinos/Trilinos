@@ -386,7 +386,7 @@ struct AddAssignFunctor {
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 bool MultiVector<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     vectorIndexOutOfRange(const size_t VectorIndex) const {
-  return (VectorIndex < 1 && VectorIndex != 0) || VectorIndex >= getNumVectors();
+  return VectorIndex >= getNumVectors();
 }
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>

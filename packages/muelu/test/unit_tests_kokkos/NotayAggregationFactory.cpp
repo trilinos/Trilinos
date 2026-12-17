@@ -29,7 +29,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(NotayAggregation, InitialAggregation1D, Scalar
   //    using TMT                   = Teuchos::ScalarTraits<magnitude_type>;
   //    using real_type             = typename TST::coordinateType;
   //    using RealValuedMultiVector = Xpetra::MultiVector<real_type,LO,GO,NO>;
-  using test_factory = TestHelpers_kokkos::TestFactory<SC, LO, GO, NO>;
 
   out << "version: " << MueLu::Version() << std::endl;
   RCP<const Teuchos::Comm<int> > comm = TestHelpers_kokkos::Parameters::getDefaultComm();
@@ -95,7 +94,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(NotayAggregation, InitialAggregation2D, Scalar
   //    using TMT                   = Teuchos::ScalarTraits<magnitude_type>;
   //    using real_type             = typename TST::coordinateType;
   //    using RealValuedMultiVector = Xpetra::MultiVector<real_type,LO,GO,NO>;
-  using test_factory = TestHelpers_kokkos::TestFactory<SC, LO, GO, NO>;
 
   out << "version: " << MueLu::Version() << std::endl;
   RCP<const Teuchos::Comm<int> > comm = TestHelpers_kokkos::Parameters::getDefaultComm();
@@ -178,7 +176,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(NotayAggregation, IntermediateProlongator2D, S
   //    using TMT                   = Teuchos::ScalarTraits<magnitude_type>;
   //    using real_type             = typename TST::coordinateType;
   //    using RealValuedMultiVector = Xpetra::MultiVector<real_type,LO,GO,NO>;
-  using test_factory = TestHelpers_kokkos::TestFactory<SC, LO, GO, NO>;
 
   out << "version: " << MueLu::Version() << std::endl;
   RCP<const Teuchos::Comm<int> > comm = TestHelpers_kokkos::Parameters::getDefaultComm();
@@ -237,8 +234,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(NotayAggregation, CoarseLocalMatrix2D, Scalar,
 #include "MueLu_UseShortNames.hpp"
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
-
-  using test_factory = TestHelpers_kokkos::TestFactory<SC, LO, GO, NO>;
 
   out << "version: " << MueLu::Version() << std::endl;
   RCP<const Teuchos::Comm<int> > comm = TestHelpers_kokkos::Parameters::getDefaultComm();

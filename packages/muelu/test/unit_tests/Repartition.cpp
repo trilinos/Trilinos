@@ -985,7 +985,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(Repartition, NodePartition, Scalar, LocalOrdin
   }
 
   typedef Xpetra::MultiVector<typename Teuchos::ScalarTraits<Scalar>::magnitudeType, LocalOrdinal, GlobalOrdinal, Node> mv_type_double;
-  typedef Xpetra::MultiVectorFactory<typename Teuchos::ScalarTraits<Scalar>::magnitudeType, LocalOrdinal, GlobalOrdinal, Node> MVFactory_double;
 
   // Create a matrix and coordinates.
   RCP<const Teuchos::Comm<int> > comm = TestHelpers::Parameters::getDefaultComm();

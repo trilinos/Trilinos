@@ -765,7 +765,7 @@ public:
 
   void checkConstraints(DT_ sol[3])
   {
-    int errorFlag(0);
+    [[maybe_unused]] int errorFlag(0);
     DT_ tol(1e-10);
 
     _x->wrap(sol);

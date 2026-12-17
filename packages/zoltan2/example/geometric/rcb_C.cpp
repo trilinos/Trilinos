@@ -341,18 +341,18 @@ int main(int argc, char *argv[])
 
   // Obtain the solution
 
-  const Zoltan2::PartitioningSolution<inputAdapter_t> &solution4 =
-    problem1->getSolution();
+  // const Zoltan2::PartitioningSolution<inputAdapter_t> &solution4 =
+  //   problem1->getSolution();
 
   // Check it.  Part sizes should all be odd.
 
-  const part_t *partAssignments = solution4.getPartListView();
+  // const part_t *partAssignments = solution4.getPartListView();
 
-  int numInEmptyParts = 0;
-  for (size_t i=0; i < localCount; i++){
-    if (partAssignments[i] % 2 == 0)
-      numInEmptyParts++;
-  }
+  // int numInEmptyParts = 0;
+  // for (size_t i=0; i < localCount; i++){
+  //   if (partAssignments[i] % 2 == 0)
+  //     numInEmptyParts++;
+  // }
 
   if (rank == 0)
     std::cout << "Request that " << nprocs << " parts be empty." <<std::endl;

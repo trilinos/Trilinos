@@ -99,7 +99,7 @@ void StructuredAggregationFactory_kokkos<LocalOrdinal, GlobalOrdinal, Node>::
   FactoryMonitor m(*this, "Build", currentLevel);
 
   RCP<Teuchos::FancyOStream> out;
-  if (const char* dbg = std::getenv("MUELU_STRUCTUREDAGGREGATION_DEBUG")) {
+  if (std::getenv("MUELU_STRUCTUREDAGGREGATION_DEBUG") != nullptr) {
     out = Teuchos::fancyOStream(Teuchos::rcpFromRef(std::cout));
     out->setShowAllFrontMatter(false).setShowProcRank(true);
   } else {
@@ -108,7 +108,6 @@ void StructuredAggregationFactory_kokkos<LocalOrdinal, GlobalOrdinal, Node>::
 
   using device_type     = typename LWGraph_kokkos::local_graph_type::device_type;
   using execution_space = typename LWGraph_kokkos::local_graph_type::device_type::execution_space;
-  using memory_space    = typename LWGraph_kokkos::local_graph_type::device_type::memory_space;
 
   *out << "Entering structured aggregation" << std::endl;
 

@@ -85,7 +85,15 @@ TEUCHOS_STATIC_SETUP()
 TEUCHOS_UNIT_TEST( RCPNodeHandle, assignSelf )
 {
   RCPNodeHandle nodeRef;
+  // self-assignment is on purpose
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wself-assign-overloaded"
+#endif
   nodeRef = nodeRef;
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
 }
 
 

@@ -44,8 +44,6 @@ using Teuchos::ArrayView;
 
 typedef Zoltan2::BasicUserTypes<zscalar_t, zlno_t, zgno_t> simpleUser_t;
 
-typedef Tpetra::CrsMatrix<zscalar_t, zlno_t, zgno_t, znode_t>     tcrsMatrix_t;
-typedef Tpetra::CrsGraph<zlno_t, zgno_t, znode_t>                 tcrsGraph_t;
 typedef Tpetra::Map<zlno_t, zgno_t, znode_t>                      tmap_t;
 
 typedef Zoltan2::BasicVectorAdapter<simpleUser_t>              simpleVAdapter_t;

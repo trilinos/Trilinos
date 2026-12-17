@@ -34,11 +34,9 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(SemiCoarsenPFactoryWithSemiRestriction, TestSe
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
   out << "version: " << MueLu::Version() << std::endl;
 
-  using TST                   = Teuchos::ScalarTraits<SC>;
-  using magnitude_type        = typename TST::magnitudeType;
-  using TMT                   = Teuchos::ScalarTraits<magnitude_type>;
-  using real_type             = typename TST::coordinateType;
-  using RealValuedMultiVector = Xpetra::MultiVector<real_type, LO, GO, NO>;
+  using TST            = Teuchos::ScalarTraits<SC>;
+  using magnitude_type = typename TST::magnitudeType;
+  using TMT            = Teuchos::ScalarTraits<magnitude_type>;
 
   RCP<const Teuchos::Comm<int> > comm = Parameters::getDefaultComm();
 

@@ -236,11 +236,6 @@ main (int argc, char *argv[])
   using Teuchos::ParameterList;
   using Teuchos::RCP;
   using Teuchos::rcp;
-  typedef double                              ST;
-  typedef ScalarTraits<ST>::magnitudeType     MT;
-  typedef Tpetra::MultiVector<ST>             MV;
-  typedef Tpetra::Operator<ST>                OP;
-  typedef MultiVecTraits<ST,MV>              MVT;
 
   Tpetra::ScopeGuard tpetraScope (&argc,&argv);
   RCP<const Teuchos::Comm<int> > comm = Tpetra::getDefaultComm ();
@@ -313,7 +308,7 @@ main (int argc, char *argv[])
   RCP< MatOrthoManager<ST,MV,OP> > orthostd = rcp( new SVQBOrthoManager<ST,MV,OP>() );
   RCP< MatOrthoManager<ST,MV,OP> > orthogen = rcp( new SVQBOrthoManager<ST,MV,OP>(M) );
   // create the sort manager
-  RCP< SortManager<MT> > sorter = rcp( new BasicSort<MT>("LR") );
+  RCP< SortManager<MagnitudeType> > sorter = rcp( new BasicSort<MagnitudeType>("LR") );
   // create the parameter list specifying blocksize > nev and full orthogonalization
   ParameterList pls;
 

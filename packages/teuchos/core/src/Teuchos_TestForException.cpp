@@ -20,7 +20,7 @@
 namespace {
 
 
-int throwNumber = 0;
+int _throwNumber = 0;
 
 
 bool& loc_enableStackTrace()
@@ -41,13 +41,13 @@ bool& loc_enableStackTrace()
 
 void Teuchos::TestForException_incrThrowNumber()
 {
-  ++throwNumber;
+  ++_throwNumber;
 }
 
 
 int Teuchos::TestForException_getThrowNumber()
 {
-  return throwNumber;
+  return _throwNumber;
 }
 
 

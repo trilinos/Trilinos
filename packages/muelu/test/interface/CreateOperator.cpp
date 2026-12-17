@@ -50,8 +50,6 @@ void setup_system_list(Xpetra::UnderlyingLib& lib, Teuchos::RCP<Xpetra::Matrix<S
 
   typedef Tpetra::Operator<SC, LO, GO, NO> Tpetra_Operator;
   typedef Tpetra::CrsMatrix<SC, LO, GO, NO> Tpetra_CrsMatrix;
-  typedef Tpetra::Vector<SC, LO, GO, NO> Tpetra_Vector;
-  typedef Tpetra::MultiVector<SC, LO, GO, NO> Tpetra_MultiVector;
   if (lib == Xpetra::UseTpetra) {
     if (myRank == 0) {
       // Redirect output

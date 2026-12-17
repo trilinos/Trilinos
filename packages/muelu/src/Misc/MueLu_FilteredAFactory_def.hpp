@@ -501,7 +501,7 @@ void FilteredAFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
   size_t numNewDrops   = 0;
   size_t numOldDrops   = 0;
   size_t numFixedDiags = 0;
-  size_t numSymDrops   = 0;
+  // size_t numSymDrops   = 0;
 
   for (LO i = 0; i < numAggs; i++) {
     LO numNodesInAggregate = nodesInAgg.ptr_h(i + 1) - nodesInAgg.ptr_h(i);
@@ -587,7 +587,7 @@ void FilteredAFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
               vals_dropped_indicator[index_start + l] = true;
               vals[index_start + l]                   = ZERO;
               diagExtra[bad_row] += valsA[l];
-              numSymDrops++;
+              // numSymDrops++;
             }
           }
         }

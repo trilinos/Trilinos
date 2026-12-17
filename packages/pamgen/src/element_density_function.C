@@ -88,7 +88,6 @@ namespace PAMGEN_NEVADA {
     _funcBody(funcBody),
     application_direction(app_dir),
     _function(2), //passing in by reference coord(input value) and field(output value)
-    integrated(false),
     integral_total(0.0),
     max_eval(0.0),
     min_eval(0.0),

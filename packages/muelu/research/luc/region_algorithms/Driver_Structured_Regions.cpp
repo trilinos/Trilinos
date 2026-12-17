@@ -170,7 +170,6 @@ int main_(Teuchos::CommandLineProcessor &clp, Xpetra::UnderlyingLib &lib, int ar
   RCP<Matrix> A;
   RCP<const Map> map;
   RCP<RealValuedMultiVector> coordinates;
-  typedef typename RealValuedMultiVector::scalar_type Real;
   RCP<Xpetra::MultiVector<SC, LO, GO, NO> > nullspace;
   RCP<MultiVector> X, B;
 

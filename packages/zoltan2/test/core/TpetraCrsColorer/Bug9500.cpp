@@ -226,7 +226,6 @@ private:
 
   ////////////////////////////////////////////////////////////////
   // Input matrix -- built in Constructor
-  bool symmetric;               // User can specify whether matrix is symmetric
   Teuchos::RCP<matrix_t> JBlock;   // has Trilinos default domain and range maps
   Teuchos::RCP<matrix_t> JCyclic;  // has cyclic domain and range maps
 };
