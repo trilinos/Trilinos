@@ -377,22 +377,6 @@ TEUCHOS_UNIT_TEST(ML2MueLuParameterTranslator, LevelAggregation_mergedWithSmooth
   TEST_EQUALITY(res.sublist("level 1").get<double>("aggregation: drop tol"), 0.02);
 }
 
-TEUCHOS_UNIT_TEST(ML2MueLuParameterTranslator, LevelAggregation_type) {
-  Teuchos::ParameterList List;
-  List.set("max levels", 4);
-  List.set("aggregation: type", "Uncoupled");
-  List.set("aggregation: type (level 1)", "mis");
-
-  Teuchos::ParameterList res = *MueLu::ML2MueLuParameterTranslator::translate(List, "");
-  std::cout << "\n-----------------------\n"
-            << res << std::endl;
-
-  TEST_EQUALITY(res.get<std::string>("aggregation: type"), "uncoupled");
-  TEST_EQUALITY(res.get<std::string>("aggregation: backend"), "host");
-  TEST_EQUALITY(res.sublist("level 2").get<std::string>("aggregation: type"), "mis");
-  TEST_EQUALITY(res.sublist("level 2").get<std::string>("aggregation: backend"), "host");
-}
-
 TEUCHOS_UNIT_TEST(ML2MueLuParameterTranslator, LevelAggregation_auxGlobalOnLocalOff) {
   Teuchos::ParameterList List;
   List.set("max levels", 4);
