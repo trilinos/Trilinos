@@ -28,11 +28,6 @@
 #include "Stokhos_LexicographicBlockSparse3Tensor.hpp"
 #include "Stokhos_LinearSparse3Tensor.hpp"
 
-#if defined(HAVE_MPI) && 0
-#include "Epetra_MpiComm.h"
-#else
-#include "Epetra_SerialComm.h"
-#endif
 #include "Stokhos_LegendreBasis.hpp"
 #include "Stokhos_JacobiBasis.hpp"
 #include "Stokhos_CompletePolynomialBasis.hpp"
