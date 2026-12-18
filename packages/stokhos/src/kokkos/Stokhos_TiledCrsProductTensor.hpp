@@ -256,12 +256,11 @@ public:
     size_type num_parts = rcb.get_num_parts();
 
     // Compute number of non-zeros for each row in each part
-    size_type total_num_rows = 0, max_num_rows = 0, entry_count = 0;
+    size_type max_num_rows = 0, entry_count = 0;
     Teuchos::Array< Teuchos::Array<size_type> > coord_work( num_parts );
     for (size_type part=0; part<num_parts; ++part) {
       Teuchos::RCP<box_type> box = (*parts)[part];
       size_type num_rows = box->delta_x;
-      total_num_rows += num_rows;
       max_num_rows = std::max(max_num_rows, num_rows);
       coord_work[part].resize(num_rows, 0);
 
