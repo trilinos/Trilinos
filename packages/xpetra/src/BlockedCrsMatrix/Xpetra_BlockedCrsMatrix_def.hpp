@@ -34,6 +34,11 @@
 #include "Xpetra_Matrix.hpp"
 #include "Xpetra_MatrixFactory.hpp"
 #include "Xpetra_CrsMatrixWrap.hpp"
+#include "Xpetra_TpetraMap.hpp"
+
+#include <KokkosKernels_Utils.hpp>
+#include <KokkosSparse_SortCrs.hpp>
+#include <Tpetra_Details_makeColMap.hpp>
 
 #ifdef HAVE_XPETRA_THYRA
 #include <Thyra_ProductVectorSpaceBase.hpp>
@@ -1124,12 +1129,132 @@ void BlockedCrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>::setMatrix(size
   blocks_[r * Cols() + c] = mat;
 }
 
+// Device kernels of BlockedCrsMatrix::Merge: each block maps its local rows to local rows of the merged matrix and its
+// local columns to global column indices of the merged matrix, and its entries are copied block by block.
+namespace Details {
+namespace Merge {
+
+/// mergedRow(k) = local index in mergedRows of the global index blockRows assigns to local index k, for k <
+/// mergedRow.extent(0). Returns the number of these rows that mergedRows doesn't own locally (mergedRow(k) is then
+/// invalid).
+template <class ExecutionSpace, class LocalMap, class LOView>
+size_t mapRows(const ExecutionSpace& exec, const LocalMap& blockRows, const LocalMap& mergedRows, const LOView& mergedRow,
+               const typename LOView::non_const_value_type invalidLO) {
+  using LO           = typename LOView::non_const_value_type;
+  size_t numNotOwned = 0;
+  Kokkos::parallel_reduce(
+      "Xpetra::BlockedCrsMatrix::Merge::mapRows", Kokkos::RangePolicy<ExecutionSpace>(exec, 0, mergedRow.extent(0)),
+      KOKKOS_LAMBDA(const LO k, size_t& count) {
+        const LO lid = mergedRows.getLocalElement(blockRows.getGlobalElement(k));
+        mergedRow(k) = lid;
+        if (lid == invalidLO) ++count;
+      },
+      numNotOwned);
+  return numNotOwned;
+}
+
+/// gids(k) = global index map assigns to local index k, for k < gids.extent(0).
+template <class ExecutionSpace, class LocalMap, class GOView>
+void globalIndices(const ExecutionSpace& exec, const LocalMap& map, const GOView& gids) {
+  using size_type = typename GOView::size_type;
+  Kokkos::parallel_for(
+      "Xpetra::BlockedCrsMatrix::Merge::globalIndices", Kokkos::RangePolicy<ExecutionSpace>(exec, 0, gids.extent(0)),
+      KOKKOS_LAMBDA(const size_type k) { gids(k) = map.getGlobalElement(k); });
+}
+
+/// Adds the number of entries in each row of the block A to rowPtr(mergedRow(k) + 1). Since a block's local rows map
+/// to distinct merged rows and the blocks are counted one after the other, no atomics are needed.
+template <class ExecutionSpace, class LocalMatrix, class LOView, class RowPtr>
+void countEntries(const ExecutionSpace& exec, const LocalMatrix& A, const LOView& mergedRow, const RowPtr& rowPtr) {
+  using LO          = typename LOView::non_const_value_type;
+  const auto blkPtr = A.graph.row_map;
+  Kokkos::parallel_for(
+      "Xpetra::BlockedCrsMatrix::Merge::countEntries", Kokkos::RangePolicy<ExecutionSpace>(exec, 0, A.numRows()),
+      KOKKOS_LAMBDA(const LO k) { rowPtr(mergedRow(k) + 1) += blkPtr(k + 1) - blkPtr(k); });
+}
+
+/// Turns the row lengths in rowPtr(1:end) into row offsets (rowPtr(0) must be zero) and returns the number of entries.
+template <class ExecutionSpace, class RowPtr>
+typename RowPtr::non_const_value_type prefixSum(const ExecutionSpace& exec, const RowPtr& rowPtr) {
+  using size_type = typename RowPtr::non_const_value_type;
+  size_type nnz   = 0;
+  Kokkos::parallel_scan(
+      "Xpetra::BlockedCrsMatrix::Merge::prefixSum", Kokkos::RangePolicy<ExecutionSpace>(exec, 0, rowPtr.extent(0)),
+      KOKKOS_LAMBDA(const size_t i, size_type& partial, const bool final) {
+        partial += rowPtr(i);
+        if (final) rowPtr(i) = partial;
+      },
+      nnz);
+  return nnz;
+}
+
+/// Copies the entries of the block A to the end of the merged rows filled so far (cursor), with the global column
+/// indices of the merged matrix, and advances cursor past them. One team per group of rows, one vector lane per entry.
+template <class ExecutionSpace, class LocalMatrix, class LOView, class ColGIDs, class RowPtr, class GOView, class Values>
+void copyEntries(const ExecutionSpace& exec, const LocalMatrix& A, const LOView& mergedRow, const ColGIDs& colGID,
+                 const RowPtr& cursor, const GOView& gids, const Values& values) {
+  using LO          = typename LOView::non_const_value_type;
+  using policy_type = Kokkos::TeamPolicy<ExecutionSpace>;
+  using member_type = typename policy_type::member_type;
+  using size_type   = typename RowPtr::non_const_value_type;
+
+  const LO numRows = A.numRows();
+  if (numRows == 0) return;
+  const auto blkPtr  = A.graph.row_map;
+  const auto blkCols = A.graph.entries;
+  const auto blkVals = A.values;
+
+  const int vectorLength = KokkosKernels::Impl::kk_get_suggested_vector_size(numRows, A.nnz(), KokkosKernels::Impl::kk_get_exec_space_type<ExecutionSpace>());
+  auto copyRows          = KOKKOS_LAMBDA(const member_type& team) {
+             const LO firstRow = team.league_rank() * team.team_size();
+             Kokkos::parallel_for(Kokkos::TeamThreadRange(team, team.team_size()), [&](const LO i) {
+      const LO k = firstRow + i;
+      if (k >= numRows) return;
+      const size_type src = blkPtr(k);
+      const size_type dst = cursor(mergedRow(k));
+      Kokkos::parallel_for(Kokkos::ThreadVectorRange(team, blkPtr(k + 1) - src), [&](const size_type e) {
+        gids(dst + e)   = colGID(blkCols(src + e));
+        values(dst + e) = blkVals(src + e);
+      });
+    });
+  };
+  const int teamSize = policy_type(exec, 1, Kokkos::AUTO, vectorLength).team_size_recommended(copyRows, Kokkos::ParallelForTag());
+  const LO numTeams  = (numRows + teamSize - 1) / teamSize;
+  Kokkos::parallel_for("Xpetra::BlockedCrsMatrix::Merge::copyEntries", policy_type(exec, numTeams, teamSize, vectorLength), copyRows);
+
+  // Separately, so that no vector lane can see a cursor that another lane of its row already advanced. Both kernels run on
+  // exec, so this one starts after the copy.
+  Kokkos::parallel_for(
+      "Xpetra::BlockedCrsMatrix::Merge::advanceCursor", Kokkos::RangePolicy<ExecutionSpace>(exec, 0, numRows),
+      KOKKOS_LAMBDA(const LO k) { cursor(mergedRow(k)) += blkPtr(k + 1) - blkPtr(k); });
+}
+
+/// lids(i) = local index colMap assigns to the global index gids(i).
+template <class ExecutionSpace, class LocalMap, class GOView, class LOView>
+void localIndices(const ExecutionSpace& exec, const LocalMap& colMap, const GOView& gids, const LOView& lids) {
+  using size_type = typename GOView::size_type;
+  Kokkos::parallel_for(
+      "Xpetra::BlockedCrsMatrix::Merge::localIndices", Kokkos::RangePolicy<ExecutionSpace>(exec, 0, gids.extent(0)),
+      KOKKOS_LAMBDA(const size_type i) { lids(i) = colMap.getLocalElement(gids(i)); });
+}
+
+}  // namespace Merge
+}  // namespace Details
+
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 Teuchos::RCP<Xpetra::Matrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>> BlockedCrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>::Merge() const {
   XPETRA_MONITOR("XpetraBlockedCrsMatrix::Merge");
   using Teuchos::RCP;
   using Teuchos::rcp_dynamic_cast;
-  Scalar one = ScalarTraits<SC>::one();
+  using execution_space = typename Node::execution_space;
+  using memory_space    = typename Node::memory_space;
+  using lo_view         = Kokkos::View<LocalOrdinal*, memory_space>;
+  using go_view         = Kokkos::View<GlobalOrdinal*, memory_space>;
+  using col_gid_view    = Kokkos::View<const GlobalOrdinal*, Kokkos::LayoutStride, memory_space>;
+  using row_ptr_type    = typename local_matrix_type::row_map_type::non_const_type;
+  using col_ind_type    = typename local_matrix_type::index_type;
+  using values_type     = typename local_matrix_type::values_type;
+  namespace kernels     = Xpetra::Details::Merge;
 
   TEUCHOS_TEST_FOR_EXCEPTION(bRangeThyraMode_ != bDomainThyraMode_, Xpetra::Exceptions::RuntimeError,
                              "BlockedCrsMatrix::Merge: only implemented for Xpetra-style or Thyra-style numbering. No mixup allowed!");
@@ -1137,102 +1262,132 @@ Teuchos::RCP<Xpetra::Matrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>> BlockedC
   TEUCHOS_TEST_FOR_EXCEPTION(isFillComplete() == false, Xpetra::Exceptions::RuntimeError,
                              "BlockedCrsMatrix::Merge: BlockMatrix must be fill-completed.");
 
-  LocalOrdinal lclNumRows = getFullRangeMap()->getLocalNumElements();
-  Teuchos::ArrayRCP<size_t> numEntPerRow(lclNumRows);
-  for (LocalOrdinal lclRow = 0; lclRow < lclNumRows; ++lclRow)
-    numEntPerRow[lclRow] = getNumEntriesInLocalRow(lclRow);
+  const execution_space exec;
+  const bool thyraMode           = bRangeThyraMode_;
+  const RCP<const Map> rangeMap  = getFullRangeMap();
+  const RCP<const Map> domainMap = getFullDomainMap();
 
-  RCP<Matrix> sparse = MatrixFactory::Build(getFullRangeMap(), numEntPerRow);
+  // A block, with the local row of the merged matrix of each of its local rows and the global column index of the
+  // merged matrix of each of its local columns.
+  struct Block {
+    size_t blockCol;
+    RCP<const Matrix> mat;  // keeps a merged nested block alive
+    local_matrix_type A;
+    lo_view mergedRow;
+    RCP<const GOVector> importedColGIDs;  // owns colGID if it was imported
+    col_gid_view colGID;
+  };
+  std::vector<Block> blocks;
 
-  if (bRangeThyraMode_ == false) {
-    // Xpetra mode
-    for (size_t i = 0; i < Rows(); i++) {
-      for (size_t j = 0; j < Cols(); j++) {
-        if (getMatrix(i, j) != Teuchos::null) {
-          RCP<const Matrix> mat = getMatrix(i, j);
+  // Rows. In Thyra mode, a block's local rows are numbered like the Xpetra-style map of its block row; in Xpetra
+  // mode, its row map has the Xpetra-style global indices.
+  const auto mergedRows        = rangeMap->getLocalMap();
+  const LocalOrdinal invalidLO = Teuchos::OrdinalTraits<LocalOrdinal>::invalid();
+  size_t numBadRows            = 0;
+  size_t numBadDomainMaps      = 0;
+  for (size_t i = 0; i < Rows(); i++) {
+    for (size_t j = 0; j < Cols(); j++) {
+      RCP<const Matrix> mat = getMatrix(i, j);
+      if (mat.is_null()) continue;
 
-          // recursively call Merge routine
-          RCP<const BlockedCrsMatrix> bMat = Teuchos::rcp_dynamic_cast<const BlockedCrsMatrix>(mat);
-          if (bMat != Teuchos::null) mat = bMat->Merge();
+      // recursively call Merge routine
+      RCP<const BlockedCrsMatrix> bMat = rcp_dynamic_cast<const BlockedCrsMatrix>(mat);
+      if (bMat != Teuchos::null) mat = bMat->Merge();
+      TEUCHOS_TEST_FOR_EXCEPTION(rcp_dynamic_cast<const CrsMatrixWrap>(mat).is_null(), Xpetra::Exceptions::BadCast,
+                                 "BlockedCrsMatrix::Merge: block (" << i << "," << j << ") must be of type CrsMatrixWrap.");
 
-          bMat = Teuchos::rcp_dynamic_cast<const BlockedCrsMatrix>(mat);
-          TEUCHOS_TEST_FOR_EXCEPTION(bMat != Teuchos::null, Xpetra::Exceptions::RuntimeError,
-                                     "BlockedCrsMatrix::Merge: Merging of blocked sub-operators failed?!");
+      Block block;
+      block.blockCol  = j;
+      block.mat       = mat;
+      block.A         = mat->getLocalMatrixDevice();
+      block.mergedRow = lo_view(Kokkos::view_alloc(Kokkos::WithoutInitializing, "Xpetra::BlockedCrsMatrix::Merge::mergedRow"), block.A.numRows());
 
-          // jump over empty blocks
-          if (mat->getLocalNumEntries() == 0) continue;
-
-          this->Add(*mat, one, *sparse, one);
-        }
-      }
+      const RCP<const Map> rowGIDs = thyraMode ? getRangeMapExtractor()->getMap(i, false) : mat->getRowMap();
+      if (rowGIDs->getLocalNumElements() != static_cast<size_t>(block.A.numRows()))
+        numBadRows += block.A.numRows();
+      else
+        numBadRows += kernels::mapRows(exec, rowGIDs->getLocalMap(), mergedRows, block.mergedRow, invalidLO);
+      // In Thyra mode, the columns are translated with the Xpetra-style map of the block column (below).
+      if (thyraMode && mat->getDomainMap()->getLocalNumElements() != getDomainMapExtractor()->getMap(j, false)->getLocalNumElements())
+        ++numBadDomainMaps;
+      blocks.push_back(block);
     }
-  } else {
-    // Thyra mode
-    for (size_t i = 0; i < Rows(); i++) {
-      for (size_t j = 0; j < Cols(); j++) {
-        if (getMatrix(i, j) != Teuchos::null) {
-          RCP<const Matrix> mat = getMatrix(i, j);
-          // recursively call Merge routine
-          RCP<const BlockedCrsMatrix> bMat = Teuchos::rcp_dynamic_cast<const BlockedCrsMatrix>(mat);
-          if (bMat != Teuchos::null) mat = bMat->Merge();
+  }
+  // Agree before the collectives below, so that all processes throw.
+  const size_t localBad[2] = {numBadRows, numBadDomainMaps};
+  size_t globalBad[2]      = {0, 0};
+  Teuchos::reduceAll(*rangeMap->getComm(), Teuchos::REDUCE_SUM, 2, localBad, globalBad);
+  TEUCHOS_TEST_FOR_EXCEPTION(globalBad[0] > 0, Xpetra::Exceptions::RuntimeError,
+                             "BlockedCrsMatrix::Merge: " << globalBad[0] << " local rows of blocks (summed over all blocks and processes) are not "
+                                                                            "owned locally by the full range map (on this process: "
+                                                         << numBadRows
+                                                         << "). Every block row must be owned by the process that owns it in the full range map.");
+  TEUCHOS_TEST_FOR_EXCEPTION(globalBad[1] > 0, Xpetra::Exceptions::Incompatible,
+                             "BlockedCrsMatrix::Merge: on " << globalBad[1] << " (block, process) pairs, the domain map of the block has another "
+                                                                               "number of local entries than the Xpetra-style map of its block column (on this process: "
+                                                            << numBadDomainMaps
+                                                            << " blocks).");
 
-          bMat = Teuchos::rcp_dynamic_cast<const BlockedCrsMatrix>(mat);
-          TEUCHOS_TEST_FOR_EXCEPTION(bMat != Teuchos::null, Xpetra::Exceptions::RuntimeError,
-                                     "BlockedCrsMatrix::Merge: Merging of blocked sub-operators failed?!");
-
-          // check whether we have a CrsMatrix block (no blocked operator)
-          RCP<const CrsMatrixWrap> crsMat = Teuchos::rcp_dynamic_cast<const CrsMatrixWrap>(mat);
-          TEUCHOS_ASSERT(crsMat != Teuchos::null);
-
-          // these are the thyra style maps of the matrix
-          RCP<const Map> trowMap = mat->getRowMap();
-          RCP<const Map> tcolMap = mat->getColMap();
-          RCP<const Map> tdomMap = mat->getDomainMap();
-
-          // get Xpetra maps
-          RCP<const Map> xrowMap = getRangeMapExtractor()->getMap(i, false);
-          RCP<const Map> xdomMap = getDomainMapExtractor()->getMap(j, false);
-
-          // generate column map with Xpetra GIDs
-          // We have to do this separately for each block since the column
-          // map of each block might be different in the same block column
-          Teuchos::RCP<Map> xcolMap = MapUtils::transformThyra2XpetraGIDs(
-              *tcolMap,
-              *tdomMap,
-              *xdomMap);
-
-          // jump over empty blocks
-          if (mat->getLocalNumEntries() == 0) continue;
-
-          size_t maxNumEntries = mat->getLocalMaxNumRowEntries();
-
-          size_t numEntries;
-          Array<GO> inds(maxNumEntries);
-          Array<GO> inds2(maxNumEntries);
-          Array<SC> vals(maxNumEntries);
-
-          // loop over all rows and add entries
-          for (size_t k = 0; k < mat->getLocalNumRows(); k++) {
-            GlobalOrdinal rowTGID = trowMap->getGlobalElement(k);
-            crsMat->getCrsMatrix()->getGlobalRowCopy(rowTGID, inds(), vals(), numEntries);
-
-            // create new indices array
-            for (size_t l = 0; l < numEntries; ++l) {
-              LocalOrdinal lid = tcolMap->getLocalElement(inds[l]);
-              inds2[l]         = xcolMap->getGlobalElement(lid);
-            }
-
-            GlobalOrdinal rowXGID = xrowMap->getGlobalElement(k);
-            sparse->insertGlobalValues(
-                rowXGID, inds2(0, numEntries),
-                vals(0, numEntries));
-          }
-        }
-      }
+  // Columns. In Xpetra mode, a block's column map has the Xpetra-style global indices. In Thyra mode, its domain map
+  // and the Xpetra-style map of its block column number the same entries alike, so importing the Xpetra-style global
+  // indices from the domain map to the column map translates the columns.
+  for (auto& block : blocks) {
+    const RCP<const Map> colMap = block.mat->getColMap();
+    if (!thyraMode) {
+      go_view colGID(Kokkos::view_alloc(Kokkos::WithoutInitializing, "Xpetra::BlockedCrsMatrix::Merge::colGID"), colMap->getLocalNumElements());
+      kernels::globalIndices(exec, colMap->getLocalMap(), colGID);
+      block.colGID = colGID;
+      continue;
+    }
+    const RCP<const Map> thyraDomainMap  = block.mat->getDomainMap();
+    const RCP<const Map> xpetraDomainMap = getDomainMapExtractor()->getMap(block.blockCol, false);
+    const auto importer                  = rcp_dynamic_cast<const CrsMatrixWrap>(block.mat)->getCrsGraph()->getImporter();
+    if (importer.is_null()) {
+      // The column map is the domain map.
+      go_view colGID(Kokkos::view_alloc(Kokkos::WithoutInitializing, "Xpetra::BlockedCrsMatrix::Merge::colGID"), colMap->getLocalNumElements());
+      kernels::globalIndices(exec, xpetraDomainMap->getLocalMap(), colGID);
+      block.colGID = colGID;
+    } else {
+      RCP<GOVector> domainGIDs = GOVectorFactory::Build(thyraDomainMap, false);
+      kernels::globalIndices(exec, xpetraDomainMap->getLocalMap(), Kokkos::subview(domainGIDs->getLocalViewDevice(Tpetra::Access::OverwriteAll), Kokkos::ALL(), 0));
+      // The import may access the vector from another execution space instance, or on the host.
+      exec.fence("Xpetra::BlockedCrsMatrix::Merge: before importing the column indices");
+      RCP<GOVector> colGIDs = GOVectorFactory::Build(colMap, false);
+      colGIDs->doImport(*domainGIDs, *importer, Xpetra::INSERT);
+      block.importedColGIDs = colGIDs;
+      block.colGID          = Kokkos::subview(colGIDs->getLocalViewDevice(Tpetra::Access::ReadOnly), Kokkos::ALL(), 0);
     }
   }
 
-  sparse->fillComplete(getFullDomainMap(), getFullRangeMap());
+  // Assemble the rows of the merged matrix, block by block, with global column indices.
+  const LocalOrdinal numMergedRows = rangeMap->getLocalNumElements();
+  row_ptr_type rowPtr("Xpetra::BlockedCrsMatrix::Merge::rowPtr", numMergedRows + 1);
+  for (const auto& block : blocks) kernels::countEntries(exec, block.A, block.mergedRow, rowPtr);
+  const size_t nnz = kernels::prefixSum(exec, rowPtr);
+
+  row_ptr_type cursor(Kokkos::view_alloc(Kokkos::WithoutInitializing, "Xpetra::BlockedCrsMatrix::Merge::cursor"), numMergedRows + 1);
+  Kokkos::deep_copy(exec, cursor, rowPtr);
+  go_view gids(Kokkos::view_alloc(Kokkos::WithoutInitializing, "Xpetra::BlockedCrsMatrix::Merge::gids"), nnz);
+  values_type values(Kokkos::view_alloc(Kokkos::WithoutInitializing, "Xpetra::BlockedCrsMatrix::Merge::values"), nnz);
+  for (const auto& block : blocks) kernels::copyEntries(exec, block.A, block.mergedRow, block.colGID, cursor, gids, values);
+
+  // The column map that fillComplete would build, and the local column indices, sorted in each row.
+  RCP<const Tpetra::Map<LocalOrdinal, GlobalOrdinal, Node>> tpetraColMap;
+  // The error code is local; agree on it, so that all processes throw.
+  const int localColMapError = Tpetra::Details::makeColMap<LocalOrdinal, GlobalOrdinal, Node>(tpetraColMap, Xpetra::toTpetra(domainMap), gids) != 0;
+  int colMapError            = 0;
+  Teuchos::reduceAll(*rangeMap->getComm(), Teuchos::REDUCE_MAX, localColMapError, Teuchos::outArg(colMapError));
+  TEUCHOS_TEST_FOR_EXCEPTION(colMapError != 0, Xpetra::Exceptions::RuntimeError,
+                             "BlockedCrsMatrix::Merge: some global column indices are not in the full domain map (locally on this process: "
+                                 << (localColMapError ? "yes" : "no") << ").");
+  const RCP<const Map> mergedColMap = Xpetra::toXpetra(tpetraColMap);
+  const LocalOrdinal numMergedCols  = mergedColMap->getLocalNumElements();
+  col_ind_type colInds(Kokkos::view_alloc(Kokkos::WithoutInitializing, "Xpetra::BlockedCrsMatrix::Merge::colInds"), nnz);
+  kernels::localIndices(exec, mergedColMap->getLocalMap(), gids, colInds);
+  KokkosSparse::sort_crs_matrix(exec, rowPtr, colInds, values, numMergedCols);
+
+  local_matrix_type lclMatrix("Xpetra::BlockedCrsMatrix::Merge", numMergedRows, numMergedCols, nnz, values, rowPtr, colInds);
+  RCP<Matrix> sparse = MatrixFactory::Build(lclMatrix, rangeMap, mergedColMap, domainMap, rangeMap);
 
   TEUCHOS_TEST_FOR_EXCEPTION(sparse->getLocalNumEntries() != getLocalNumEntries(), Xpetra::Exceptions::RuntimeError,
                              "BlockedCrsMatrix::Merge: Local number of entries of merged matrix does not coincide with local number of entries of blocked operator.");
@@ -1283,50 +1438,6 @@ void BlockedCrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>::residual(const
   using STS = Teuchos::ScalarTraits<Scalar>;
   R.update(STS::one(), B, STS::zero());
   this->apply(X, R, Teuchos::NO_TRANS, -STS::one(), STS::one());
-}
-
-template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-void BlockedCrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>::Add(const Matrix& A, const Scalar scalarA, Matrix& B, const Scalar scalarB) const {
-  XPETRA_MONITOR("XpetraBlockedCrsMatrix::Add");
-  TEUCHOS_TEST_FOR_EXCEPTION(!A.isFillComplete(), Xpetra::Exceptions::RuntimeError,
-                             "Matrix A is not completed");
-  using Teuchos::Array;
-  using Teuchos::ArrayView;
-
-  B.scale(scalarB);
-
-  Scalar one  = ScalarTraits<SC>::one();
-  Scalar zero = ScalarTraits<SC>::zero();
-
-  if (scalarA == zero)
-    return;
-
-  Teuchos::RCP<const Matrix> rcpA            = Teuchos::rcpFromRef(A);
-  Teuchos::RCP<const CrsMatrixWrap> rcpAwrap = Teuchos::rcp_dynamic_cast<const CrsMatrixWrap>(rcpA);
-  TEUCHOS_TEST_FOR_EXCEPTION(rcpAwrap == Teuchos::null, Xpetra::Exceptions::BadCast,
-                             "BlockedCrsMatrix::Add: matrix A must be of type CrsMatrixWrap.");
-  Teuchos::RCP<const CrsMatrix> crsA = rcpAwrap->getCrsMatrix();
-
-  size_t maxNumEntries = crsA->getLocalMaxNumRowEntries();
-
-  size_t numEntries;
-  Array<GO> inds(maxNumEntries);
-  Array<SC> vals(maxNumEntries);
-
-  RCP<const Map> rowMap = crsA->getRowMap();
-  RCP<const Map> colMap = crsA->getColMap();
-
-  ArrayView<const GO> rowGIDs = crsA->getRowMap()->getLocalElementList();
-  for (size_t i = 0; i < crsA->getLocalNumRows(); i++) {
-    GO row = rowGIDs[i];
-    crsA->getGlobalRowCopy(row, inds(), vals(), numEntries);
-
-    if (scalarA != one)
-      for (size_t j = 0; j < numEntries; ++j)
-        vals[j] *= scalarA;
-
-    B.insertGlobalValues(row, inds(0, numEntries), vals(0, numEntries));  // insert should be ok, since blocks in BlockedCrsOpeartor do not overlap!
-  }
 }
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
