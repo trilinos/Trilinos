@@ -1570,6 +1570,7 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     test_and_set_param_2list<std::string>(paramList, defaultList, "aggregation: drop scheme", tempParams);
     std::string drop_algo = tempParams.get<std::string>("aggregation: drop scheme");
     if (drop_algo == "block diagonal colored signed classical") {
+      mapParams.set("aggregation: coloring: use color graph", true);
       mapFact->SetFactory("Coloring Graph", manager.GetFactory("Coloring Graph"));
     }
     mapFact->SetParameterList(mapParams);
@@ -1596,18 +1597,6 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
         aggFactory->SetFactory("BlockNumber", this->GetFactoryManager(levelID - 1)->GetFactory("BlockNumber"));
       else
         aggFactory->SetFactory("BlockNumber", manager.GetFactory("BlockNumber"));
-    }
-    const bool classicalSignedDLap =
-        paramList.isParameter("multigrid algorithm") &&
-        (paramList.get<std::string>("multigrid algorithm") == "classical") &&
-        paramList.isParameter("aggregation: drop scheme") &&
-        (paramList.get<std::string>("aggregation: drop scheme") == "signed classical distance laplacian");
-
-    if (classicalSignedDLap) {
-      if (levelID > 0)
-        aggFactory->SetFactory("Coordinates", this->GetFactoryManager(levelID - 1)->GetFactory("Coordinates"));
-      else
-        aggFactory->SetFactory("Coordinates", manager.GetFactory("Coordinates"));
     }
 
     // Now we short-circuit, because we neither need nor want TentativePFactory here
