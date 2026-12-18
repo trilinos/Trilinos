@@ -44,8 +44,7 @@ int run (int argc, char *argv[])
   using ST = typename Tpetra::MultiVector<ScalarType>::scalar_type;
   using LO = typename Tpetra::MultiVector<>::local_ordinal_type;
   using GO = typename Tpetra::MultiVector<>::global_ordinal_type;
-  using NT = typename Tpetra::MultiVector<ST, LO, GO>::node_type;
-  
+
   // Tpetra objects which are the MV and OP template parameters of the
   // Belos specialization which we are testing.
   using MV = typename Tpetra::MultiVector<ST, LO, GO>;

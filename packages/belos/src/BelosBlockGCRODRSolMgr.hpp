@@ -234,7 +234,7 @@ public:
     if ((type & Belos::Problem) && ! problem_.is_null ())
       problem_->setProblem();
     else if (type & Belos::RecycleSubspace)
-      keff = 0;
+      keff_ = 0;
   }
 
   //@}
@@ -365,7 +365,7 @@ private:
   // The number of blocks and recycle blocks (m and k, respectively)
   int numBlocks_, recycledBlocks_;
   // Current size of recycled subspace
-  int keff;
+  int keff_;
   //
   // Residual Vector
   Teuchos::RCP<MV> R_;
@@ -449,7 +449,7 @@ private:
     isSet_ = false;
     loaDetected_ = false;
     builtRecycleSpace_ = false;
-    keff = 0;//Effective Size of Recycle Space
+    keff_ = 0;//Effective Size of Recycle Space
     //The following are all RCP smart pointers to indicated matrices/vectors.
     //Some MATLAB notation used in comments.
     R_ = Teuchos::null;//The Block Residual
@@ -1297,8 +1297,8 @@ void BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::buildRecycleSpaceAugKryl(Teuchos::R
   const MagnitudeType one = Teuchos::ScalarTraits<ScalarType>::one();
   const ScalarType zero = Teuchos::ScalarTraits<ScalarType>::zero();
 
-  std::vector<MagnitudeType> d(keff);
-  std::vector<ScalarType> dscalar(keff);
+  std::vector<MagnitudeType> d(keff_);
+  std::vector<ScalarType> dscalar(keff_);
   std::vector<int> index(numBlocks_+1);
 
   // Get the state
@@ -1308,25 +1308,25 @@ void BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::buildRecycleSpaceAugKryl(Teuchos::R
   // insufficient new information to update recycle space
   if (p<1) return;
 
-  if(recycledBlocks_ >= keff + p){ //we add new Krylov vectors to existing recycle space
+  if(recycledBlocks_ >= keff_ + p){ //we add new Krylov vectors to existing recycle space
      // If this has happened, we have converged during this cycle. Therefore, do not construct C = A*C;
      index.resize(p);
-     for (int ii=0; ii < p; ++ii) { index[ii] = keff+ii; } //get a view after current reycle vectors
+     for (int ii=0; ii < p; ++ii) { index[ii] = keff_+ii; } //get a view after current reycle vectors
      Teuchos::RCP<MV> Utmp  = MVT::CloneViewNonConst( *U_, index );
      for (int ii=0; ii < p; ++ii) { index[ii] =ii; }
      MVT::SetBlock(*V_, index, *Utmp);
-     keff += p;
+     keff_ += p;
   }
 
   // Take the norm of the recycled vectors
   {
-    index.resize(keff);
-    for (int ii=0; ii<keff; ++ii) { index[ii] = ii; }
+    index.resize(keff_);
+    for (int ii=0; ii<keff_; ++ii) { index[ii] = ii; }
     Teuchos::RCP<MV> Utmp  = MVT::CloneViewNonConst( *U_, index );
-    d.resize(keff);
-    dscalar.resize(keff);
+    d.resize(keff_);
+    dscalar.resize(keff_);
     MVT::MvNorm( *Utmp, d );
-    for (int i=0; i<keff; ++i) {
+    for (int i=0; i<keff_; ++i) {
       d[i] = one / d[i];
       dscalar[i] = (ScalarType)d[i];
     }
@@ -1335,10 +1335,10 @@ void BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::buildRecycleSpaceAugKryl(Teuchos::R
 
   // Get view into current "full" upper Hessnburg matrix
   // note that p describes the dimension of the iter+1 block Krylov space so we have to adjust how we use it to index Gtmp
-  Teuchos::RCP<SDM> Gtmp = Teuchos::rcp( new SDM( Teuchos::View, *G_, p+keff, p+keff-blockSize_ ) );
+  Teuchos::RCP<SDM> Gtmp = Teuchos::rcp( new SDM( Teuchos::View, *G_, p+keff_, p+keff_-blockSize_ ) );
 
   // Insert D into the leading keff x keff  block of G
-  for (int i=0; i<keff; ++i)
+  for (int i=0; i<keff_; ++i)
     (*Gtmp)(i,i) = d[i];
 
   // Compute the harmoic Ritz pairs for the generalized eigenproblem
@@ -1346,8 +1346,8 @@ void BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::buildRecycleSpaceAugKryl(Teuchos::R
   // See previous block of comments for why we subtract p-blockSize_
   int keff_new;
   {
-    SDM PPtmp( Teuchos::View, *PP_, p+keff-blockSize_, recycledBlocks_+1 );
-    keff_new = getHarmonicVecsAugKryl( keff, p-blockSize_, *Gtmp, oldState.V, PPtmp );
+    SDM PPtmp( Teuchos::View, *PP_, p+keff_-blockSize_, recycledBlocks_+1 );
+    keff_new = getHarmonicVecsAugKryl( keff_, p-blockSize_, *Gtmp, oldState.V, PPtmp );
   }
 
   // Code to form new U, C
@@ -1356,13 +1356,13 @@ void BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::buildRecycleSpaceAugKryl(Teuchos::R
   // U(:,1:keff) = matmul(U(:,1:keff_old),PP(1:keff_old,1:keff)) (step 1)
   Teuchos::RCP<MV> U1tmp;
   {
-    index.resize( keff );
-    for (int ii=0; ii<keff; ++ii) { index[ii] = ii; }
+    index.resize( keff_ );
+    for (int ii=0; ii<keff_; ++ii) { index[ii] = ii; }
     Teuchos::RCP<const MV> Utmp  = MVT::CloneView( *U_,  index );
     index.resize( keff_new );
     for (int ii=0; ii<keff_new; ++ii) { index[ii] = ii; }
     U1tmp  = MVT::CloneViewNonConst( *U1_,  index );
-    SDM PPtmp( Teuchos::View, *PP_, keff, keff_new );
+    SDM PPtmp( Teuchos::View, *PP_, keff_, keff_new );
     MVT::MvTimesMatAddMv( one, *Utmp, PPtmp, zero, *U1tmp );
   }
 
@@ -1371,14 +1371,14 @@ void BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::buildRecycleSpaceAugKryl(Teuchos::R
     index.resize(p-blockSize_);
     for (int ii=0; ii < p-blockSize_; ii++) { index[ii] = ii; }
     Teuchos::RCP<const MV> Vtmp = MVT::CloneView( *V_, index );
-    SDM PPtmp( Teuchos::View, *PP_, p-blockSize_, keff_new, keff );
+    SDM PPtmp( Teuchos::View, *PP_, p-blockSize_, keff_new, keff_ );
     MVT::MvTimesMatAddMv( one, *Vtmp, PPtmp, one, *U1tmp );
   }
 
   // Form GP = G*P
-  SDM HPtmp( Teuchos::View, *HP_, p+keff, keff_new );
+  SDM HPtmp( Teuchos::View, *HP_, p+keff_, keff_new );
   {
-    SDM PPtmp( Teuchos::View, *PP_, p-blockSize_+keff, keff_new );
+    SDM PPtmp( Teuchos::View, *PP_, p-blockSize_+keff_, keff_new );
     HPtmp.multiply(Teuchos::NO_TRANS,Teuchos::NO_TRANS,one,*Gtmp,PPtmp,zero);
   }
 
@@ -1408,13 +1408,13 @@ void BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::buildRecycleSpaceAugKryl(Teuchos::R
   {
     Teuchos::RCP<MV> C1tmp;
     {
-      index.resize(keff);
-      for (int i=0; i < keff; i++) { index[i] = i; }
+      index.resize(keff_);
+      for (int i=0; i < keff_; i++) { index[i] = i; }
       Teuchos::RCP<const MV> Ctmp  = MVT::CloneView( *C_,  index );
       index.resize(keff_new);
       for (int i=0; i < keff_new; i++) { index[i] = i; }
       C1tmp  = MVT::CloneViewNonConst( *C1_,  index );
-      SDM PPtmp( Teuchos::View, *HP_, keff, keff_new );
+      SDM PPtmp( Teuchos::View, *HP_, keff_, keff_new );
       MVT::MvTimesMatAddMv( one, *Ctmp, PPtmp, zero, *C1tmp );
     }
     // Now compute C += V(:,1:p+1) * Q
@@ -1422,7 +1422,7 @@ void BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::buildRecycleSpaceAugKryl(Teuchos::R
       index.resize( p );
       for (int i=0; i < p; ++i) { index[i] = i; }
       Teuchos::RCP<const MV> Vtmp = MVT::CloneView( *V_, index );
-      SDM PPtmp( Teuchos::View, *HP_, p, keff_new, keff, 0 );
+      SDM PPtmp( Teuchos::View, *HP_, p, keff_new, keff_, 0 );
       MVT::MvTimesMatAddMv( one, *Vtmp, PPtmp, one, *C1tmp );
     }
   }
@@ -1451,9 +1451,9 @@ void BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::buildRecycleSpaceAugKryl(Teuchos::R
 
   // Set the current number of recycled blocks and subspace
   // dimension with the Block GCRO-DR iteration.
-  if (keff != keff_new) {
-    keff = keff_new;
-    block_gcrodr_iter->setSize( keff, numBlocks_ );
+  if (keff_ != keff_new) {
+    keff_ = keff_new;
+    block_gcrodr_iter->setSize( keff_, numBlocks_ );
     // Important to zero this out before next cyle
     SDM b1( Teuchos::View, *G_, recycledBlocks_+2, 1, 0, recycledBlocks_ );
     b1.putScalar(zero);
@@ -1498,7 +1498,7 @@ int BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::getHarmonicVecsAugKryl(int keff, int
 
   // A_tmp(1:keff,1:keff) = C' * U;
   index.resize(keff);
-  for (int i=0; i<keff; ++i) { index[i] = i; }
+  for (i=0; i<keff; ++i) { index[i] = i; }
   Teuchos::RCP<const MV> Ctmp  = MVT::CloneView( *C_, index );
   Teuchos::RCP<const MV> Utmp  = MVT::CloneView( *U_, index );
   SDM A11( Teuchos::View, A_tmp, keff, keff );
@@ -1864,16 +1864,16 @@ ReturnType BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::solve() {
     // Begin initial solver preparations.  Either update U,C for new operator or generate an initial space using a cycle of GMRES
     // **************************************************************************************************************************
     //int prime_iterations; // silence warning about not being used
-    if(keff > 0){//If there is already a subspace to recycle, then use it
+    if(keff_ > 0){//If there is already a subspace to recycle, then use it
       // Update U, C for the new operator
 
-//      TEUCHOS_TEST_FOR_EXCEPTION(keff < recycledBlocks_,BlockGCRODRSolMgrRecyclingFailure,
+//      TEUCHOS_TEST_FOR_EXCEPTION(keff_ < recycledBlocks_,BlockGCRODRSolMgrRecyclingFailure,
 //                                 "Belos::BlockGCRODRSolMgr::solve(): Requested size of recycled subspace is not consistent with the current recycle subspace.");
-                                 printer_->stream(Debug) << " Now solving RHS index " << currIdx[0] << " using recycled subspace of dimension " << keff << std::endl << std::endl;
+                                 printer_->stream(Debug) << " Now solving RHS index " << currIdx[0] << " using recycled subspace of dimension " << keff_ << std::endl << std::endl;
 
       // Compute image of U_ under the new operator
-      index.resize(keff);
-      for (int ii=0; ii<keff; ++ii) { index[ii] = ii; }
+      index.resize(keff_);
+      for (int ii=0; ii<keff_; ++ii) { index[ii] = ii; }
       RCP<const MV> Utmp  = MVT::CloneView( *U_, index );
       RCP<MV> Ctmp  = MVT::CloneViewNonConst( *C_, index );
       problem_->apply( *Utmp, *Ctmp );
@@ -1882,10 +1882,10 @@ ReturnType BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::solve() {
 
       // Orthogonalize this block
       // Get a matrix to hold the orthonormalization coefficients.
-      SDM Ftmp( Teuchos::View, *F_, keff, keff );
+      SDM Ftmp( Teuchos::View, *F_, keff_, keff_ );
       int rank = ortho_->normalize(*Ctmp, rcp(&Ftmp,false));
       // Throw an error if we could not orthogonalize this block
-      TEUCHOS_TEST_FOR_EXCEPTION(rank != keff,BlockGCRODRSolMgrOrthoFailure,"Belos::BlockGCRODRSolMgr::solve(): Failed to compute orthonormal basis for initial recycled subspace.");
+      TEUCHOS_TEST_FOR_EXCEPTION(rank != keff_,BlockGCRODRSolMgrOrthoFailure,"Belos::BlockGCRODRSolMgr::solve(): Failed to compute orthonormal basis for initial recycled subspace.");
 
       // U_ = U_*F^{-1}
       // First, compute LU factorization of R
@@ -1905,13 +1905,13 @@ ReturnType BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::solve() {
       std::swap(U_, U1_);
 
       // Must reinitialize after swap
-      index.resize(keff);
-      for (int ii=0; ii<keff; ++ii) { index[ii] = ii; }
+      index.resize(keff_);
+      for (int ii=0; ii<keff_; ++ii) { index[ii] = ii; }
       Ctmp  = MVT::CloneViewNonConst( *C_, index );
       Utmp  = MVT::CloneView( *U_, index );
 
       // Compute C_'*R_
-      SDM Ctr(keff,blockSize_);
+      SDM Ctr(keff_,blockSize_);
       problem_->computeCurrPrecResVec( &*R_ );
       MVT::MvTransMv( one, *Ctmp, *R_, Ctr );
 
@@ -1942,7 +1942,7 @@ ReturnType BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::solve() {
           V_ = MVT::Clone( *tmp, (numBlocks_+1)*blockSize_ );
         }
       }
-    } //end if(keff > 0)
+    } //end if(keff_ > 0)
     else{ //if there was no subspace to recycle, then build one
       printer_->stream(Debug) << " No recycled subspace available for RHS index " << std::endl << std::endl;
 
@@ -2116,8 +2116,8 @@ ReturnType BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::solve() {
       V_ = rcp_const_cast<MV>(newstate.V);
       newstate.V.release();
       //COMPUTE NEW RECYCLE SPACE SOMEHOW
-      buildRecycleSpaceKryl(keff, block_gmres_iter);
-      printer_->stream(Debug) << "Generated recycled subspace using RHS index " << currIdx[0] << " of dimension " << keff << std::endl << std::endl;
+      buildRecycleSpaceKryl(keff_, block_gmres_iter);
+      printer_->stream(Debug) << "Generated recycled subspace using RHS index " << currIdx[0] << " of dimension " << keff_ << std::endl << std::endl;
 
       // Return to outer loop if the priming solve
       // converged, set the next linear system.
@@ -2167,7 +2167,7 @@ ReturnType BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::solve() {
         }
         continue;//Begin solving the next block of RHS's
       }  //end if (primeConverged)
-    } //end else [if(keff > 0)]
+    } //end else [if(keff_ > 0)]
 
     // *****************************************
     // Initial subspace update/construction done
@@ -2176,7 +2176,7 @@ ReturnType BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::solve() {
     Teuchos::ParameterList blockgcrodrList;
     blockgcrodrList.set("Num Blocks",numBlocks_);
     blockgcrodrList.set("Block Size",blockSize_);
-    blockgcrodrList.set("Recycled Blocks",keff);
+    blockgcrodrList.set("Recycled Blocks",keff_);
 
     Teuchos::RCP<BlockGCRODRIter<ScalarType,MV,OP> > block_gcrodr_iter;
     block_gcrodr_iter = Teuchos::rcp( new BlockGCRODRIter<ScalarType,MV,OP>(problem_,printer_,outputTest_,ortho_,blockgcrodrList) );
@@ -2189,10 +2189,10 @@ ReturnType BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::solve() {
     // MLP: MVT::SetBlock(*R_,index,*V0);
     MVT::Assign(*R_,*V0);
 
-    index.resize(keff);//resize to get appropriate recycle space vectors
-    for(int i=0; i < keff; i++){ index[i] = i;};
-    B_ = rcp(new SDM(Teuchos::View, *G_, keff, numBlocks_*blockSize_, 0, keff));
-    H_ = rcp(new SDM(Teuchos::View, *G_, (numBlocks_-1)*blockSize_ + blockSize_, (numBlocks_-1)*blockSize_, keff ,keff ));
+    index.resize(keff_);//resize to get appropriate recycle space vectors
+    for(int i=0; i < keff_; i++){ index[i] = i;};
+    B_ = rcp(new SDM(Teuchos::View, *G_, keff_, numBlocks_*blockSize_, 0, keff_));
+    H_ = rcp(new SDM(Teuchos::View, *G_, (numBlocks_-1)*blockSize_ + blockSize_, (numBlocks_-1)*blockSize_, keff_ ,keff_ ));
 
     newstate.V = V_;
     newstate.B= B_;
@@ -2238,7 +2238,7 @@ ReturnType BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::solve() {
           problem_->updateSolution(update, true);
           buildRecycleSpaceAugKryl(block_gcrodr_iter);
 
-          printer_->stream(Debug) << " Generated new recycled subspace using RHS index " << currIdx[0] << " of dimension " << keff << std::endl << std::endl;
+          printer_->stream(Debug) << " Generated new recycled subspace using RHS index " << currIdx[0] << " of dimension " << keff_ << std::endl << std::endl;
           // NOTE: If we have hit the maximum number of restarts, then we will quit
           if(numRestarts >= maxRestarts_) {
             retType = MaxRestartsReached;
@@ -2254,20 +2254,20 @@ ReturnType BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::solve() {
           problem_->computeCurrPrecResVec( &*R_ );
           index.resize( blockSize_ );
           for (int ii=0; ii<blockSize_; ++ii) index[ii] = ii;
-          Teuchos::RCP<MV> V0 =  MVT::CloneViewNonConst( *V_,  index );
-          MVT::SetBlock(*R_,index,*V0);
+          Teuchos::RCP<MV> V0_2 =  MVT::CloneViewNonConst( *V_,  index );
+          MVT::SetBlock(*R_,index,*V0_2);
 
           // Set the new state and initialize the solver.
           BlockGCRODRIterState<ScalarType,MV> restartState;
           index.resize( numBlocks_*blockSize_ );
           for (int ii=0; ii<(numBlocks_*blockSize_); ++ii) index[ii] = ii;
           restartState.V  = MVT::CloneViewNonConst( *V_,  index );
-          index.resize( keff );
-          for (int ii=0; ii<keff; ++ii) index[ii] = ii;
+          index.resize( keff_ );
+          for (int ii=0; ii<keff_; ++ii) index[ii] = ii;
           restartState.U  = MVT::CloneViewNonConst( *U_,  index );
           restartState.C  = MVT::CloneViewNonConst( *C_,  index );
-          B_ = rcp(new SDM(Teuchos::View, *G_, keff,                  (numBlocks_-1)*blockSize_,     0, keff));
-          H_ = rcp(new SDM(Teuchos::View, *G_, numBlocks_*blockSize_, (numBlocks_-1)*blockSize_, keff ,keff ));
+          B_ = rcp(new SDM(Teuchos::View, *G_, keff_,                  (numBlocks_-1)*blockSize_,     0, keff_));
+          H_ = rcp(new SDM(Teuchos::View, *G_, numBlocks_*blockSize_, (numBlocks_-1)*blockSize_, keff_ ,keff_ ));
           restartState.B = B_;
           restartState.H = H_;
           restartState.curDim = blockSize_;
@@ -2366,7 +2366,7 @@ ReturnType BlockGCRODRSolMgr<ScalarType,MV,OP,DM>::solve() {
     // If we didn't build a recycle space this solve but ran at least k iterations, force build of new recycle space
     if (!builtRecycleSpace_) {
       buildRecycleSpaceAugKryl(block_gcrodr_iter);
-      printer_->stream(Debug) << " Generated new recycled subspace using RHS index " << currIdx[0] << " of dimension " << keff << std::endl << std::endl;
+      printer_->stream(Debug) << " Generated new recycled subspace using RHS index " << currIdx[0] << " of dimension " << keff_ << std::endl << std::endl;
     }
   }//end while (numRHS2Solve > 0)
 
