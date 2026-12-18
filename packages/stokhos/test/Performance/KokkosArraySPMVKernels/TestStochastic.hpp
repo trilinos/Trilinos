@@ -311,6 +311,7 @@ test_product_tensor_diagonal_matrix(
 //  Outer DOF == fem
 //  Inner DOF == stochastic
 
+/*
 template< typename ScalarType , class Device >
 std::vector<double>
 test_product_flat_commuted_matrix(
@@ -460,6 +461,7 @@ test_product_flat_commuted_matrix(
   perf[3] = flat_graph_length ;
   return perf;
 }
+*/
 
 //----------------------------------------------------------------------------
 //----------------------------------------------------------------------------
@@ -468,6 +470,7 @@ test_product_flat_commuted_matrix(
 //  Outer DOF == stochastic
 //  Inner DOF == fem
 
+/*
 template< typename ScalarType , class Device >
 std::vector<double>
 test_product_flat_original_matrix(
@@ -615,6 +618,7 @@ test_product_flat_original_matrix(
   perf[3] = flat_graph_length ;
   return perf;
 }
+*/
 
 template< typename ScalarType , class Device >
 std::vector<double>
