@@ -162,7 +162,9 @@ Amesos2Smoother<Scalar, LocalOrdinal, GlobalOrdinal, Node>::~Amesos2Smoother() {
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 RCP<const ParameterList> Amesos2Smoother<Scalar, LocalOrdinal, GlobalOrdinal, Node>::GetValidParameterList() const {
-  RCP<ParameterList> validParamList = rcp(new ParameterList());
+  static RCP<ParameterList> validParamList;
+  if (!validParamList.is_null()) return validParamList;
+  validParamList = rcp(new ParameterList());
   validParamList->set<RCP<const FactoryBase> >("A", null, "Factory of the coarse matrix");
   validParamList->set<RCP<const FactoryBase> >("Nullspace", null, "Factory of the nullspace");
   validParamList->set<bool>("fix nullspace", false, "Remove zero eigenvalue by adding rank one correction.");

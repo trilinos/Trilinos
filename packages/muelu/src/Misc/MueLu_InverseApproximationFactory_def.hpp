@@ -41,8 +41,10 @@ namespace MueLu {
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 RCP<const ParameterList> InverseApproximationFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::GetValidParameterList() const {
-  RCP<ParameterList> validParamList = rcp(new ParameterList());
-  using Magnitude                   = typename Teuchos::ScalarTraits<Scalar>::magnitudeType;
+  static RCP<ParameterList> validParamList;
+  if (!validParamList.is_null()) return validParamList;
+  validParamList  = rcp(new ParameterList());
+  using Magnitude = typename Teuchos::ScalarTraits<Scalar>::magnitudeType;
 
   validParamList->set<RCP<const FactoryBase>>("A", NoFactory::getRCP(), "Matrix to build the approximate inverse on.\n");
 

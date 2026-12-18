@@ -48,7 +48,9 @@ void SmootherFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::SetSmootherProt
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 RCP<const ParameterList> SmootherFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::GetValidParameterList() const {
-  RCP<ParameterList> validParamList = rcp(new ParameterList());
+  static RCP<ParameterList> validParamList;
+  if (!validParamList.is_null()) return validParamList;
+  validParamList = rcp(new ParameterList());
 
   validParamList->set<bool>("keep smoother data", false, "Keep constructed smoothers for later reuse");
 
