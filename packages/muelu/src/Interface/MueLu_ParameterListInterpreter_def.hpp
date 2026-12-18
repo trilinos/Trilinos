@@ -1828,27 +1828,26 @@ void ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
       manager.SetFactory("Coordinates", NoFactory::getRCP());
 
     } else {
-      RCP<Factory> coords = rcp(new CoordinatesTransferFactory());
-      coords->SetFactory("Aggregates", manager.GetFactory("Aggregates"));
-      coords->SetFactory("CoarseMap", manager.GetFactory("CoarseMap"));
+      RCP<Factory> coords   = rcp(new CoordinatesTransferFactory());
+      auto coarseMapFactory = manager.GetFactory("CoarseMap");
+      coords->SetFactory("CoarseMap", coarseMapFactory);
 
-      const bool classicalSignedDLap =
-          paramList.isParameter("multigrid algorithm") &&
-          (paramList.get<std::string>("multigrid algorithm") == "classical") &&
-          paramList.isParameter("aggregation: drop scheme") &&
-          (paramList.get<std::string>("aggregation: drop scheme") == "signed classical distance laplacian");
-
-      if (!classicalSignedDLap)
-        manager.SetFactory("Coordinates", coords);
+      if (!Teuchos::rcp_dynamic_cast<const ClassicalMapFactory>(coarseMapFactory).is_null()) {
+        // coarse coordinates are fine coordinates at C-points
+        coords->SetFactory("FC Splitting", coarseMapFactory);
+        coords->SetParameter("Classical", Teuchos::ParameterEntry(true));
+      } else {
+        // coarse coordinates are averages of fine coordinates over aggregates
+        coords->SetFactory("Aggregates", manager.GetFactory("Aggregates"));
+      }
+      manager.SetFactory("Coordinates", coords);
 
       auto RAP = rcp_const_cast<RAPFactory>(rcp_dynamic_cast<const RAPFactory>(manager.GetFactory("A")));
       if (!RAP.is_null()) {
-        if (!classicalSignedDLap)
-          RAP->AddTransferFactory(manager.GetFactory("Coordinates"));
+        RAP->AddTransferFactory(manager.GetFactory("Coordinates"));
       } else {
         auto RAPs = rcp_const_cast<RAPShiftFactory>(rcp_dynamic_cast<const RAPShiftFactory>(manager.GetFactory("A")));
-        if (!classicalSignedDLap)
-          RAPs->AddTransferFactory(manager.GetFactory("Coordinates"));
+        RAPs->AddTransferFactory(manager.GetFactory("Coordinates"));
       }
     }
   }

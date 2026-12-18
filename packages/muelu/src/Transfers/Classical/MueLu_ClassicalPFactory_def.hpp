@@ -340,33 +340,6 @@ void ClassicalPFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::BuildP(Level&
   RCP<const CrsGraph> pg = P->getCrsGraph();
   Set(coarseLevel, "P Graph", pg);
 
-  // generate coarse level coordinates by injecting them at Cpts
-  if (drop_algo == "signed classical distance laplacian") {
-    using magnitude_type = typename Teuchos::ScalarTraits<Scalar>::magnitudeType;
-    using xdMV           = Xpetra::MultiVector<magnitude_type, LO, GO, NO>;
-
-    RCP<xdMV> fineCoords = Teuchos::null;
-    if (fineLevel.GetLevelID() == 0 && fineLevel.IsAvailable("Coordinates", NoFactory::get()))
-      fineCoords = fineLevel.Get<RCP<xdMV> >("Coordinates", NoFactory::get());
-    else
-      fineCoords = Get<RCP<xdMV> >(fineLevel, "Coordinates");
-    RCP<xdMV> coarseCoords = Xpetra::MultiVectorFactory<magnitude_type, LO, GO, NO>::Build(coarseDomainMap, fineCoords->getNumVectors(), false);
-
-    TEUCHOS_TEST_FOR_EXCEPTION(fineCoords->getGlobalLength() != A->getGlobalNumRows(), Exceptions::RuntimeError, "ClassicalPFactory: Distance Laplacian for PDE systems not implemented");
-
-    const auto dim = fineCoords->getNumVectors();
-    for (size_t j = 0; j < dim; j++) {
-      ArrayRCP<const magnitude_type> fineCoordData = fineCoords->getData(j);
-      ArrayRCP<magnitude_type> coarseCoordData     = coarseCoords->getDataNonConst(j);
-      for (LO i = 0; i < (LO)coarseCoordData.size(); i++) {
-        coarseCoordData[i] = fineCoordData[pcol2cpoint[i]];
-      }
-    }
-
-    Set(coarseLevel, "Coordinates", coarseCoords);
-    coarseLevel.AddKeepFlag("Coordinates", this, MueLu::Keep);
-  }
-
   // RCP<MultiVector> coarseNullspace = MultiVectorFactory::Build(coarseMap, fineNullspace->getNumVectors());
   //     P->apply(*fineNullspace, *coarseNullspace, Teuchos::TRANS, Teuchos::ScalarTraits<SC>::one(), Teuchos::ScalarTraits<SC>::zero());
   //     Set(coarseLevel, "Nullspace", coarseNullspace);
