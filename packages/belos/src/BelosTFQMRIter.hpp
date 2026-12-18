@@ -128,7 +128,7 @@ namespace Belos {
      * status test evaluates as ::Passed, at which point the method returns to
      * the caller. 
      */
-    void iterate();
+    void iterate() override;
 
     /*! \brief Initialize the solver to an iterate, providing a complete state.
      *
@@ -156,7 +156,7 @@ namespace Belos {
     /*! \brief Initialize the solver with the initial vectors from the linear problem
      *  or random data.
      */
-    void initialize()
+    void initialize() override
     {
       TFQMRIterState<ScalarType,MV> empty;
       initializeTFQMR(empty);
@@ -188,20 +188,20 @@ namespace Belos {
     //@{ 
     
     //! \brief Get the current iteration count.
-    int getNumIters() const { return iter_; }
+    int getNumIters() const override { return iter_; }
     
     //! \brief Reset the iteration count.
-    void resetNumIters( int iter = 0 ) { iter_ = iter; }
+    void resetNumIters( int iter = 0 ) override { iter_ = iter; }
     
     //! Get the norms of the residuals native to the solver.
     //! \return A std::vector of length blockSize containing the native residuals.
-    Teuchos::RCP<const MV> getNativeResiduals( std::vector<MagnitudeType> *norms ) const;
+    Teuchos::RCP<const MV> getNativeResiduals( std::vector<MagnitudeType> *norms ) const override;
     
     //! Get the current update to the linear system.
     /*! \note This method returns the accumulated update to the solution instead of updating
               the linear problem, since it may incur an additional preconditioner application each iteration.
      */
-    Teuchos::RCP<MV> getCurrentUpdate() const { return solnUpdate_; }
+    Teuchos::RCP<MV> getCurrentUpdate() const override { return solnUpdate_; }
 
     //! Whether this iteration can currently provide a solution estimate.
     bool hasCurrentSolution() const override;
@@ -219,19 +219,19 @@ namespace Belos {
     //@{ 
     
     //! Get a constant reference to the linear problem.
-    const LinearProblem<ScalarType,MV,OP,DM>& getProblem() const { return *lp_; }
+    const LinearProblem<ScalarType,MV,OP,DM>& getProblem() const override { return *lp_; }
     
     //! Get the blocksize to be used by the iterative solver in solving this linear problem.
-    int getBlockSize() const { return 1; }
+    int getBlockSize() const override { return 1; }
     
     //! \brief Set the blocksize.
-    void setBlockSize(int blockSize) {
+    void setBlockSize(int blockSize) override {
       TEUCHOS_TEST_FOR_EXCEPTION(blockSize!=1,std::invalid_argument,
                        "Belos::TFQMRIter::setBlockSize(): Cannot use a block size that is not one.");
     }
     
     //! States whether the solver has been initialized or not.
-    bool isInitialized() { return initialized_; }
+    bool isInitialized() override { return initialized_; }
     
     //@}
     

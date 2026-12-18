@@ -28,8 +28,6 @@ main (int argc, char *argv[])
 
   typedef double scalar_type;
   typedef Teuchos::ScalarTraits<scalar_type> STS;
-  typedef Teuchos::ScalarTraits<scalar_type>::magnitudeType magnitude_type;
-  typedef Teuchos::ScalarTraits<magnitude_type> STM;
 
   Teuchos::oblackholestream blackHole;
   // Initialize MPI using Teuchos wrappers, if Trilinos was built with
