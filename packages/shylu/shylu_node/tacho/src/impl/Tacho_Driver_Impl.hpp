@@ -252,7 +252,7 @@ template <typename VT, typename DT> void Driver<VT, DT>::useDefaultPivotToleranc
     _pivot_tol = Kokkos::sqrt(arith_traits::epsilon());
   } else {
     // if option < 0, then tol = -1.0 (no pivot check)
-    // if option > 2, then tol = sqrt(tol)||A|| (computed in factorize)
+    // if option > 2, then tol = sqrt(eps)*||A||_F (computed in factorize)
     _pivot_tol = -1.0;
   }
 }
@@ -496,7 +496,7 @@ template <typename VT, typename DT> int Driver<VT, DT>::factorize(const value_ty
     // resize workspace (flag may be set per factorization)
     Kokkos::resize(_dv, _m);
 
-    // Compute alpha = ||A||_2
+    // Compute alpha = ||A||_F^2 (sum of |a_ij|^2)
     //for (size_t i=0; i<ax.extent(0); i++) alpha += arith_traits::conj(ax(i)) * ax(i);
     const auto ap = _ap;
     const auto aj = _aj;
@@ -515,7 +515,7 @@ template <typename VT, typename DT> int Driver<VT, DT>::factorize(const value_ty
       range_policy, KOKKOS_LAMBDA (int i, mag_type &tmp) {
         tmp += dv(i);
       }, alpha);
-    // Compute shift = sqrt(eps) * ||A||_2
+    // Compute shift = sqrt(eps * alpha) = sqrt(eps) * ||A||_F
     shift = Kokkos::sqrt(alpha * arith_traits::epsilon());
   }
   // internally keep track of the current shift
