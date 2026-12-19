@@ -33,8 +33,20 @@ TEST_F(TestCategory, batched_scalar_serial_trmm_r_u_nt_u_scomplex_scomplex) {
 
   test_batched_trmm<TestDevice, Kokkos::complex<float>, Kokkos::complex<float>, param_tag_type, algo_tag_type>(128);
 }
+TEST_F(TestCategory, batched_scalar_serial_trmm_r_l_nt_u_scomplex_scomplex) {
+  typedef ::Test::Trmm::ParamTag<Side::Right, Uplo::Lower, Trans::NoTranspose, Diag::Unit> param_tag_type;
+  typedef Algo::Trmm::Unblocked algo_tag_type;
+
+  test_batched_trmm<TestDevice, Kokkos::complex<float>, Kokkos::complex<float>, param_tag_type, algo_tag_type>(128);
+}
 TEST_F(TestCategory, batched_scalar_serial_trmm_r_u_nt_n_scomplex_scomplex) {
   typedef ::Test::Trmm::ParamTag<Side::Right, Uplo::Upper, Trans::NoTranspose, Diag::NonUnit> param_tag_type;
+  typedef Algo::Trmm::Unblocked algo_tag_type;
+
+  test_batched_trmm<TestDevice, Kokkos::complex<float>, Kokkos::complex<float>, param_tag_type, algo_tag_type>(128);
+}
+TEST_F(TestCategory, batched_scalar_serial_trmm_r_l_nt_n_scomplex_scomplex) {
+  typedef ::Test::Trmm::ParamTag<Side::Right, Uplo::Lower, Trans::NoTranspose, Diag::NonUnit> param_tag_type;
   typedef Algo::Trmm::Unblocked algo_tag_type;
 
   test_batched_trmm<TestDevice, Kokkos::complex<float>, Kokkos::complex<float>, param_tag_type, algo_tag_type>(128);
@@ -70,8 +82,20 @@ TEST_F(TestCategory, batched_scalar_serial_trmm_r_u_t_u_scomplex_scomplex) {
 
   test_batched_trmm<TestDevice, Kokkos::complex<float>, Kokkos::complex<float>, param_tag_type, algo_tag_type>(128);
 }
+TEST_F(TestCategory, batched_scalar_serial_trmm_r_l_t_u_scomplex_scomplex) {
+  typedef ::Test::Trmm::ParamTag<Side::Right, Uplo::Lower, Trans::Transpose, Diag::Unit> param_tag_type;
+  typedef Algo::Trmm::Unblocked algo_tag_type;
+
+  test_batched_trmm<TestDevice, Kokkos::complex<float>, Kokkos::complex<float>, param_tag_type, algo_tag_type>(128);
+}
 TEST_F(TestCategory, batched_scalar_serial_trmm_r_u_t_n_scomplex_scomplex) {
   typedef ::Test::Trmm::ParamTag<Side::Right, Uplo::Upper, Trans::Transpose, Diag::NonUnit> param_tag_type;
+  typedef Algo::Trmm::Unblocked algo_tag_type;
+
+  test_batched_trmm<TestDevice, Kokkos::complex<float>, Kokkos::complex<float>, param_tag_type, algo_tag_type>(128);
+}
+TEST_F(TestCategory, batched_scalar_serial_trmm_r_l_t_n_scomplex_scomplex) {
+  typedef ::Test::Trmm::ParamTag<Side::Right, Uplo::Lower, Trans::Transpose, Diag::NonUnit> param_tag_type;
   typedef Algo::Trmm::Unblocked algo_tag_type;
 
   test_batched_trmm<TestDevice, Kokkos::complex<float>, Kokkos::complex<float>, param_tag_type, algo_tag_type>(128);
@@ -107,8 +131,20 @@ TEST_F(TestCategory, batched_scalar_serial_trmm_r_u_ct_u_scomplex_scomplex) {
 
   test_batched_trmm<TestDevice, Kokkos::complex<float>, Kokkos::complex<float>, param_tag_type, algo_tag_type>(128);
 }
+TEST_F(TestCategory, batched_scalar_serial_trmm_r_l_ct_u_scomplex_scomplex) {
+  typedef ::Test::Trmm::ParamTag<Side::Right, Uplo::Lower, Trans::ConjTranspose, Diag::Unit> param_tag_type;
+  typedef Algo::Trmm::Unblocked algo_tag_type;
+
+  test_batched_trmm<TestDevice, Kokkos::complex<float>, Kokkos::complex<float>, param_tag_type, algo_tag_type>(128);
+}
 TEST_F(TestCategory, batched_scalar_serial_trmm_r_u_ct_n_scomplex_scomplex) {
   typedef ::Test::Trmm::ParamTag<Side::Right, Uplo::Upper, Trans::ConjTranspose, Diag::NonUnit> param_tag_type;
+  typedef Algo::Trmm::Unblocked algo_tag_type;
+
+  test_batched_trmm<TestDevice, Kokkos::complex<float>, Kokkos::complex<float>, param_tag_type, algo_tag_type>(128);
+}
+TEST_F(TestCategory, batched_scalar_serial_trmm_r_l_ct_n_scomplex_scomplex) {
+  typedef ::Test::Trmm::ParamTag<Side::Right, Uplo::Lower, Trans::ConjTranspose, Diag::NonUnit> param_tag_type;
   typedef Algo::Trmm::Unblocked algo_tag_type;
 
   test_batched_trmm<TestDevice, Kokkos::complex<float>, Kokkos::complex<float>, param_tag_type, algo_tag_type>(128);
@@ -147,8 +183,20 @@ TEST_F(TestCategory, batched_scalar_serial_trmm_r_u_nt_u_dcomplex_dcomplex) {
 
   test_batched_trmm<TestDevice, Kokkos::complex<double>, Kokkos::complex<double>, param_tag_type, algo_tag_type>(128);
 }
+TEST_F(TestCategory, batched_scalar_serial_trmm_r_l_nt_u_dcomplex_dcomplex) {
+  typedef ::Test::Trmm::ParamTag<Side::Right, Uplo::Lower, Trans::NoTranspose, Diag::Unit> param_tag_type;
+  typedef Algo::Trmm::Unblocked algo_tag_type;
+
+  test_batched_trmm<TestDevice, Kokkos::complex<double>, Kokkos::complex<double>, param_tag_type, algo_tag_type>(128);
+}
 TEST_F(TestCategory, batched_scalar_serial_trmm_r_u_nt_n_dcomplex_dcomplex) {
   typedef ::Test::Trmm::ParamTag<Side::Right, Uplo::Upper, Trans::NoTranspose, Diag::NonUnit> param_tag_type;
+  typedef Algo::Trmm::Unblocked algo_tag_type;
+
+  test_batched_trmm<TestDevice, Kokkos::complex<double>, Kokkos::complex<double>, param_tag_type, algo_tag_type>(128);
+}
+TEST_F(TestCategory, batched_scalar_serial_trmm_r_l_nt_n_dcomplex_dcomplex) {
+  typedef ::Test::Trmm::ParamTag<Side::Right, Uplo::Lower, Trans::NoTranspose, Diag::NonUnit> param_tag_type;
   typedef Algo::Trmm::Unblocked algo_tag_type;
 
   test_batched_trmm<TestDevice, Kokkos::complex<double>, Kokkos::complex<double>, param_tag_type, algo_tag_type>(128);
@@ -184,8 +232,20 @@ TEST_F(TestCategory, batched_scalar_serial_trmm_r_u_t_u_dcomplex_dcomplex) {
 
   test_batched_trmm<TestDevice, Kokkos::complex<double>, Kokkos::complex<double>, param_tag_type, algo_tag_type>(128);
 }
+TEST_F(TestCategory, batched_scalar_serial_trmm_r_l_t_u_dcomplex_dcomplex) {
+  typedef ::Test::Trmm::ParamTag<Side::Right, Uplo::Lower, Trans::Transpose, Diag::Unit> param_tag_type;
+  typedef Algo::Trmm::Unblocked algo_tag_type;
+
+  test_batched_trmm<TestDevice, Kokkos::complex<double>, Kokkos::complex<double>, param_tag_type, algo_tag_type>(128);
+}
 TEST_F(TestCategory, batched_scalar_serial_trmm_r_u_t_n_dcomplex_dcomplex) {
   typedef ::Test::Trmm::ParamTag<Side::Right, Uplo::Upper, Trans::Transpose, Diag::NonUnit> param_tag_type;
+  typedef Algo::Trmm::Unblocked algo_tag_type;
+
+  test_batched_trmm<TestDevice, Kokkos::complex<double>, Kokkos::complex<double>, param_tag_type, algo_tag_type>(128);
+}
+TEST_F(TestCategory, batched_scalar_serial_trmm_r_l_t_n_dcomplex_dcomplex) {
+  typedef ::Test::Trmm::ParamTag<Side::Right, Uplo::Lower, Trans::Transpose, Diag::NonUnit> param_tag_type;
   typedef Algo::Trmm::Unblocked algo_tag_type;
 
   test_batched_trmm<TestDevice, Kokkos::complex<double>, Kokkos::complex<double>, param_tag_type, algo_tag_type>(128);
@@ -221,8 +281,20 @@ TEST_F(TestCategory, batched_scalar_serial_trmm_r_u_ct_u_dcomplex_dcomplex) {
 
   test_batched_trmm<TestDevice, Kokkos::complex<double>, Kokkos::complex<double>, param_tag_type, algo_tag_type>(128);
 }
+TEST_F(TestCategory, batched_scalar_serial_trmm_r_l_ct_u_dcomplex_dcomplex) {
+  typedef ::Test::Trmm::ParamTag<Side::Right, Uplo::Lower, Trans::ConjTranspose, Diag::Unit> param_tag_type;
+  typedef Algo::Trmm::Unblocked algo_tag_type;
+
+  test_batched_trmm<TestDevice, Kokkos::complex<double>, Kokkos::complex<double>, param_tag_type, algo_tag_type>(128);
+}
 TEST_F(TestCategory, batched_scalar_serial_trmm_r_u_ct_n_dcomplex_dcomplex) {
   typedef ::Test::Trmm::ParamTag<Side::Right, Uplo::Upper, Trans::ConjTranspose, Diag::NonUnit> param_tag_type;
+  typedef Algo::Trmm::Unblocked algo_tag_type;
+
+  test_batched_trmm<TestDevice, Kokkos::complex<double>, Kokkos::complex<double>, param_tag_type, algo_tag_type>(128);
+}
+TEST_F(TestCategory, batched_scalar_serial_trmm_r_l_ct_n_dcomplex_dcomplex) {
+  typedef ::Test::Trmm::ParamTag<Side::Right, Uplo::Lower, Trans::ConjTranspose, Diag::NonUnit> param_tag_type;
   typedef Algo::Trmm::Unblocked algo_tag_type;
 
   test_batched_trmm<TestDevice, Kokkos::complex<double>, Kokkos::complex<double>, param_tag_type, algo_tag_type>(128);

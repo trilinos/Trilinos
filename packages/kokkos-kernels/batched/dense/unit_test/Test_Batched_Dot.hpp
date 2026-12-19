@@ -7,6 +7,9 @@
 #include <KokkosBatched_Util.hpp>
 #include <KokkosBatched_Dot.hpp>
 #include "Test_Batched_DenseUtils.hpp"
+#include "KokkosKernels_TestUtils.hpp"
+
+using namespace KokkosBatched;
 
 namespace Test {
 namespace Dot {
@@ -42,7 +45,7 @@ struct Functor_BatchedSerialDot {
   inline int run() {
     using value_type = typename XViewType::non_const_value_type;
     std::string name_region("KokkosBatched::Test::SerialDot");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     int info_sum                      = 0;
     Kokkos::Profiling::pushRegion(name.c_str());
@@ -94,7 +97,7 @@ struct Functor_BatchedTeamDot {
     using value_type        = typename XViewType::non_const_value_type;
     std::string name_region = std::is_same_v<ArgMode, KokkosBatched::Mode::Team> ? "KokkosBatched::Test::TeamDot"
                                                                                  : "KokkosBatched::Test::TeamVectorDot";
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     Kokkos::Profiling::pushRegion(name.c_str());
     const int league_size = m_x.extent_int(0);
@@ -251,7 +254,7 @@ void impl_test_batched_dot_analytical(const std::size_t Nb) {
         .run();
   }
 
-  RealType eps      = 1.0e1 * ats::epsilon();
+  RealType eps      = TestUtils::is_half_v<ScalarType> ? RealType(0.1) : RealType(1.0e1 * ats::epsilon());
   auto h_dot0       = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, dot0);
   auto h_dot0_s     = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, dot0_s);
   auto h_dot1_ax0   = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, dot1_ax0);
@@ -358,7 +361,7 @@ void impl_test_batched_dot(const std::size_t Nb, const std::size_t m, const std:
         .run();
   }
 
-  RealType eps    = 1.0e1 * ats::epsilon();
+  RealType eps    = TestUtils::is_half_v<ScalarType> ? RealType(0.1) : RealType(1.0e1 * ats::epsilon());
   auto h_dot0     = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, dot0);
   auto h_dot1_ax0 = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, dot1_ax0);
   auto h_dot1_ax1 = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, dot1_ax1);
@@ -458,6 +461,33 @@ TEST_F(TestCategory, test_batched_team_vector_dot_t_double) {
 }
 TEST_F(TestCategory, test_batched_team_vector_dot_c_double) {
   test_batched_dot<TestDevice, double, Trans::ConjTranspose, KokkosBatched::Mode::TeamVector>();
+}
+#endif
+
+#if defined(KOKKOSKERNELS_INST_HALF) || \
+    (!defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS) && !KOKKOS_HALF_T_IS_FLOAT)
+// Serial
+TEST_F(TestCategory, test_batched_serial_dot_t_half) {
+  test_batched_dot<TestDevice, Kokkos::Experimental::half_t, Trans::Transpose, KokkosBatched::Mode::Serial>();
+}
+TEST_F(TestCategory, test_batched_serial_dot_c_half) {
+  test_batched_dot<TestDevice, Kokkos::Experimental::half_t, Trans::ConjTranspose, KokkosBatched::Mode::Serial>();
+}
+
+// Team
+TEST_F(TestCategory, test_batched_team_dot_t_half) {
+  test_batched_dot<TestDevice, Kokkos::Experimental::half_t, Trans::Transpose, KokkosBatched::Mode::Team>();
+}
+TEST_F(TestCategory, test_batched_team_dot_c_half) {
+  test_batched_dot<TestDevice, Kokkos::Experimental::half_t, Trans::ConjTranspose, KokkosBatched::Mode::Team>();
+}
+
+// TeamVector
+TEST_F(TestCategory, test_batched_team_vector_dot_t_half) {
+  test_batched_dot<TestDevice, Kokkos::Experimental::half_t, Trans::Transpose, KokkosBatched::Mode::TeamVector>();
+}
+TEST_F(TestCategory, test_batched_team_vector_dot_c_half) {
+  test_batched_dot<TestDevice, Kokkos::Experimental::half_t, Trans::ConjTranspose, KokkosBatched::Mode::TeamVector>();
 }
 #endif
 

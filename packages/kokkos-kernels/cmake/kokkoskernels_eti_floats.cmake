@@ -1,3 +1,5 @@
+include(${CMAKE_CURRENT_LIST_DIR}/CheckKokkosCXXSymbolExists.cmake)
+
 kokkoskernels_add_option("INST_DOUBLE" ${KOKKOSKERNELS_ADD_DEFAULT_ETI} BOOL
   "Whether to pre instantiate kernels for the scalar type double.  This option is KokkosKernels_INST_DOUBLE=ON by default.  Disabling this may increase build times. Default: ON")
 
@@ -16,8 +18,22 @@ kokkoskernels_add_option("INST_HALF" OFF BOOL
 kokkoskernels_add_option("INST_BHALF" OFF BOOL
   "Whether to pre instantiate kernels for the scalar type Kokkos::Experimental::bhalf_t.  Disabling this may increase build times. Default: OFF")
 
-set(REAL_FLOATS              FLOAT DOUBLE)
-set(FLOATS                   FLOAT DOUBLE COMPLEX_FLOAT COMPLEX_DOUBLE)
+# If user requests scalar=half_t, check whether half is a natively supported type (not typedef to float)
+if(KOKKOSKERNELS_INST_HALF)
+  check_kokkos_cxx_symbol_exists(KOKKOS_HAS_NATIVE_HALF_TYPE "Kokkos_Macros.hpp" HAVE_NATIVE_HALF_TYPE)
+  if(NOT HAVE_NATIVE_HALF_TYPE)
+    message(WARNING "Kokkos::Experimental::half_t is an alias for float in this Kokkos build; disabling KokkosKernels_INST_HALF")
+    set(KOKKOSKERNELS_INST_HALF OFF)
+  endif()
+endif()
+
+if(KOKKOSKERNELS_INST_HALF)
+  set(REAL_FLOATS              HALF FLOAT DOUBLE)
+  set(FLOATS                   HALF FLOAT DOUBLE COMPLEX_FLOAT COMPLEX_DOUBLE)
+else()
+  set(REAL_FLOATS              FLOAT DOUBLE)
+  set(FLOATS                   FLOAT DOUBLE COMPLEX_FLOAT COMPLEX_DOUBLE)
+endif()
 set(DOUBLE_CPP_TYPE          "double")
 set(FLOAT_CPP_TYPE           "float")
 set(HALF_CPP_TYPE            "Kokkos::Experimental::half_t")
@@ -52,10 +68,9 @@ if(KOKKOSKERNELS_INST_FLOAT)
   list(APPEND SCALAR_LIST "float")
 endif()
 
-# TODO: Fix build errors in kokkos when half_t is used in ETI
-#IF (KOKKOSKERNELS_INST_HALF)
-#  LIST(APPEND SCALAR_LIST "Kokkos::Experimental::half_t")
-#ENDIF()
+if(KOKKOSKERNELS_INST_HALF)
+  list(APPEND SCALAR_LIST "Kokkos::Experimental::half_t")
+endif()
 
 if(KOKKOSKERNELS_INST_COMPLEX_DOUBLE)
   list(APPEND SCALAR_LIST "complex<double>")

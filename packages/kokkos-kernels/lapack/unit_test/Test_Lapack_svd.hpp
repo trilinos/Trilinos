@@ -549,6 +549,13 @@ int test_svd_wrapper() {
   }
 #endif
 
+#if defined(KOKKOSKERNELS_ENABLE_TPL_MKL) && defined(KOKKOS_ENABLE_SYCL)
+  if constexpr (std::is_same_v<typename Device::execution_space, Kokkos::SYCL>) {
+    // Using a SYCL device with oneMKL
+    return test_svd<Scalar, Device>();
+  }
+#endif
+
 #if defined(KOKKOSKERNELS_ENABLE_TPL_ROCSOLVER)
   if constexpr (std::is_same_v<typename Device::execution_space, Kokkos::HIP>) {
     // Using a HIP device with ROCSOLVER
