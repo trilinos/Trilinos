@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
+
 function(KOKKOS_ARCH_OPTION SUFFIX DEV_TYPE DESCRIPTION DEPENDENCY)
   #all optimizations off by default
   kokkos_dependent_option(ARCH_${SUFFIX} "Optimize for ${DESCRIPTION} (${DEV_TYPE})" OFF "${DEPENDENCY}" OFF)
@@ -489,6 +492,7 @@ endif()
 
 if(KOKKOS_ARCH_A64FX)
   set(KOKKOS_ARCH_ARM_NEON ON)
+  set(KOKKOS_ARCH_ARM_SVE ON)
   compiler_specific_flags(
     COMPILER_ID
     KOKKOS_CXX_HOST_COMPILER_ID
@@ -501,9 +505,10 @@ if(KOKKOS_ARCH_A64FX)
     MSVC
     NO-VALUE-SPECIFIED
     NVHPC
-    NO-VALUE-SPECIFIED
+    -tp=a64fx
     DEFAULT
     -march=armv8.2-a+sve
+    -msve-vector-bits=512
   )
 endif()
 
