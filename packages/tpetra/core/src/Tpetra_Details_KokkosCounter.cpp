@@ -103,7 +103,7 @@ std::string get_label(int i) {
   else if (i_type == DeviceType::HPX)
     device_label = "HPX";
   else if (i_type == DeviceType::Threads)
-    device_label = "Threats";
+    device_label = "Threads";
   else if (i_type == DeviceType::SYCL)
     device_label = "SYCL";
   else if (i_type == DeviceType::OpenACC)

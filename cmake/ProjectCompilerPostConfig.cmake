@@ -142,6 +142,7 @@ set(promoted_warnings
     # cast-align  # some warnings under clang
     div-by-zero
     format
+    inconsistent-missing-override
     int-to-pointer-cast
     shadow
     strict-overflow=1

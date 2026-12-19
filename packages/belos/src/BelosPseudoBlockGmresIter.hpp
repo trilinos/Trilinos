@@ -110,7 +110,7 @@ namespace Belos {
      * Possible exceptions thrown include the PseudoBlockGmresIterOrthoFailure.
      *
      */
-    void iterate();
+    void iterate() override;
     
     /*! \brief Initialize the solver to an iterate, providing a complete state.
      *
@@ -138,7 +138,7 @@ namespace Belos {
     /*! \brief Initialize the solver with the initial vectors from the linear problem
      *  or random data.
      */
-    void initialize()
+    void initialize() override
     {
       PseudoBlockGmresIterState<ScalarType,MV,DM> empty;
       initialize(empty);
@@ -176,10 +176,10 @@ namespace Belos {
     //@{ 
     
     //! Get the current iteration count.
-    int getNumIters() const { return iter_; }
+    int getNumIters() const override { return iter_; }
     
     //! Reset the iteration count.
-    void resetNumIters( int iter = 0 ) { iter_ = iter; }
+    void resetNumIters( int iter = 0 ) override { iter_ = iter; }
     
     /// \brief Get the norms of the "native" residual vectors.
     ///
@@ -198,7 +198,7 @@ namespace Belos {
     ///   NULL).  We only return something in order to satisfy the
     ///   Iteration interface.  \c PseudoBlockGmresSolMgr knows that
     ///   this method always returns null.
-    Teuchos::RCP<const MV> getNativeResiduals( std::vector<MagnitudeType> *norms ) const;
+    Teuchos::RCP<const MV> getNativeResiduals( std::vector<MagnitudeType> *norms ) const override;
     
     //! Get the current update to the linear system.
     /*! \note Some solvers, like GMRES, do not compute updates to the solution every iteration.
@@ -206,7 +206,7 @@ namespace Belos {
       each iteration, so this method will return a zero vector indicating that the linear
       problem contains the current solution.
     */
-    Teuchos::RCP<MV> getCurrentUpdate() const;
+    Teuchos::RCP<MV> getCurrentUpdate() const override;
 
     //! Whether a one-step right-preconditioned solution update is available.
     bool hasCurrentSolution() const override;
@@ -239,13 +239,13 @@ namespace Belos {
     //@{ 
     
     //! Get a constant reference to the linear problem.
-    const LinearProblem<ScalarType,MV,OP,DM>& getProblem() const { return *lp_; }
+    const LinearProblem<ScalarType,MV,OP,DM>& getProblem() const override { return *lp_; }
     
     //! Get the blocksize to be used by the iterative solver in solving this linear problem.
-    int getBlockSize() const { return 1; }
+    int getBlockSize() const override { return 1; }
     
     //! \brief Set the blocksize.
-    void setBlockSize(int blockSize) { 
+    void setBlockSize(int blockSize) override {
       TEUCHOS_TEST_FOR_EXCEPTION(blockSize!=1,std::invalid_argument,
 			 "Belos::PseudoBlockGmresIter::setBlockSize(): Cannot use a block size that is not one.");
     }
@@ -257,7 +257,7 @@ namespace Belos {
     void setNumBlocks(int numBlocks);
     
     //! States whether the solver has been initialized or not.
-    bool isInitialized() { return initialized_; }
+    bool isInitialized() override { return initialized_; }
     
     //@}
     

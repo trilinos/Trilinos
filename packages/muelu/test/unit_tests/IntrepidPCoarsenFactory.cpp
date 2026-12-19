@@ -575,14 +575,12 @@ void buildSampleElementToNodeMapThreeElements(RCP<Basis> basis, ArrayOrdinal &el
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 void testUniqueNumbering(Teuchos::FancyOStream &out, bool &success) {
   // simple test with dof coords corresponding to our sample three-element quad mesh with a quadratic basis
-  typedef typename Node::device_type::execution_space ES;
   typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
   typedef typename Teuchos::ScalarTraits<LocalOrdinal>::magnitudeType OT;  // ordinal type
 
   using namespace Kokkos::Experimental;
   typedef Kokkos::DynRankView<MT, typename Node::device_type> FC;
   typedef Kokkos::DynRankView<OT, typename Node::device_type> FCO;  // FC of ordinals
-  typedef Intrepid2::Basis_HGRAD_QUAD_Cn_FEM<ES, MT, MT> Basis;
 
   typename FC::host_mirror_type physDofCoords;
   typename FCO::host_mirror_type cellGIDs;
@@ -693,7 +691,6 @@ template <class LocalOrdinal, class GlobalOrdinal, class Node, class Basis, clas
 void testFindSeeds(Xpetra::UnderlyingLib lib, int max_degree, Intrepid2::EPointType ptype, int numRanks, Teuchos::FancyOStream &out, bool &success) {
   // "numRanks" is for emulated parallel execution: we set up several maps, one corresponding to each emulated MPI rank.
 
-  typedef Intrepid2::CellTools<ExecutionSpace> CellTools;
   typedef ArrayScalar FC;
   typedef ArrayOrdinal FCO;
 
@@ -847,7 +844,6 @@ void testFindSeeds(Xpetra::UnderlyingLib lib, int max_degree, Intrepid2::EPointT
 
 template <class LocalOrdinal, class GlobalOrdinal, class Node, class Basis, class ExecutionSpace, class ArrayScalar, class ArrayOrdinal>
 void testFindSeedsSerial(Xpetra::UnderlyingLib lib, int max_degree, Intrepid2::EPointType ptype, Teuchos::FancyOStream &out, bool &success) {
-  typedef Intrepid2::CellTools<ExecutionSpace> CellTools;
   typedef ArrayScalar FC;
   typedef ArrayOrdinal FCO;
 
@@ -918,10 +914,6 @@ void testFindSeedsSerial(Xpetra::UnderlyingLib lib, int max_degree, Intrepid2::E
 
 template <class LocalOrdinal, class GlobalOrdinal, class Node, class Basis, class ExecutionSpace, class ArrayScalar, class ArrayOrdinal>
 void testFindSeedsParallel(Xpetra::UnderlyingLib lib, int max_degree, Intrepid2::EPointType ptype, Teuchos::FancyOStream &out, bool &success) {
-  typedef Intrepid2::CellTools<ExecutionSpace> CellTools;
-  typedef ArrayScalar FC;
-  typedef ArrayOrdinal FCO;
-
   for (int rankCount = 1; rankCount <= MAX_RANK_COUNT; rankCount++) {
     out << "running testFindSeedsParallel on " << rankCount << " emulated MPI ranks\n";
     testFindSeeds<LocalOrdinal, GlobalOrdinal, Node, Basis, ExecutionSpace, ArrayScalar, ArrayOrdinal>(lib, max_degree, ptype, rankCount, out, success);
@@ -930,22 +922,14 @@ void testFindSeedsParallel(Xpetra::UnderlyingLib lib, int max_degree, Intrepid2:
 
 /******* End helper methods and classes by Nate ********/
 
-/******* Begin typedefs for FindSeeds tests by Nate ********/
-#define FIND_SEEDS_MACROS                                                    \
-  typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;          \
-  typedef typename Node::device_type::execution_space ES;                    \
-  typedef Kokkos::DynRankView<MT, typename Node::device_type> FC;            \
-  typedef Kokkos::DynRankView<LocalOrdinal, typename Node::device_type> FCO; \
-  typedef Intrepid2::Basis_HGRAD_LINE_Cn_FEM<ES, MT, MT> LineBasis;          \
-  typedef Intrepid2::Basis_HGRAD_QUAD_Cn_FEM<ES, MT, MT> QuadBasis;          \
-  typedef Intrepid2::Basis_HGRAD_HEX_Cn_FEM<ES, MT, MT> HexBasis;
-
-/******* End typedefs for FindSeeds tests by Nate ********/
-
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, FindSeeds_Equispaced_Line, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include "MueLu_UseShortNames.hpp"
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
-  FIND_SEEDS_MACROS;
+  typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
+  typedef typename Node::device_type::execution_space ES;
+  typedef Kokkos::DynRankView<MT, typename Node::device_type> FC;
+  typedef Kokkos::DynRankView<LocalOrdinal, typename Node::device_type> FCO;
+  typedef Intrepid2::Basis_HGRAD_LINE_Cn_FEM<ES, MT, MT> LineBasis;
   testFindSeedsParallel<LocalOrdinal, GlobalOrdinal, Node, LineBasis, ES, FC, FCO>(MueLuTests::TestHelpers::Parameters::getLib(), MAX_LINE_DEGREE_EQUISPACED, Intrepid2::POINTTYPE_EQUISPACED, out, success);
   testFindSeedsSerial<LocalOrdinal, GlobalOrdinal, Node, LineBasis, ES, FC, FCO>(MueLuTests::TestHelpers::Parameters::getLib(), MAX_LINE_DEGREE_EQUISPACED, Intrepid2::POINTTYPE_EQUISPACED, out, success);
 }
@@ -953,7 +937,11 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, FindSeeds_Equispaced_
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, FindSeeds_Spectral_Line, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include "MueLu_UseShortNames.hpp"
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
-  FIND_SEEDS_MACROS;
+  typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
+  typedef typename Node::device_type::execution_space ES;
+  typedef Kokkos::DynRankView<MT, typename Node::device_type> FC;
+  typedef Kokkos::DynRankView<LocalOrdinal, typename Node::device_type> FCO;
+  typedef Intrepid2::Basis_HGRAD_LINE_Cn_FEM<ES, MT, MT> LineBasis;
   const Intrepid2::EPointType POINTTYPE_SPECTRAL = static_cast<Intrepid2::EPointType>(1);  // Not sure why I have to do this...
   testFindSeedsParallel<LocalOrdinal, GlobalOrdinal, Node, LineBasis, ES, FC, FCO>(MueLuTests::TestHelpers::Parameters::getLib(), MAX_LINE_DEGREE_SPECTRAL, POINTTYPE_SPECTRAL, out, success);
   testFindSeedsSerial<LocalOrdinal, GlobalOrdinal, Node, LineBasis, ES, FC, FCO>(MueLuTests::TestHelpers::Parameters::getLib(), MAX_LINE_DEGREE_SPECTRAL, POINTTYPE_SPECTRAL, out, success);
@@ -962,7 +950,11 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, FindSeeds_Spectral_Li
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, FindSeeds_Equispaced_Quad, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include "MueLu_UseShortNames.hpp"
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
-  FIND_SEEDS_MACROS;
+  typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
+  typedef typename Node::device_type::execution_space ES;
+  typedef Kokkos::DynRankView<MT, typename Node::device_type> FC;
+  typedef Kokkos::DynRankView<LocalOrdinal, typename Node::device_type> FCO;
+  typedef Intrepid2::Basis_HGRAD_QUAD_Cn_FEM<ES, MT, MT> QuadBasis;
   testFindSeedsParallel<LocalOrdinal, GlobalOrdinal, Node, QuadBasis, ES, FC, FCO>(MueLuTests::TestHelpers::Parameters::getLib(), MAX_QUAD_DEGREE_EQUISPACED, Intrepid2::POINTTYPE_EQUISPACED, out, success);
   testFindSeedsSerial<LocalOrdinal, GlobalOrdinal, Node, QuadBasis, ES, FC, FCO>(MueLuTests::TestHelpers::Parameters::getLib(), MAX_QUAD_DEGREE_EQUISPACED, Intrepid2::POINTTYPE_EQUISPACED, out, success);
 }
@@ -970,7 +962,11 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, FindSeeds_Equispaced_
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, FindSeeds_Spectral_Quad, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include "MueLu_UseShortNames.hpp"
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
-  FIND_SEEDS_MACROS;
+  typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
+  typedef typename Node::device_type::execution_space ES;
+  typedef Kokkos::DynRankView<MT, typename Node::device_type> FC;
+  typedef Kokkos::DynRankView<LocalOrdinal, typename Node::device_type> FCO;
+  typedef Intrepid2::Basis_HGRAD_QUAD_Cn_FEM<ES, MT, MT> QuadBasis;
   const Intrepid2::EPointType POINTTYPE_SPECTRAL = static_cast<Intrepid2::EPointType>(1);  // Not sure why I have to do this...
   testFindSeedsParallel<LocalOrdinal, GlobalOrdinal, Node, QuadBasis, ES, FC, FCO>(MueLuTests::TestHelpers::Parameters::getLib(), MAX_QUAD_DEGREE_SPECTRAL, POINTTYPE_SPECTRAL, out, success);
   testFindSeedsSerial<LocalOrdinal, GlobalOrdinal, Node, QuadBasis, ES, FC, FCO>(MueLuTests::TestHelpers::Parameters::getLib(), MAX_QUAD_DEGREE_SPECTRAL, POINTTYPE_SPECTRAL, out, success);
@@ -979,7 +975,11 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, FindSeeds_Spectral_Qu
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, FindSeeds_Equispaced_Hex, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include "MueLu_UseShortNames.hpp"
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
-  FIND_SEEDS_MACROS;
+  typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
+  typedef typename Node::device_type::execution_space ES;
+  typedef Kokkos::DynRankView<MT, typename Node::device_type> FC;
+  typedef Kokkos::DynRankView<LocalOrdinal, typename Node::device_type> FCO;
+  typedef Intrepid2::Basis_HGRAD_HEX_Cn_FEM<ES, MT, MT> HexBasis;
   testFindSeedsParallel<LocalOrdinal, GlobalOrdinal, Node, HexBasis, ES, FC, FCO>(MueLuTests::TestHelpers::Parameters::getLib(), MAX_QUAD_DEGREE_EQUISPACED, Intrepid2::POINTTYPE_EQUISPACED, out, success);
   testFindSeedsSerial<LocalOrdinal, GlobalOrdinal, Node, HexBasis, ES, FC, FCO>(MueLuTests::TestHelpers::Parameters::getLib(), MAX_QUAD_DEGREE_EQUISPACED, Intrepid2::POINTTYPE_EQUISPACED, out, success);
 }
@@ -987,7 +987,11 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, FindSeeds_Equispaced_
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, FindSeeds_Spectral_Hex, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include "MueLu_UseShortNames.hpp"
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
-  FIND_SEEDS_MACROS;
+  typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
+  typedef typename Node::device_type::execution_space ES;
+  typedef Kokkos::DynRankView<MT, typename Node::device_type> FC;
+  typedef Kokkos::DynRankView<LocalOrdinal, typename Node::device_type> FCO;
+  typedef Intrepid2::Basis_HGRAD_HEX_Cn_FEM<ES, MT, MT> HexBasis;
   const Intrepid2::EPointType POINTTYPE_SPECTRAL = static_cast<Intrepid2::EPointType>(1);  // Not sure why I have to do this...
   testFindSeedsParallel<LocalOrdinal, GlobalOrdinal, Node, HexBasis, ES, FC, FCO>(MueLuTests::TestHelpers::Parameters::getLib(), MAX_HEX_DEGREE_SPECTRAL, POINTTYPE_SPECTRAL, out, success);
   testFindSeedsSerial<LocalOrdinal, GlobalOrdinal, Node, HexBasis, ES, FC, FCO>(MueLuTests::TestHelpers::Parameters::getLib(), MAX_HEX_DEGREE_SPECTRAL, POINTTYPE_SPECTRAL, out, success);
@@ -1434,7 +1438,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, CreatePreconditioner_
   typedef GlobalOrdinal GO;
   typedef LocalOrdinal LO;
   typedef Node NO;
-  typedef TestHelpers::TestFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> test_factory;
   typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
   typedef Kokkos::DynRankView<LocalOrdinal, typename Node::device_type> FCi;
 
@@ -1492,7 +1495,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, CreatePreconditioner_
   typedef GlobalOrdinal GO;
   typedef LocalOrdinal LO;
   typedef Node NO;
-  typedef TestHelpers::TestFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> test_factory;
   typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
   typedef Kokkos::DynRankView<LocalOrdinal, typename Node::device_type> FCi;
 
@@ -1550,7 +1552,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, CreatePreconditioner_
   typedef GlobalOrdinal GO;
   typedef LocalOrdinal LO;
   typedef Node NO;
-  typedef TestHelpers::TestFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> test_factory;
   typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
   typedef Kokkos::DynRankView<LocalOrdinal, typename Node::device_type> FCi;
 
@@ -1957,7 +1958,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, GenerateRepresentativ
 
   typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
   typedef typename Node::device_type::execution_space ES;
-  typedef Kokkos::DynRankView<MT, typename Node::device_type> FC;
   typedef Intrepid2::Basis_HGRAD_LINE_Cn_FEM<ES, MT, MT> Basis;
 
   bool rv = test_representative_basis<Scalar, LocalOrdinal, GlobalOrdinal, Node, Basis>(out, " GenerateRepresentativeBasisNodes_LINE_EQUISPACED", Intrepid2::POINTTYPE_EQUISPACED, MAX_LINE_DEGREE_EQUISPACED);
@@ -1972,7 +1972,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, GenerateRepresentativ
 
   typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
   typedef typename Node::device_type::execution_space ES;
-  typedef Kokkos::DynRankView<MT, typename Node::device_type> FC;
   typedef Intrepid2::Basis_HGRAD_LINE_Cn_FEM<ES, MT, MT> Basis;
 
   bool rv = test_representative_basis<Scalar, LocalOrdinal, GlobalOrdinal, Node, Basis>(out, " GenerateRepresentativeBasisNodes_LINE_EQUISPACED", Intrepid2::POINTTYPE_WARPBLEND, MAX_LINE_DEGREE_SPECTRAL);
@@ -1988,7 +1987,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, GenerateRepresentativ
 
   typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
   typedef typename Node::device_type::execution_space ES;
-  typedef Kokkos::DynRankView<MT, typename Node::device_type> FC;
   typedef Intrepid2::Basis_HGRAD_QUAD_Cn_FEM<ES, MT, MT> Basis;
 
   bool rv = test_representative_basis<Scalar, LocalOrdinal, GlobalOrdinal, Node, Basis>(out, " GenerateRepresentativeBasisNodes_QUAD_EQUISPACED", Intrepid2::POINTTYPE_EQUISPACED, MAX_QUAD_DEGREE_EQUISPACED);
@@ -2004,7 +2002,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, GenerateRepresentativ
 
   typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
   typedef typename Node::device_type::execution_space ES;
-  typedef Kokkos::DynRankView<MT, typename Node::device_type> FC;
   typedef Intrepid2::Basis_HGRAD_QUAD_Cn_FEM<ES, MT, MT> Basis;
 
   const Intrepid2::EPointType POINTTYPE_SPECTRAL = static_cast<Intrepid2::EPointType>(1);  // Not sure why I have to do this...
@@ -2021,7 +2018,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, GenerateRepresentativ
 
   typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
   typedef typename Node::device_type::execution_space ES;
-  typedef Kokkos::DynRankView<MT, typename Node::device_type> FC;
   typedef Intrepid2::Basis_HGRAD_HEX_Cn_FEM<ES, MT, MT> Basis;
 
   bool rv = test_representative_basis<Scalar, LocalOrdinal, GlobalOrdinal, Node, Basis>(out, " GenerateRepresentativeBasisNodes_HEX_EQUISPACED", Intrepid2::POINTTYPE_EQUISPACED, MAX_HEX_DEGREE_EQUISPACED);
@@ -2037,7 +2033,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, GenerateRepresentativ
 
   typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
   typedef typename Node::device_type::execution_space ES;
-  typedef Kokkos::DynRankView<MT, typename Node::device_type> FC;
   typedef Intrepid2::Basis_HGRAD_HEX_Cn_FEM<ES, MT, MT> Basis;
 
   const Intrepid2::EPointType POINTTYPE_SPECTRAL = static_cast<Intrepid2::EPointType>(1);  // Not sure why I have to do this...
@@ -2346,7 +2341,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, CreatePreconditioner_
   typedef GlobalOrdinal GO;
   typedef LocalOrdinal LO;
   typedef Node NO;
-  typedef TestHelpers::TestFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> test_factory;
   typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
   typedef Kokkos::DynRankView<LocalOrdinal, typename Node::device_type> FCi;
 
@@ -2404,7 +2398,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, CreatePreconditioner_
   typedef GlobalOrdinal GO;
   typedef LocalOrdinal LO;
   typedef Node NO;
-  typedef TestHelpers::TestFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> test_factory;
   typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
   typedef Kokkos::DynRankView<LocalOrdinal, typename Node::device_type> FCi;
 
@@ -2462,7 +2455,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, CreatePreconditioner_
   typedef GlobalOrdinal GO;
   typedef LocalOrdinal LO;
   typedef Node NO;
-  typedef TestHelpers::TestFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> test_factory;
   typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
   typedef Kokkos::DynRankView<LocalOrdinal, typename Node::device_type> FCi;
 
@@ -2520,7 +2512,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, CreatePreconditioner_
   typedef GlobalOrdinal GO;
   typedef LocalOrdinal LO;
   typedef Node NO;
-  typedef TestHelpers::TestFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> test_factory;
   typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
   typedef Kokkos::DynRankView<LocalOrdinal, typename Node::device_type> FCi;
 
@@ -2594,7 +2585,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, CreatePreconditioner_
   typedef GlobalOrdinal GO;
   typedef LocalOrdinal LO;
   typedef Node NO;
-  typedef TestHelpers::TestFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> test_factory;
   typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
   typedef Kokkos::DynRankView<LocalOrdinal, typename Node::device_type> FCi;
 
@@ -2659,7 +2649,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, CreatePreconditioner_
   typedef GlobalOrdinal GO;
   typedef LocalOrdinal LO;
   typedef Node NO;
-  typedef TestHelpers::TestFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> test_factory;
   typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
   typedef Kokkos::DynRankView<LocalOrdinal, typename Node::device_type> FCi;
 
@@ -2726,7 +2715,6 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(IntrepidPCoarsenFactory, CreatePreconditioner_
   typedef GlobalOrdinal GO;
   typedef LocalOrdinal LO;
   typedef Node NO;
-  typedef TestHelpers::TestFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node> test_factory;
   typedef typename Teuchos::ScalarTraits<Scalar>::magnitudeType MT;
   typedef Kokkos::DynRankView<LocalOrdinal, typename Node::device_type> FCi;
 

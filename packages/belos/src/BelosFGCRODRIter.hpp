@@ -49,16 +49,16 @@ public:
 
   virtual ~FGCRODRIter() {}
 
-  void iterate();
+  void iterate() override;
 
-  void initialize(GCRODRIterState<ScalarType,MV,DM>& newstate);
+  void initialize(GCRODRIterState<ScalarType,MV,DM>& newstate) override;
 
-  void initialize() {
+  void initialize() override {
     GCRODRIterState<ScalarType,MV,DM> empty;
     initialize(empty);
   }
 
-  GCRODRIterState<ScalarType,MV,DM> getState() const {
+  GCRODRIterState<ScalarType,MV,DM> getState() const override {
     GCRODRIterState<ScalarType,MV,DM> state;
     state.curDim = curDim_;
     state.V = V_;
@@ -71,14 +71,14 @@ public:
     return state;
   }
 
-  int getNumIters() const { return iter_; }
+  int getNumIters() const override { return iter_; }
 
-  void resetNumIters(int iter = 0) { iter_ = iter; }
+  void resetNumIters(int iter = 0) override { iter_ = iter; }
 
   Teuchos::RCP<const MV>
-  getNativeResiduals(std::vector<MagnitudeType> *norms) const;
+  getNativeResiduals(std::vector<MagnitudeType> *norms) const override;
 
-  Teuchos::RCP<MV> getCurrentUpdate() const;
+  Teuchos::RCP<MV> getCurrentUpdate() const override;
 
   //! Whether this iteration can currently provide a solution estimate.
   bool hasCurrentSolution() const override;
@@ -89,16 +89,16 @@ public:
   //! Get the current solution estimate for the linear system.
   Teuchos::RCP<MV> getCurrentSolution() const override;
 
-  void updateLSQR(int dim = -1);
+  void updateLSQR(int dim = -1) override;
 
-  int getCurSubspaceDim() const {
+  int getCurSubspaceDim() const override {
     if (!initialized_) return 0;
     return curDim_;
   }
 
-  int getMaxSubspaceDim() const { return numBlocks_; }
+  int getMaxSubspaceDim() const override { return numBlocks_; }
 
-  const LinearProblem<ScalarType,MV,OP,DM>& getProblem() const {
+  const LinearProblem<ScalarType,MV,OP,DM>& getProblem() const override {
     return *lp_;
   }
 
@@ -108,16 +108,16 @@ public:
     setSize(recycledBlocks_, numBlocks);
   }
 
-  int getBlockSize() const { return 1; }
+  int getBlockSize() const override { return 1; }
 
-  void setBlockSize(int blockSize) {
+  void setBlockSize(int blockSize) override {
     TEUCHOS_TEST_FOR_EXCEPTION(
       blockSize != 1,
       std::invalid_argument,
       "Belos::FGCRODRIter::setBlockSize(): Cannot use a block size that is not one.");
   }
 
-  void setSize(int recycledBlocks, int numBlocks) {
+  void setSize(int recycledBlocks, int numBlocks) override {
     if (recycledBlocks_ != recycledBlocks)
       recycledBlocks_ = recycledBlocks;
 
@@ -130,7 +130,7 @@ public:
     }
   }
 
-  bool isInitialized() { return initialized_; }
+  bool isInitialized() override { return initialized_; }
 
 private:
   const Teuchos::RCP<LinearProblem<ScalarType,MV,OP,DM> > lp_;
