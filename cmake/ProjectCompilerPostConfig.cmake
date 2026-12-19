@@ -73,6 +73,19 @@ IF(WIN32 AND NOT CYGWIN AND ${PROJECT_NAME}_ENABLE_CXX)
   UNSET(_TRILINOS_WINDOWS_MSVC_ABI_CXX)
 ENDIF()
 
+# cl.exe gives every COMDAT function, together with its unwind and debug
+# records, its own COFF section, so the heavily templated ETI translation
+# units of Tpetra and KokkosKernels exceed the 16-bit section-count limit
+# and fail with C1128.  Measured on Tpetra_MultiVector_INT_INT_LONG_LONG_SERIAL.cpp:
+# 71192 sections under cl.exe against 15100-15600 under clang-cl, which stays
+# below the limit for the same sources and therefore does not need /bigobj.
+IF(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+  MESSAGE("-- "
+    "Adding '/bigobj' for MSVC C++ compiles on Windows "
+    "(ETI translation units can exceed the COFF section-count limit)")
+  ADD_COMPILE_OPTIONS($<$<COMPILE_LANGUAGE:CXX>:/bigobj>)
+ENDIF()
+
 IF (KokkosEnable)
   MESSAGE("-- " "Skip adding flags for OpenMP because Kokkos flags does that ...")
   SET(OpenMP_CXX_FLAGS_OVERRIDE " ")
