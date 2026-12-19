@@ -10,26 +10,6 @@
 
 namespace Test {
 
-template <class ViewTypeA, class ExecutionSpace>
-struct UnitDiagTRTRI {
-  ViewTypeA A_;
-  using ScalarA = typename ViewTypeA::value_type;
-
-  UnitDiagTRTRI(const ViewTypeA& A) : A_(A) {}
-
-  KOKKOS_INLINE_FUNCTION
-  void operator()(const int& i) const { A_(i, i) = ScalarA(1); }
-};
-template <class ViewTypeA, class ExecutionSpace>
-struct NonUnitDiagTRTRI {
-  ViewTypeA A_;
-  using ScalarA = typename ViewTypeA::value_type;
-
-  NonUnitDiagTRTRI(const ViewTypeA& A) : A_(A) {}
-
-  KOKKOS_INLINE_FUNCTION
-  void operator()(const int& i) const { A_(i, i) = A_(i, i) + 10; }
-};
 template <class ViewTypeA, class ViewTypeB, class ViewTypeC, class ExecutionSpace>
 struct VanillaGEMM {
   bool A_t, B_t, A_c, B_c;
@@ -130,19 +110,16 @@ int impl_test_trtri(int bad_diag_idx, const char* uplo, const char* diag, const 
 
   Kokkos::Random_XorShift64_Pool<execution_space> rand_pool(seed);
 
+  const bool is_unit_diag = (diag[0] == 'U') || (diag[0] == 'u');
+
   // Initialize A with deterministic random numbers
   Kokkos::fill_random(A, rand_pool, Kokkos::rand<Kokkos::Random_XorShift64<execution_space>, ScalarA>::max());
-  if ((diag[0] == 'U') || (diag[0] == 'u')) {
-    using functor_type = UnitDiagTRTRI<ViewTypeA, execution_space>;
-    functor_type udtrtri(A);
-    // Initialize As diag with 1s
-    Kokkos::parallel_for("KokkosLapack::Test::UnitDiagTRTRI", Kokkos::RangePolicy<execution_space>(0, M), udtrtri);
-  } else {  //(diag[0]=='N')||(diag[0]=='n')
-    using functor_type = NonUnitDiagTRTRI<ViewTypeA, execution_space>;
-    functor_type nudtrtri(A);
-    // Initialize As diag with A(i,i)+10
-    Kokkos::parallel_for("KokkosLapack::Test::NonUnitDiagTRTRI", Kokkos::RangePolicy<execution_space>(0, M), nudtrtri);
-  }
+  // Initialize As diag with A(i,i)+10.
+  // For diag == 'U', trtri must neither read nor write these entries (important for use
+  // cases like in-place LU factorization)
+  Kokkos::parallel_for(
+      "KokkosLapack::Test::InitDiagTRTRI", Kokkos::RangePolicy<execution_space>(0, M),
+      KOKKOS_LAMBDA(const int i) { A(i, i) += ScalarA(10); });
   Kokkos::fence();
   Kokkos::deep_copy(host_A, A);
 
@@ -189,6 +166,23 @@ int impl_test_trtri(int bad_diag_idx, const char* uplo, const char* diag, const 
         printf("\n");
     }
 #endif
+
+  if (is_unit_diag) {
+    // The stored diagonal of A must be left untouched by trtri
+    typename ViewTypeA::host_mirror_type host_A_original = Kokkos::create_mirror_view(A_original);
+    Kokkos::deep_copy(host_A, A);
+    Kokkos::deep_copy(host_A_original, A_original);
+    bool diag_modified = false;
+    for (int i = 0; i < M; i++) {
+      if (host_A(i, i) != host_A_original(i, i)) diag_modified = true;
+      // Both A and A^{-1} have an implicit unit diagonal; substitute it before checking A^{-1} * A = I
+      host_A(i, i)          = ScalarA(1);
+      host_A_original(i, i) = ScalarA(1);
+    }
+    EXPECT_FALSE(diag_modified) << "KokkosLapack::trtri with diag 'U' modified the stored diagonal of A";
+    Kokkos::deep_copy(A, host_A);
+    Kokkos::deep_copy(A_original, host_A_original);
+  }
 
   // A_I = A * A_original
   struct VanillaGEMM<ViewTypeA, ViewTypeA, ViewTypeA, execution_space> vgemm;

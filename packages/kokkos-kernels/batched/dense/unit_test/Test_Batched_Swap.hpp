@@ -7,6 +7,7 @@
 #include <KokkosBatched_Util.hpp>
 #include <KokkosBatched_Swap.hpp>
 #include "Test_Batched_DenseUtils.hpp"
+#include "KokkosKernels_TestUtils.hpp"
 
 namespace Test {
 namespace Swap {
@@ -48,7 +49,7 @@ struct Functor_BatchedSwap {
                               : std::is_same_v<ArgMode, KokkosBatched::Mode::Team>
                                   ? "KokkosBatched::Test::TeamSwap"
                                   : "KokkosBatched::Test::TeamVectorSwap";
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     int info_sum                      = 0;
     Kokkos::Profiling::pushRegion(name.c_str());
@@ -181,7 +182,7 @@ void impl_test_batched_swap_analytical(const std::size_t Nb) {
   EXPECT_EQ(info0, 0);
   EXPECT_EQ(info1, 0);
 
-  RealType eps = 1.0e1 * ats::epsilon();
+  RealType eps = TestUtils::is_half_v<ScalarType> ? RealType(0.1) : RealType(1.0e1 * ats::epsilon());
   Kokkos::deep_copy(h_x0, x0);
   Kokkos::deep_copy(h_y0, y0);
   Kokkos::deep_copy(h_x1, x1);
@@ -295,7 +296,7 @@ void impl_test_batched_swap(const std::size_t Nb, const std::size_t M, const std
   EXPECT_EQ(info0, 0);
   EXPECT_EQ(info1, 0);
 
-  RealType eps  = 1.0e1 * ats::epsilon();
+  RealType eps  = TestUtils::is_half_v<ScalarType> ? RealType(0.1) : RealType(1.0e1 * ats::epsilon());
   auto h_x0     = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, x0);
   auto h_y0     = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, y0);
   auto h_x1     = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, x1);
@@ -416,6 +417,22 @@ TEST_F(TestCategory, test_batched_team_swap_double) {
 // TeamVector
 TEST_F(TestCategory, test_batched_teamvector_swap_double) {
   test_batched_swap<TestDevice, double, KokkosBatched::Mode::TeamVector>();
+}
+#endif
+
+#if defined(KOKKOSKERNELS_INST_HALF) || \
+    (!defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS) && !KOKKOS_HALF_T_IS_FLOAT)
+// Serial
+TEST_F(TestCategory, test_batched_serial_swap_half) {
+  test_batched_swap<TestDevice, Kokkos::Experimental::half_t, KokkosBatched::Mode::Serial>();
+}
+// Team
+TEST_F(TestCategory, test_batched_team_swap_half) {
+  test_batched_swap<TestDevice, Kokkos::Experimental::half_t, KokkosBatched::Mode::Team>();
+}
+// TeamVector
+TEST_F(TestCategory, test_batched_teamvector_swap_half) {
+  test_batched_swap<TestDevice, Kokkos::Experimental::half_t, KokkosBatched::Mode::TeamVector>();
 }
 #endif
 

@@ -60,7 +60,7 @@ struct Functor_TestBlasSerialMatUtil {
   inline int run() {
     typedef typename ViewType::value_type value_type;
     std::string name_region("KokkosBlas::Test::SerialMatUtil");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name_work_tag         = (std::is_same<AlgoTagType, KokkosKernelTag>::value ? "::KokkosBlas"
                                          : std::is_same<AlgoTagType, NaiveTag>::value      ? "::Naive"
                                                                                            : "::UnknownWorkTag");
@@ -171,5 +171,15 @@ TEST_F(TestCategory, blas_scalar_serial_set_dcomplex_double) {
 }
 TEST_F(TestCategory, blas_scalar_serial_scale_dcomplex_double) {
   test_blas_matutil<TestDevice, Kokkos::complex<double>, double, ::Test::BlasScale>();
+}
+#endif
+
+#if defined(KOKKOSKERNELS_INST_HALF) || \
+    (!defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS) && !KOKKOS_HALF_T_IS_FLOAT)
+TEST_F(TestCategory, blas_scalar_serial_set_half_half) {
+  test_blas_matutil<TestDevice, Kokkos::Experimental::half_t, Kokkos::Experimental::half_t, ::Test::BlasSet>();
+}
+TEST_F(TestCategory, blas_scalar_serial_scale_half_half) {
+  test_blas_matutil<TestDevice, Kokkos::Experimental::half_t, Kokkos::Experimental::half_t, ::Test::BlasScale>();
 }
 #endif

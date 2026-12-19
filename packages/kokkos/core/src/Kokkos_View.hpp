@@ -45,8 +45,6 @@ namespace Impl {
 template <class ViewType, int Traits>
 struct ViewUniformType;
 
-template <class ParentView>
-struct ViewTracker;
 } /* namespace Impl */
 
 namespace Impl {
@@ -329,8 +327,6 @@ class View
  private:
   template <class, class...>
   friend class View;
-  template <typename V>
-  friend struct Kokkos::Impl::ViewTracker;
 
   using basic_view_from_traits =
       Impl::BasicViewFromTraits<DataOrElementType, Properties...>;
@@ -352,7 +348,6 @@ class View
   using data_type            = typename basic_view_from_traits::data_type;
   using const_data_type      = typename traits::const_data_type;
   using non_const_data_type  = typename traits::non_const_data_type;
-  using view_tracker_type    = Impl::ViewTracker<View>;
   using array_layout         = typename traits::array_layout;
   using device_type          = typename traits::device_type;
   using execution_space      = typename traits::execution_space;
@@ -801,7 +796,9 @@ class View
 #endif
 #ifdef KOKKOS_IMPL_VIEW_HOOKS_NVCC_WORKAROUND
   KOKKOS_FUNCTION
-  View(const View& other) : base_t{other} {
+  View(const View& other) noexcept(!has_hooks_policy &&
+                                   std::is_nothrow_copy_constructible_v<base_t>)
+      : base_t{other} {
     if constexpr (has_hooks_policy) {
       KOKKOS_IF_ON_HOST((hooks_policy::copy_construct(*this, other);))
     }
@@ -822,7 +819,9 @@ class View
 
 #ifdef KOKKOS_IMPL_VIEW_HOOKS_NVCC_WORKAROUND
   KOKKOS_FUNCTION
-  View(View&& other) : base_t{std::move(static_cast<base_t&&>(other))} {
+  View(View&& other) noexcept(!has_hooks_policy &&
+                              std::is_nothrow_move_constructible_v<base_t>)
+      : base_t{std::move(static_cast<base_t&&>(other))} {
     if constexpr (has_hooks_policy) {
       KOKKOS_IF_ON_HOST((hooks_policy::move_construct(*this, other);))
     }
@@ -843,7 +842,8 @@ class View
 
 #ifdef KOKKOS_IMPL_VIEW_HOOKS_NVCC_WORKAROUND
   KOKKOS_FUNCTION
-  View& operator=(const View& other) {
+  View& operator=(const View& other) noexcept(
+      !has_hooks_policy && std::is_nothrow_copy_assignable_v<base_t>) {
     base_t::operator=(other);
 
     if constexpr (has_hooks_policy) {
@@ -876,7 +876,8 @@ class View
 // differently
 #ifdef KOKKOS_IMPL_VIEW_HOOKS_NVCC_WORKAROUND
   KOKKOS_FUNCTION
-  View& operator=(View&& other) {
+  View& operator=(View&& other) noexcept(
+      !has_hooks_policy && std::is_nothrow_move_assignable_v<base_t>) {
     base_t::operator=(std::move(static_cast<base_t&&>(other)));
 
     if constexpr (has_hooks_policy) {

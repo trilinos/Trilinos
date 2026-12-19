@@ -935,13 +935,25 @@ parallel_reduce(const Impl::TeamThreadRangeBoundariesStruct<
   using wrapped_reducer_type = typename functor_analysis_type::Reducer;
   using value_type           = typename wrapped_reducer_type::value_type;
 
+  using thread_handle_t = Impl::ThreadHandleType<Impl::ThreadsExecTeamMember>;
+
   wrapped_reducer_type wrapped_reducer(lambda);
   value_type value;
   wrapped_reducer.init(&value);
 
   for (iType i = loop_boundaries.start; i < loop_boundaries.end;
        i += loop_boundaries.increment) {
-    lambda(i, value);
+    if constexpr (std::is_invocable_v<Lambda, iType, value_type&>) {
+      lambda(i, value);
+    } else if constexpr (std::is_invocable_v<Lambda, thread_handle_t const&,
+                                             iType, value_type&>) {
+      lambda(thread_handle_t(loop_boundaries.member), i, value);
+    } else {
+      static_assert(Kokkos::Impl::always_false<Lambda>::value,
+                    "Kokkos::parallel_reduce(TeamThreadRange) closure must be "
+                    "invocable with (iType, ValueType&) or "
+                    "(ThreadHandleType, iType, ValueType&)");
+    }
   }
 
   loop_boundaries.member.impl_team_reduce(wrapped_reducer, value);
@@ -960,6 +972,7 @@ parallel_reduce(const Impl::TeamThreadRangeBoundariesStruct<
       TeamPolicy<typename Impl::ThreadsExecTeamMember::execution_space>,
       ReducerType, value_type>;
   using wrapped_reducer_type = typename functor_analysis_type::Reducer;
+  using thread_handle_t = Impl::ThreadHandleType<Impl::ThreadsExecTeamMember>;
 
   wrapped_reducer_type wrapped_reducer(reducer);
   value_type value;
@@ -967,7 +980,17 @@ parallel_reduce(const Impl::TeamThreadRangeBoundariesStruct<
 
   for (iType i = loop_boundaries.start; i < loop_boundaries.end;
        i += loop_boundaries.increment) {
-    lambda(i, value);
+    if constexpr (std::is_invocable_v<Lambda, iType, value_type&>) {
+      lambda(i, value);
+    } else if constexpr (std::is_invocable_v<Lambda, thread_handle_t const&,
+                                             iType, value_type&>) {
+      lambda(thread_handle_t(loop_boundaries.member), i, value);
+    } else {
+      static_assert(Kokkos::Impl::always_false<Lambda>::value,
+                    "Kokkos::parallel_reduce(TeamThreadRange) closure must be "
+                    "invocable with (iType, ValueType&) or "
+                    "(ThreadHandleType, iType, ValueType&)");
+    }
   }
 
   loop_boundaries.member.impl_team_reduce(wrapped_reducer, value);
@@ -1068,7 +1091,24 @@ KOKKOS_INLINE_FUNCTION void parallel_scan(
   static_assert(std::is_same_v<closure_value_type, ValueType>,
                 "Non-matching value types of closure and return type");
 
+  using thread_handle_t = Impl::ThreadHandleType<Impl::ThreadsExecTeamMember>;
+
   auto scan_val = ValueType{};
+
+  auto const invoke = [&](iType i, ValueType& val, bool final_pass) {
+    if constexpr (std::is_invocable_v<FunctorType, iType, ValueType&, bool>) {
+      lambda(i, val, final_pass);
+    } else if constexpr (std::is_invocable_v<FunctorType,
+                                             thread_handle_t const&, iType,
+                                             ValueType&, bool>) {
+      lambda(thread_handle_t(loop_bounds.member), i, val, final_pass);
+    } else {
+      static_assert(Kokkos::Impl::always_false<FunctorType>::value,
+                    "Kokkos::parallel_scan(TeamThreadRange) closure must be "
+                    "invocable with (iType, ValueType&, bool) or "
+                    "(ThreadHandleType, iType, ValueType&, bool)");
+    }
+  };
 
   // Intra-member scan
 #ifdef KOKKOS_ENABLE_PRAGMA_IVDEP
@@ -1076,7 +1116,7 @@ KOKKOS_INLINE_FUNCTION void parallel_scan(
 #endif
   for (iType i = loop_bounds.start; i < loop_bounds.end;
        i += loop_bounds.increment) {
-    lambda(i, scan_val, false);
+    invoke(i, scan_val, false);
   }
 
   auto& team_member = loop_bounds.member;
@@ -1089,7 +1129,7 @@ KOKKOS_INLINE_FUNCTION void parallel_scan(
 #endif
   for (iType i = loop_bounds.start; i < loop_bounds.end;
        i += loop_bounds.increment) {
-    lambda(i, scan_val, true);
+    invoke(i, scan_val, true);
   }
 
   team_member.team_broadcast(scan_val, team_member.team_size() - 1);

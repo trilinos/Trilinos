@@ -337,11 +337,68 @@ class SPGEMMHandle {
   struct mklSpgemmHandleType {
     // Allow mkl_sparse_sp2m (in SPARSE_STAGE_NNZ_COUNT mode) to construct C.
     // Then this assumes ownership of it and will destroy it later.
-    mklSpgemmHandleType(const sparse_matrix_t &C_) : C(C_) {}
+    // blockDim is 1 if C is CSR, or the block size if C is BSR.
+    mklSpgemmHandleType(const sparse_matrix_t &C_, MKL_INT blockDim_ = 1) : C(C_), blockDim(blockDim_) {}
 
     ~mklSpgemmHandleType() { KOKKOSKERNELS_MKL_SAFE_CALL(mkl_sparse_destroy(C)); }
 
     sparse_matrix_t C;
+    MKL_INT blockDim;
+  };
+#endif
+
+#if defined(KOKKOSKERNELS_ENABLE_TPL_MKL) && defined(KOKKOS_ENABLE_SYCL)
+  // State for oneMKL matmat (C = A*B, non-transposed, general matrices),
+  // created by spgemm_symbolic and reused by every spgemm_numeric call: the
+  // matrix handles, matmat descriptor, and the workspaces of all stages.
+  // oneMKL requires the workspaces to stay valid until the last finalize, which
+  // here is the last numeric call, so they live as long as this handle.
+  struct oneMKLSpgemmHandleType {
+    using buffer_t = Kokkos::View<std::uint8_t *, Kokkos::SYCLDeviceUSMSpace>;
+
+    oneMKLSpgemmHandleType(const Kokkos::SYCL &exec_)
+        : exec(exec_), sizes(Kokkos::view_alloc(Kokkos::WithoutInitializing, "oneMKL spgemm buffer sizes")) {
+      oneapi::mkl::sparse::init_matrix_handle(&A);
+      oneapi::mkl::sparse::init_matrix_handle(&B);
+      oneapi::mkl::sparse::init_matrix_handle(&C);
+      oneapi::mkl::sparse::init_matmat_descr(&descr);
+      const auto general  = oneapi::mkl::sparse::matrix_view_descr::general;
+      const auto nontrans = oneapi::mkl::transpose::nontrans;
+      oneapi::mkl::sparse::set_matmat_data(descr, general, nontrans, general, nontrans, general);
+    }
+
+    oneMKLSpgemmHandleType(const oneMKLSpgemmHandleType &)            = delete;
+    oneMKLSpgemmHandleType &operator=(const oneMKLSpgemmHandleType &) = delete;
+
+    ~oneMKLSpgemmHandleType() {
+      // Make sure no matmat is still using the handles or buffers, if exec
+      // uses an out-of-order queue (rare case)
+      if (!exec.sycl_queue().is_in_order()) exec.fence();
+      oneapi::mkl::sparse::release_matmat_descr(&descr);
+      auto evA = oneapi::mkl::sparse::release_matrix_handle(exec.sycl_queue(), &A);
+      auto evB = oneapi::mkl::sparse::release_matrix_handle(exec.sycl_queue(), &B);
+      auto evC = oneapi::mkl::sparse::release_matrix_handle(exec.sycl_queue(), &C);
+      // The buffers are freed after this, so wait for the releases to finish
+      evA.wait();
+      evB.wait();
+      evC.wait();
+    }
+
+    Kokkos::SYCL exec;
+    oneapi::mkl::sparse::matrix_handle_t A    = nullptr;
+    oneapi::mkl::sparse::matrix_handle_t B    = nullptr;
+    oneapi::mkl::sparse::matrix_handle_t C    = nullptr;
+    oneapi::mkl::sparse::matmat_descr_t descr = nullptr;
+    // Host-accessible sizes of the [work estimation, compute structure,
+    // compute] buffers, and nnz(C)
+    Kokkos::View<std::int64_t[4], Kokkos::SYCLHostUSMSpace> sizes;
+    buffer_t workEstimationBuffer;
+    buffer_t computeStructureBuffer;
+    buffer_t computeBuffer;
+    bool computeBufferAllocated = false;
+    // C's rowptrs as seen by oneMKL, which rewrites them in the compute stage.
+    // Owned here so that numeric never writes to the user's (const) rowptrs.
+    Kokkos::View<size_type *, Kokkos::SYCLDeviceUSMSpace> rowptrC;
   };
 #endif
 
@@ -455,6 +512,13 @@ class SPGEMMHandle {
 #ifdef KOKKOSKERNELS_ENABLE_TPL_MKL
  private:
   mklSpgemmHandleType *mkl_spgemm_handle;
+
+ public:
+#endif
+
+#if defined(KOKKOSKERNELS_ENABLE_TPL_MKL) && defined(KOKKOS_ENABLE_SYCL)
+ private:
+  oneMKLSpgemmHandleType *onemkl_spgemm_handle;
 
  public:
 #endif
@@ -624,6 +688,10 @@ class SPGEMMHandle {
         ,
         mkl_spgemm_handle(nullptr)
 #endif
+#if defined(KOKKOSKERNELS_ENABLE_TPL_MKL) && defined(KOKKOS_ENABLE_SYCL)
+        ,
+        onemkl_spgemm_handle(nullptr)
+#endif
   {
     if (Impl::is_cusparse_spgemm_algorithm(alg)) {
 #ifdef KOKKOSKERNELS_ENABLE_TPL_CUSPARSE
@@ -644,6 +712,9 @@ class SPGEMMHandle {
 #endif
 #ifdef KOKKOSKERNELS_ENABLE_TPL_MKL
     this->destroy_mkl_spgemm_handle();
+#endif
+#if defined(KOKKOSKERNELS_ENABLE_TPL_MKL) && defined(KOKKOS_ENABLE_SYCL)
+    this->destroy_onemkl_spgemm_handle();
 #endif
   }
 
@@ -680,9 +751,9 @@ class SPGEMMHandle {
 #endif
 
 #ifdef KOKKOSKERNELS_ENABLE_TPL_MKL
-  void create_mkl_spgemm_handle(sparse_matrix_t C) {
+  void create_mkl_spgemm_handle(sparse_matrix_t C, MKL_INT blockDim = 1) {
     this->destroy_mkl_spgemm_handle();
-    this->mkl_spgemm_handle = new mklSpgemmHandleType(C);
+    this->mkl_spgemm_handle = new mklSpgemmHandleType(C, blockDim);
   }
   void destroy_mkl_spgemm_handle() {
     if (this->mkl_spgemm_handle != nullptr) {
@@ -692,6 +763,21 @@ class SPGEMMHandle {
   }
 
   mklSpgemmHandleType *get_mkl_spgemm_handle() { return this->mkl_spgemm_handle; }
+#endif
+
+#if defined(KOKKOSKERNELS_ENABLE_TPL_MKL) && defined(KOKKOS_ENABLE_SYCL)
+  void create_onemkl_spgemm_handle(const Kokkos::SYCL &exec) {
+    this->destroy_onemkl_spgemm_handle();
+    this->onemkl_spgemm_handle = new oneMKLSpgemmHandleType(exec);
+  }
+  void destroy_onemkl_spgemm_handle() {
+    if (this->onemkl_spgemm_handle != nullptr) {
+      delete this->onemkl_spgemm_handle;
+      this->onemkl_spgemm_handle = nullptr;
+    }
+  }
+
+  oneMKLSpgemmHandleType *get_onemkl_spgemm_handle() { return this->onemkl_spgemm_handle; }
 #endif
 
   // Return the default native algorithm for this handle's execution space.
