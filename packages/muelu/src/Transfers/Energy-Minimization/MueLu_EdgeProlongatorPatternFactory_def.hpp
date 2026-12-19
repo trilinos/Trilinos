@@ -22,7 +22,9 @@ namespace MueLu {
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 RCP<const ParameterList> EdgeProlongatorPatternFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::GetValidParameterList() const {
-  RCP<ParameterList> validParamList = rcp(new ParameterList());
+  static RCP<ParameterList> validParamList;
+  if (!validParamList.is_null()) return validParamList;
+  validParamList = rcp(new ParameterList());
 
   validParamList->set<RCP<const FactoryBase> >("FineD0", Teuchos::null, "Generating factory for the fine discrete gradient");
   validParamList->set<RCP<const FactoryBase> >("CoarseD0", Teuchos::null, "Generating factory for the coarse discrete gradient");

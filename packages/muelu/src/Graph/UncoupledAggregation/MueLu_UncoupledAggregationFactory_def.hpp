@@ -51,7 +51,9 @@ UncoupledAggregationFactory<LocalOrdinal, GlobalOrdinal, Node>::~UncoupledAggreg
 
 template <class LocalOrdinal, class GlobalOrdinal, class Node>
 RCP<const ParameterList> UncoupledAggregationFactory<LocalOrdinal, GlobalOrdinal, Node>::GetValidParameterList() const {
-  RCP<ParameterList> validParamList = rcp(new ParameterList());
+  static RCP<ParameterList> validParamList;
+  if (!validParamList.is_null()) return validParamList;
+  validParamList = rcp(new ParameterList());
 
   // Aggregation parameters (used in aggregation algorithms)
   // TODO introduce local member function for each aggregation algorithm such that each aggregation algorithm can define its own parameters
