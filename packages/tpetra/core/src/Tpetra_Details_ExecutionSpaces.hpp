@@ -126,6 +126,12 @@ template <typename Space>
 using IsOpenMP = std::enable_if_t<std::is_same_v<Space, Kokkos::OpenMP>, bool>;
 #endif  // KOKKOS_ENABLE_OPENMP
 
+#if defined(KOKKOS_ENABLE_THREADS)
+///\brief IsThreads<Space> is a type if Space is Kokkos::Threads
+template <typename Space>
+using IsThreads = std::enable_if_t<std::is_same_v<Space, Kokkos::Threads>, bool>;
+#endif  // KOKKOS_ENABLE_THREADS
+
 #if defined(KOKKOS_ENABLE_HIP)
 ///\brief IsHIP<Space> is a type if Space is Kokkos::HIP
 template <typename Space>
@@ -319,6 +325,9 @@ extern TPETRACORE_LIB_DLL_EXPORT InstanceLifetimeManager<Kokkos::Serial> serialS
 #if defined(KOKKOS_ENABLE_OPENMP)
 extern TPETRACORE_LIB_DLL_EXPORT InstanceLifetimeManager<Kokkos::OpenMP> openMPSpaces;
 #endif
+#if defined(KOKKOS_ENABLE_THREADS)
+extern TPETRACORE_LIB_DLL_EXPORT InstanceLifetimeManager<Kokkos::Threads> threadsSpaces;
+#endif
 #if defined(KOKKOS_ENABLE_HIP)
 extern TPETRACORE_LIB_DLL_EXPORT InstanceLifetimeManager<Kokkos::HIP> HIPSpaces;
 #endif
@@ -357,6 +366,17 @@ template <typename ExecSpace, Priority priority = Priority::medium,
           IsOpenMP<ExecSpace> = true>
 Teuchos::RCP<const ExecSpace> space_instance(int i = 0) {
   return openMPSpaces.space_instance<priority>(i);
+}
+#endif
+
+#if defined(KOKKOS_ENABLE_THREADS)
+/*! \brief get a strong Teuchos::RCP to Tpetra-managed Kokkos::Threads instance
+ * \c i
+ */
+template <typename ExecSpace, Priority priority = Priority::medium,
+          IsThreads<ExecSpace> = true>
+Teuchos::RCP<const ExecSpace> space_instance(int i = 0) {
+  return threadsSpaces.space_instance<priority>(i);
 }
 #endif
 

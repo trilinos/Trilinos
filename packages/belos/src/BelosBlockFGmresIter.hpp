@@ -111,7 +111,7 @@ class BlockFGmresIter : virtual public GmresIteration<ScalarType,MV,OP,DM>,
    * Possible exceptions thrown include the GmresIterationOrthoFailure.
    *
    */
-  void iterate();
+  void iterate() override;
 
   /*! \brief Initialize the solver to an iterate, providing a complete state.
    *
@@ -134,12 +134,12 @@ class BlockFGmresIter : virtual public GmresIteration<ScalarType,MV,OP,DM>,
    * \note For any pointer in \c newstate which directly points to the multivectors in
    * the solver, the data is not copied.
    */
-  void initializeGmres(GmresIterationState<ScalarType,MV,DM>& newstate);
+  void initializeGmres(GmresIterationState<ScalarType,MV,DM>& newstate) override;
 
   /*! \brief Initialize the solver with the initial vectors from the linear problem
    *  or random data.
    */
-  void initialize()
+  void initialize() override
   {
     GmresIterationState<ScalarType,MV,DM> empty;
     initializeGmres(empty);
@@ -152,7 +152,7 @@ class BlockFGmresIter : virtual public GmresIteration<ScalarType,MV,OP,DM>,
    * \returns A GmresIterationState object containing const pointers to the current
    * solver state.
    */
-  GmresIterationState<ScalarType,MV,DM> getState() const {
+  GmresIterationState<ScalarType,MV,DM> getState() const override {
     GmresIterationState<ScalarType,MV,DM> state;
     state.curDim = curDim_;
     state.V = V_;
@@ -170,14 +170,14 @@ class BlockFGmresIter : virtual public GmresIteration<ScalarType,MV,OP,DM>,
   //@{
 
   //! \brief Get the current iteration count.
-  int getNumIters() const { return iter_; }
+  int getNumIters() const override { return iter_; }
 
   //! \brief Reset the iteration count.
-  void resetNumIters( int iter = 0 ) { iter_ = iter; }
+  void resetNumIters( int iter = 0 ) override { iter_ = iter; }
 
   //! Get the norms of the residuals native to the solver.
   //! \return A std::vector of length blockSize containing the native residuals.
-  Teuchos::RCP<const MV> getNativeResiduals( std::vector<MagnitudeType> *norms ) const;
+  Teuchos::RCP<const MV> getNativeResiduals( std::vector<MagnitudeType> *norms ) const override;
 
   //! Get the current update to the linear system.
   /*! \note Some solvers, like flexible GMRES, do not compute updates to the solution every iteration.
@@ -185,7 +185,7 @@ class BlockFGmresIter : virtual public GmresIteration<ScalarType,MV,OP,DM>,
             each iteration, so this method will return a zero std::vector indicating that the linear
             problem contains the current solution.
   */
-  Teuchos::RCP<MV> getCurrentUpdate() const;
+  Teuchos::RCP<MV> getCurrentUpdate() const override;
 
   //! Whether this iteration can currently provide a solution estimate.
   bool hasCurrentSolution() const override;
@@ -200,16 +200,16 @@ class BlockFGmresIter : virtual public GmresIteration<ScalarType,MV,OP,DM>,
   /*! \note If \c dim >= \c getCurSubspaceDim() and \c dim < \c getMaxSubspaceDim(), then
             the \c dim-th equations of the least squares problem will be updated.
   */
-  void updateLSQR( int dim = -1 );
+  void updateLSQR( int dim = -1 ) override;
 
   //! Get the dimension of the search subspace used to generate the current solution to the linear problem.
-  int getCurSubspaceDim() const {
+  int getCurSubspaceDim() const override {
     if (!initialized_) return 0;
     return curDim_;
   };
 
   //! Get the maximum dimension allocated for the search subspace.
-  int getMaxSubspaceDim() const { return blockSize_*numBlocks_; }
+  int getMaxSubspaceDim() const override { return blockSize_*numBlocks_; }
 
   //@}
 
@@ -218,13 +218,13 @@ class BlockFGmresIter : virtual public GmresIteration<ScalarType,MV,OP,DM>,
   //@{
 
   //! Get a constant reference to the linear problem.
-  const LinearProblem<ScalarType,MV,OP,DM>& getProblem() const { return *lp_; }
+  const LinearProblem<ScalarType,MV,OP,DM>& getProblem() const override { return *lp_; }
 
   //! Get the blocksize to be used by the iterative solver in solving this linear problem.
-  int getBlockSize() const { return blockSize_; }
+  int getBlockSize() const override { return blockSize_; }
 
   //! \brief Set the blocksize.
-  void setBlockSize(int blockSize) { setSize( blockSize, numBlocks_ ); }
+  void setBlockSize(int blockSize) override { setSize( blockSize, numBlocks_ ); }
 
   //! Get the maximum number of blocks used by the iterative solver in solving this linear problem.
   int getNumBlocks() const { return numBlocks_; }
@@ -238,10 +238,10 @@ class BlockFGmresIter : virtual public GmresIteration<ScalarType,MV,OP,DM>,
    *  Changing either the block size or the number of blocks will reset the
    *  solver to an uninitialized state.
    */
-  void setSize(int blockSize, int numBlocks);
+  void setSize(int blockSize, int numBlocks) override;
 
   //! States whether the solver has been initialized or not.
-  bool isInitialized() { return initialized_; }
+  bool isInitialized() override { return initialized_; }
 
   //@}
 

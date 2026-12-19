@@ -585,14 +585,14 @@ namespace Belos{
 		// Get a view of the part of the Hessenberg matrix needed to hold the norm coeffs.
 		Teuchos::RCP<SDM >  subR = Teuchos::rcp( new SDM ( Teuchos::View,*H_,blockSize_,blockSize_,HFirstNormRow,HFirstCol ) );
 		// Project out the previous Krylov vectors and normalize the next vector.
-		int rank = ortho_->projectAndNormalize(*Vnext,AsubH,subR,AVprev);
+		int rank2 = ortho_->projectAndNormalize(*Vnext,AsubH,subR,AVprev);
 
 		// Copy over the coefficients to R just in case we run into an error.
 		SDM subR2( Teuchos::View,*R_,(lclIter_+1)*blockSize_,blockSize_,0,HFirstCol);
 		SDM subH2( Teuchos::View,*H_,(lclIter_+1)*blockSize_,blockSize_,0,HFirstCol);
 		subR2.assign(subH2);
 
-		TEUCHOS_TEST_FOR_EXCEPTION(rank != blockSize_,BlockGCRODRIterOrthoFailure, "Belos::BlockGCRODRIter::iterate(): couldn't generate basis of full rank.");
+		TEUCHOS_TEST_FOR_EXCEPTION(rank2 != blockSize_,BlockGCRODRIterOrthoFailure, "Belos::BlockGCRODRIter::iterate(): couldn't generate basis of full rank.");
 
 		// Update the QR factorization of the upper Hessenberg matrix
 		updateLSQR();

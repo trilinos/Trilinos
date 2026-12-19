@@ -1235,7 +1235,6 @@ namespace Belos {
             // Find the minimum-norm solution to the least-squares
             // problem $\min_x \|RX - B\|_2$, using the singular value
             // decomposition (SVD).
-            LocalDenseMatrixOps<Scalar> ops;
             if (side == LEFT_SIDE) {
               // _GELSS overwrites its matrix input, so make a copy.
               mat_type R_copy (Teuchos::Copy, R_view, N, N);
@@ -1599,7 +1598,6 @@ namespace Belos {
         using Teuchos::LEFT_SIDE;
         using Teuchos::RIGHT_SIDE;
         using std::endl;
-        typedef Teuchos::SerialDenseMatrix<int, scalar_type> mat_type;
 
         Teuchos::oblackholestream blackHole;
         std::ostream& verboseOut = verbose ? out : blackHole;

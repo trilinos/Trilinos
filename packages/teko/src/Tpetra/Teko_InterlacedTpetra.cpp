@@ -198,14 +198,12 @@ RCP<Tpetra::CrsMatrix<ST, LO, GO, NT> > buildSubBlock(
 
   // compute the number of global variables
   // and the row and column block offset
-  GO numGlobalVars = 0;
-  // GO rowBlockOffset = 0;
+  GO numGlobalVars  = 0;
   GO colBlockOffset = 0;
   for (int k = 0; k < numVarFamily; k++) {
     numGlobalVars += subMaps[k].first;
 
     // compute block offsets
-    // if (k < i) rowBlockOffset += subMaps[k].first;
     if (k < j) colBlockOffset += subMaps[k].first;
   }
 
@@ -342,14 +340,12 @@ void rebuildSubBlock(int i, int j, const RCP<const Tpetra::CrsMatrix<ST, LO, GO,
 
   // compute the number of global variables
   // and the row and column block offset
-  GO numGlobalVars = 0;
-  // GO rowBlockOffset = 0;
+  GO numGlobalVars  = 0;
   GO colBlockOffset = 0;
   for (int k = 0; k < numVarFamily; k++) {
     numGlobalVars += subMaps[k].first;
 
     // compute block offsets
-    // if (k < i) rowBlockOffset += subMaps[k].first;
     if (k < j) colBlockOffset += subMaps[k].first;
   }
 
