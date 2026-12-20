@@ -77,6 +77,11 @@ IF (NOT TPL_ENABLE_MPI)
   LIST(REMOVE_ITEM HEADERS ${DIR}/Ioss_Decomposition.h)
 ENDIF()
 
+IF (NOT SEACASIoss_ENABLE_POLYHEDRAL)
+  LIST(REMOVE_ITEM SOURCES ${DIR}/elements/Ioss_Polyhedral.C ${DIR}/elements/Ioss_Polygonal.C)
+  LIST(REMOVE_ITEM HEADERS ${DIR}/elements/Ioss_Polyhedral.h ${DIR}/elements/Ioss_Polygonal.h)
+ENDIF()
+
 TRIBITS_INCLUDE_DIRECTORIES(
   "${CMAKE_CURRENT_SOURCE_DIR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/elements"

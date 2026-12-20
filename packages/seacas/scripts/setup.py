@@ -9,5 +9,4 @@ setup(name='exodus',
       py_modules=['exodus'],
       license="BSD",
       #       extras = {'numpy'},
-      #       python_requires='<3',
       )
