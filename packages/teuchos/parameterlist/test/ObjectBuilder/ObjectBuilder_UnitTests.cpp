@@ -15,8 +15,6 @@
 
 namespace Teuchos {
 
-const std::string ObjectType_name = "Foo Type";
-
 class Foo : virtual public ParameterListAcceptor {
   public:
     Foo() {}
