@@ -218,6 +218,9 @@ class ModelClient:
             raise RuntimeError(f"model declined the request: {response.stop_details}")
         if response.stop_reason == "max_tokens":
             raise RuntimeError("model response was truncated at max_tokens")
+        u = response.usage
+        log(f"usage: input {u.input_tokens}, cache read {getattr(u, 'cache_read_input_tokens', 0) or 0}, "
+            f"cache write {getattr(u, 'cache_creation_input_tokens', 0) or 0}, output {u.output_tokens}")
         # Pass the content back unchanged (thinking and fallback blocks included).
         self.messages.append({"role": "assistant", "content": response.content})
         return "".join(b.text for b in response.content if b.type == "text")
