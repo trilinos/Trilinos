@@ -157,6 +157,15 @@ struct ParsedSpec {
   // Stop after this many consecutive invalid proposals.
   int max_consecutive_invalid = 3;
 
+  // Evaluate the base deck unchanged before the worker's first proposal
+  // (default: on for the worker backend).  It does not use the budget and is
+  // kept if nothing beats it.
+  bool evaluate_baseline = false;
+
+  // Before a candidate becomes the new best, run one untimed solve on a
+  // random right-hand side; a breakdown or non-convergence rejects it.
+  bool verify_best_candidate = true;
+
   int reuse_count = 1;
   double failure_penalty = 1.0e100;
   std::string time_metric = "teuchos timer";

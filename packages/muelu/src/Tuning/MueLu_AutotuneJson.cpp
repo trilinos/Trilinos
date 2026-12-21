@@ -703,6 +703,21 @@ std::string hierarchyStatsToJson(const HierarchyStats& h) {
   return os.str();
 }
 
+std::string baselineToJson(const EvaluationResult& r) {
+  std::ostringstream os;
+  os << "{\"status\":" << quote(r.status)
+     << ",\"objective\":" << numberToJson(r.objective)
+     << ",\"message\":" << quote(r.message)
+     << ",\"metrics\":{\"setup_time\":" << numberToJson(r.metrics.setupTime)
+     << ",\"solve_time\":" << numberToJson(r.metrics.solveTime)
+     << ",\"total_time\":" << numberToJson(r.metrics.totalTime)
+     << ",\"iteration_count\":" << r.metrics.iterationCount
+     << ",\"converged\":" << (r.metrics.converged ? "true" : "false") << '}';
+  if (r.hierarchy.available) os << ",\"hierarchy\":" << hierarchyStatsToJson(r.hierarchy);
+  os << '}';
+  return os.str();
+}
+
 }  // namespace
 
 std::string ModeName(SearchMode mode) {
@@ -722,7 +737,8 @@ std::string BuildWorkerInitMessage(const ParsedSpec& spec) {
 
 std::string BuildWorkerInitMessage(const ParsedSpec& spec,
                                    const Teuchos::ParameterList& baseParams,
-                                   const ProblemFacts& facts) {
+                                   const ProblemFacts& facts,
+                                   const EvaluationResult* baseline) {
   std::ostringstream os;
   os << std::setprecision(17);
   os << "{\"type\":\"init\",\"protocol\":\"muelu-tuning-worker\",\"version\":" << kWorkerProtocolVersion;
@@ -731,6 +747,7 @@ std::string BuildWorkerInitMessage(const ParsedSpec& spec,
   os << ",\"seed\":" << spec.seed;
   os << ",\"objective\":" << quote(objectiveName(spec.objective));
   os << ",\"max_seconds_per_candidate\":" << numberToJson(spec.max_seconds_per_candidate);
+  if (baseline != nullptr) os << ",\"baseline\":" << baselineToJson(*baseline);
 
   if (spec.search_mode == SearchMode::Open) {
     os << ",\"max_consecutive_invalid\":" << spec.max_consecutive_invalid;

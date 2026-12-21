@@ -32,6 +32,11 @@ class WorkerTuningBackend : public TuningBackend {
 
   void setProblemFacts(const ProblemFacts& facts) override { facts_ = facts; }
 
+  void setBaseline(const EvaluationResult& result) override {
+    baseline_ = result;
+    hasBaseline_ = true;
+  }
+
   void initialize(const ParsedSpec& spec,
                   const Teuchos::ParameterList& baseParams) override;
 
@@ -57,6 +62,8 @@ class WorkerTuningBackend : public TuningBackend {
   ParsedSpec spec_;
   Teuchos::ParameterList baseParams_;
   ProblemFacts facts_;
+  EvaluationResult baseline_;
+  bool hasBaseline_ = false;
   Process worker_;
   bool running_ = false;
   bool haveSummary_ = false;

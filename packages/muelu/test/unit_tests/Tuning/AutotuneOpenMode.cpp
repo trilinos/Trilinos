@@ -161,6 +161,44 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, DefaultsAreEmpty) {
   TEST_EQUALITY(spec.max_consecutive_invalid, 3);
 }
 
+TEUCHOS_UNIT_TEST(AutotuneOpenMode, BaselineAndVerificationDefaults) {
+  // Worker backend: baseline on.  Fixed backend: off (it starts from a
+  // baseline candidate already).  Verification is on for both.
+  auto spec = OpenSpec();
+  TEST_ASSERT(spec.evaluate_baseline);
+  TEST_ASSERT(spec.verify_best_candidate);
+
+  Teuchos::ParameterList fixed;
+  auto& gt = fixed.sublist("autotune");
+  gt.set("enabled", true);
+  auto& sweeps = gt.sublist("search space").sublist("relaxation: sweeps");
+  sweeps.set("type", "integer");
+  sweeps.set("min", 1);
+  sweeps.set("max", 4);
+  spec = AT::ParseAndValidateAutotuneList(fixed);
+  TEST_ASSERT(!spec.evaluate_baseline);
+  TEST_ASSERT(spec.verify_best_candidate);
+
+  auto deck = OpenDeck();
+  deck.sublist("autotune").set("evaluate baseline", false);
+  deck.sublist("autotune").set("verify best candidate", false);
+  spec = AT::ParseAndValidateAutotuneList(deck);
+  TEST_ASSERT(!spec.evaluate_baseline);
+  TEST_ASSERT(!spec.verify_best_candidate);
+}
+
+TEUCHOS_UNIT_TEST(AutotuneOpenMode, InitMessageCarriesBaseline) {
+  const auto deck = OpenDeck();
+  const auto spec = AT::ParseAndValidateAutotuneList(deck);
+  AT::EvaluationResult baseline;
+  baseline.objective = 1.5;
+  baseline.metrics.iterationCount = 12;
+  const auto init = AT::BuildWorkerInitMessage(spec, AT::StripAutotuneSublist(deck), AT::ProblemFacts(), &baseline);
+  TEST_ASSERT(Contains(init, "\"baseline\":{\"status\":\"success\",\"objective\":1.5"));
+  TEST_ASSERT(Contains(init, "\"iteration_count\":12"));
+  TEST_ASSERT(!Contains(AT::BuildWorkerInitMessage(spec, AT::StripAutotuneSublist(deck), AT::ProblemFacts()), "\"baseline\""));
+}
+
 TEUCHOS_UNIT_TEST(AutotuneOpenMode, SearchSpaceWithAllowedOrFrozenThrows) {
   for (const std::string key : {"allowed parameters", "frozen parameters"}) {
     auto params = OpenDeck();

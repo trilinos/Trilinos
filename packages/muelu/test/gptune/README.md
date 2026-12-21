@@ -88,6 +88,24 @@ best candidate, with the `autotune` sublist and non-serializable entries such as
 re-tuning.  If no candidate succeeds, nothing is written and the result message
 says so.  The default (empty) writes nothing.
 
+## Baseline and robustness check (both modes)
+
+Two keys guard against tuning making things worse:
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `evaluate baseline` | bool | `true` with the worker backend, `false` with `fixed` | Evaluate the deck unchanged before the worker's first proposal.  It does not use `max evaluations`, it is kept if no proposal beats it, and its result is sent to the worker as `baseline` in `init`.  The fixed backend already starts from a baseline candidate. |
+| `verify best candidate` | bool | `true` | Before a candidate becomes the new best, run one untimed solve (same solver, tolerance and iteration cap) on a random right-hand side.  A breakdown or non-convergence makes the candidate `failed`, with the reason in its `tell` message. |
+
+The timed evaluation solves with the right-hand side `A*ones`, which is smooth
+and can hide a preconditioner that is not positive definite.  In experiments,
+an LLM worker cut `chebyshev: eigenvalue max iterations` to 3-5; the resulting
+decks scored well during tuning but CG broke down on other right-hand sides.
+The check only runs for would-be best candidates, so it costs one extra solve
+each time the best improves.  It verifies the hierarchy that is kept; a
+setting that is only sometimes unstable (eigenvalue estimates use a random
+start vector) can still pass once and fail in a later setup.
+
 ## Open search mode
 
 With a `search space` sublist, autotune runs in **declared mode**: the worker
@@ -160,7 +178,7 @@ every rank takes the same branch.
 **Protocol (version 2).**  In open mode `init` adds `mode: "open"`,
 `base_parameters` (the deck as nested JSON, without `autotune` and `user data`),
 `allowed`, `frozen` (the effective list including the always-frozen keys),
-`max_consecutive_invalid`, and `problem` with the description and global
+`max_consecutive_invalid`, `baseline` (when evaluated), and `problem` with the description and global
 facts: `global_rows`, `global_nnz`, `nnz_per_row` (`mean`, `max`),
 `block_size`, `symmetry_estimate` (`||Ax - A^T x|| / ||Ax||` for one random
 `x`, or `null`), `user_data` (names of the entries present), `num_ranks` and

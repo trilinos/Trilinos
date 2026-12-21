@@ -511,6 +511,9 @@ ParsedSpec ParseAndValidateAutotuneList(const Teuchos::ParameterList& fullList) 
   // Default to the worker backend when a worker command is given.
   spec.backend = parseBackend(getStringOrDefault("backend", spec.worker.argv.empty() ? std::string("fixed") : std::string("worker")));
 
+  spec.evaluate_baseline     = getBoolOrDefault("evaluate baseline", spec.backend == Backend::Worker);
+  spec.verify_best_candidate = getBoolOrDefault("verify best candidate", true);
+
   spec.max_seconds_per_candidate = getDoubleOrDefault("max seconds per candidate", 0.0);
   TEUCHOS_TEST_FOR_EXCEPTION(spec.max_seconds_per_candidate < 0.0, std::runtime_error,
                              "autotune.max seconds per candidate must be >= 0 (0 = no limit)");
@@ -882,6 +885,7 @@ void WriteResultsToParameterList(Teuchos::ParameterList& fullList,
   results.set("has best candidate", summary.hasBestCandidate);
   results.set("retained best hierarchy", summary.hasRetainedHierarchy);
   results.set("returned retained hierarchy", summary.returnedRetainedHierarchy);
+  results.set("base deck was best", summary.baselineWasBest);
 
   if (!summary.bestParameterList.name().empty() || summary.bestParameterList.numParams() > 0) {
     results.sublist("best parameter list") = summary.bestParameterList;
@@ -898,6 +902,7 @@ void WriteResultsToParameterList(Teuchos::ParameterList& fullList,
       entry.set("status", record.result.status);
       entry.set("message", record.result.message);
       entry.set("retained as best", record.retainedAsBest);
+      entry.set("baseline", record.baseline);
 
       auto& metrics = entry.sublist("metrics");
       metrics.set("setup time", record.result.metrics.setupTime);

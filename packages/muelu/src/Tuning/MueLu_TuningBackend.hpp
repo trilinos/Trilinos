@@ -41,6 +41,9 @@ class TuningBackend {
   //! Problem facts for open mode; called before initialize().
   virtual void setProblemFacts(const ProblemFacts& /* facts */) {}
 
+  //! Result of evaluating the unchanged base deck; called before initialize().
+  virtual void setBaseline(const EvaluationResult& /* result */) {}
+
   virtual CandidateRequest ask() = 0;
 
   virtual void tell(const std::string& candidateId,

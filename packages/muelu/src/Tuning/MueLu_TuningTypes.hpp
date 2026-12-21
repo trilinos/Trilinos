@@ -83,6 +83,7 @@ struct CandidateEvaluationRecord {
   Candidate candidate;
   EvaluationResult result;
   bool retainedAsBest = false;
+  bool baseline = false;  // the unchanged base deck; uses no budget
 };
 
 struct TuningRunSummary {
@@ -96,6 +97,7 @@ struct TuningRunSummary {
   bool hasBestCandidate = false;
   bool hasRetainedHierarchy = false;
   bool returnedRetainedHierarchy = false;
+  bool baselineWasBest = false;
 };
 
 struct BackendSummary {

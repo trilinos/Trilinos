@@ -138,12 +138,22 @@ RunStartupTuning(const Teuchos::RCP<Xpetra::Matrix<Scalar, LocalOrdinal, GlobalO
     backend->setProblemFacts(ComputeProblemFacts<Scalar, LocalOrdinal, GlobalOrdinal, Node>(op, baseParams, fullParams, spec));
   }
   MueLuHierarchyEvaluator<Scalar, LocalOrdinal, GlobalOrdinal, Node> evaluator(op, baseParams, fullParams, spec);
+  if (spec.evaluate_baseline) {
+    // The user's deck as-is: tuning should never return something worse
+    // than where it started, by its own measure.
+    backend->setBaseline(evaluator.evaluateBaseline());
+  }
   const auto summary = RunTuningLoop(spec, *backend, evaluator, baseParams);
 
   result.history = evaluator.history();
   int evaluated = 0;
   for (const auto& record : result.history) {
-    if (record.result.status != "invalid") ++evaluated;
+    if (record.result.status != "invalid" && !record.baseline) ++evaluated;
+    if (record.baseline && record.retainedAsBest) result.baselineWasBest = true;
+  }
+  // The baseline was best only if no later candidate replaced it.
+  for (const auto& record : result.history) {
+    if (!record.baseline && record.retainedAsBest) result.baselineWasBest = false;
   }
   result.evaluationsPerformed = summary.evaluationsPerformed == 0 ? evaluated : summary.evaluationsPerformed;
   result.status = summary.status;
@@ -161,6 +171,9 @@ RunStartupTuning(const Teuchos::RCP<Xpetra::Matrix<Scalar, LocalOrdinal, GlobalO
     }
     if (result.message.empty()) {
       result.message = "MueLu startup tuning selected the best evaluated candidate.";
+    }
+    if (result.baselineWasBest) {
+      result.message += " No proposal beat the unchanged base deck, so it was kept.";
     }
     if (!spec.write_tuned_deck.empty() && op->getDomainMap()->getComm()->getRank() == 0) {
       // Only rank 0 writes; record errors instead of throwing so ranks stay in step.

@@ -256,9 +256,20 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
       result.status = "success";
     }
 
-    const bool retainedAsBest = result.status == "success" &&
-                                !H.is_null() &&
-                                (!hasBest_ || result.objective < bestObjective_);
+    bool retainedAsBest = result.status == "success" &&
+                          !H.is_null() &&
+                          (!hasBest_ || result.objective < bestObjective_);
+    if (retainedAsBest && spec_.verify_best_candidate) {
+      std::string why;
+      if (!VerifyOnRandomRhs(*H, why)) {
+        retainedAsBest = false;
+        result.status = "failed";
+        result.objective = spec_.failure_penalty;
+        result.metrics.converged = false;
+        result.message = "Rejected although it was the fastest so far: " + why +
+                         ". The preconditioner is not robust (for a Chebyshev smoother, check the eigenvalue estimate).";
+      }
+    }
     if (retainedAsBest) {
       hasBest_ = true;
       bestObjective_ = result.objective;
@@ -270,6 +281,15 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
     recordEvaluation(candidate, result, retainedAsBest,
                      pendingEvaluationIndex_ >= 0 ? pendingEvaluationIndex_ : static_cast<int>(history_.size()));
     return result;
+  }
+
+  //! Evaluate the unchanged base deck.  Recorded as a baseline (evaluation
+  //! index -1): it uses no budget, and it is kept if nothing beats it.
+  EvaluationResult evaluateBaseline() {
+    pendingCandidateId_ = "baseline";
+    pendingEvaluationIndex_ = -1;
+    baselineNext_ = true;
+    return evaluate(Candidate());
   }
 
   void recordInvalid(const std::string& candidateId,
@@ -319,7 +339,10 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
     record.candidate = candidate;
     record.result = result;
     record.retainedAsBest = retainedAsBest;
+    record.baseline = baselineNext_;
+    if (record.baseline) record.evaluationIndex = -1;
     history_.push_back(record);
+    baselineNext_ = false;
 
     pendingCandidateId_.clear();
     pendingEvaluationIndex_ = -1;
@@ -368,6 +391,86 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
     return stats;
   }
 
+#ifdef HAVE_MUELU_BELOS
+  struct SolveOutcome {
+    Belos::ReturnType ret = Belos::Unconverged;
+    double seconds = 0.0;
+    int iterations = 0;
+  };
+
+  //! One preconditioned Belos solve from a zero initial guess, with the
+  //! evaluation's solver, tolerance and iteration cap.  Collective.
+  SolveOutcome SolveWith(Hierarchy& H, const Teuchos::RCP<MultiVector>& rhs) const {
+    using BelosOperator = Belos::OperatorT<MultiVector>;
+    H.IsPreconditioner(true);
+    Teuchos::RCP<BelosOperator> belosOp = Teuchos::rcp(new Belos::XpetraOp<SC, LO, GO, NO>(op_));
+    Teuchos::RCP<BelosOperator> belosPrec = Teuchos::rcp(new HierarchyBelosOperator(Teuchos::rcpFromRef(H)));
+
+    Teuchos::RCP<MultiVector> x = Xpetra::MultiVectorFactory<SC, LO, GO, NO>::Build(op_->getDomainMap(), 1);
+    x->putScalar(Teuchos::ScalarTraits<SC>::zero());
+
+    auto problem = Teuchos::rcp(new Belos::LinearProblem<SC, MultiVector, BelosOperator>(belosOp, x, rhs));
+    if (spec_.evaluation.solve_preconditioned) {
+      problem->setRightPrec(belosPrec);
+    }
+    TEUCHOS_TEST_FOR_EXCEPTION(!problem->setProblem(), std::runtime_error,
+                               "Belos failed to set up the MueLu autotune evaluation problem");
+
+    Teuchos::ParameterList belosList;
+    belosList.set("Maximum Iterations", spec_.evaluation.max_iterations);
+    belosList.set("Convergence Tolerance", spec_.evaluation.tolerance);
+
+    Belos::SolverFactory<SC, MultiVector, BelosOperator> factory;
+    auto solver = factory.create(BelosSolverName(spec_.evaluation.solver), Teuchos::rcp(&belosList, false));
+    solver->setProblem(problem);
+
+    SolveOutcome outcome;
+    Teuchos::Time timer("MueLu autotune candidate solve");
+    timer.start();
+    outcome.ret = solver->solve();
+    timer.stop();
+    outcome.seconds = timer.totalElapsedTime();
+    outcome.iterations = solver->getNumIters();
+    return outcome;
+  }
+#endif
+
+  //! Check a would-be best candidate on a random right-hand side.  The timed
+  //! evaluation uses A*ones, which is smooth and can hide a preconditioner
+  //! that is indefinite (for example Chebyshev with a poor eigenvalue
+  //! estimate).  Collective; returns false with a reason on breakdown or
+  //! non-convergence.  Without Belos the check is skipped.
+  bool VerifyOnRandomRhs(Hierarchy& H, std::string& why) const {
+#ifdef HAVE_MUELU_BELOS
+    const auto comm = op_->getDomainMap()->getComm();
+    int ok = 1;
+    std::ostringstream os;
+    try {
+      Teuchos::RCP<MultiVector> rhs = Xpetra::MultiVectorFactory<SC, LO, GO, NO>::Build(op_->getRangeMap(), 1);
+      rhs->randomize();
+      const auto outcome = SolveWith(H, rhs);
+      if (outcome.ret != Belos::Converged) {
+        ok = 0;
+        os << "the solve on a random right-hand side did not converge in " << spec_.evaluation.max_iterations
+           << " iterations";
+      }
+    } catch (const std::exception& exc) {
+      ok = 0;
+      os << "the solve on a random right-hand side failed: " << exc.what();
+    }
+    int allOk = 0;
+    Teuchos::reduceAll<int, int>(*comm, Teuchos::REDUCE_MIN, ok, Teuchos::outArg(allOk));
+    if (!allOk) {
+      why = os.str().empty() ? std::string("the solve on a random right-hand side failed on another rank") : os.str();
+      return false;
+    }
+#else
+    (void)H;
+    (void)why;
+#endif
+    return true;
+  }
+
   //! Returns true if the soft time limit ('remaining' seconds, 0 = none) was
   //! hit.  The limit is checked between solves from max-reduced times; a
   //! running Belos solve is capped only by its iteration limit.
@@ -377,7 +480,6 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
                                std::runtime_error,
                                "MueLu autotune C++ evaluator currently supports only mean objective aggregation");
 
-    using BelosOperator = Belos::OperatorT<MultiVector>;
     const auto one      = Teuchos::ScalarTraits<SC>::one();
     const auto zero     = Teuchos::ScalarTraits<SC>::zero();
 
@@ -389,47 +491,14 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
     rhs->putScalar(zero);
     op_->apply(*xExact, *rhs, Teuchos::NO_TRANS, one, zero);
 
-    H.IsPreconditioner(true);
-    Teuchos::RCP<BelosOperator> belosOp =
-        Teuchos::rcp(new Belos::XpetraOp<SC, LO, GO, NO>(op_));
-    Teuchos::RCP<BelosOperator> belosPrec =
-        Teuchos::rcp(new HierarchyBelosOperator(Teuchos::rcpFromRef(H)));
-
     const int reruns = std::max(1, spec_.evaluation.reruns);
     double solveTime = 0.0;
     int iterationCount = 0;
     bool converged = true;
 
     auto runOneSolve = [&]() {
-      Teuchos::RCP<MultiVector> x =
-          Xpetra::MultiVectorFactory<SC, LO, GO, NO>::Build(op_->getDomainMap(), 1);
-      x->putScalar(zero);
-
-      Teuchos::RCP<Belos::LinearProblem<SC, MultiVector, BelosOperator>> problem =
-          Teuchos::rcp(new Belos::LinearProblem<SC, MultiVector, BelosOperator>(belosOp, x, rhs));
-      if (spec_.evaluation.solve_preconditioned) {
-        problem->setRightPrec(belosPrec);
-      }
-
-      const bool set = problem->setProblem();
-      TEUCHOS_TEST_FOR_EXCEPTION(!set, std::runtime_error,
-                                 "Belos failed to set up the MueLu autotune evaluation problem");
-
-      Teuchos::ParameterList belosList;
-      belosList.set("Maximum Iterations", spec_.evaluation.max_iterations);
-      belosList.set("Convergence Tolerance", spec_.evaluation.tolerance);
-
-      Belos::SolverFactory<SC, MultiVector, BelosOperator> factory;
-      Teuchos::RCP<Belos::SolverManager<SC, MultiVector, BelosOperator>> solver =
-          factory.create(BelosSolverName(spec_.evaluation.solver), Teuchos::rcp(&belosList, false));
-      solver->setProblem(problem);
-
-      Teuchos::Time timer("MueLu autotune candidate solve");
-      timer.start();
-      const Belos::ReturnType ret = solver->solve();
-      timer.stop();
-
-      return std::make_pair(ret, std::make_pair(timer.totalElapsedTime(), solver->getNumIters()));
+      const auto outcome = SolveWith(H, rhs);
+      return std::make_pair(outcome.ret, std::make_pair(outcome.seconds, outcome.iterations));
     };
 
     const auto comm = op_->getDomainMap()->getComm();
@@ -499,6 +568,7 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
   Teuchos::RCP<Hierarchy> bestHierarchy_;
   std::string pendingCandidateId_;
   int pendingEvaluationIndex_ = -1;
+  bool baselineNext_ = false;
 };
 
 }  // namespace Autotune

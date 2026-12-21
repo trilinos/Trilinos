@@ -32,7 +32,7 @@ void WorkerTuningBackend::initialize(const ParsedSpec& spec,
 
   const auto readyLine = onRoot([this]() {
     worker_.start(spec_.worker.argv);
-    worker_.writeLine(BuildWorkerInitMessage(spec_, baseParams_, facts_));
+    worker_.writeLine(BuildWorkerInitMessage(spec_, baseParams_, facts_, hasBaseline_ ? &baseline_ : nullptr));
     return worker_.readLine(spec_.worker.startup_timeout_seconds);
   });
   running_ = true;

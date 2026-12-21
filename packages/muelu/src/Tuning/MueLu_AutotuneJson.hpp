@@ -48,9 +48,12 @@ std::string BuildWorkerInitMessage(const ParsedSpec& spec);
 
 //! In open mode the init message carries the base deck, the allowed and
 //! frozen lists and the problem facts.
+//! If 'baseline' is given, init carries the result of evaluating the
+//! unchanged base deck (in both modes).
 std::string BuildWorkerInitMessage(const ParsedSpec& spec,
                                    const Teuchos::ParameterList& baseParams,
-                                   const ProblemFacts& facts);
+                                   const ProblemFacts& facts,
+                                   const EvaluationResult* baseline = nullptr);
 
 //! Declared mode sends the flat 'candidate'; open mode sends the nested
 //! 'applied_parameters' and 'removed_parameters'.  Both include hierarchy

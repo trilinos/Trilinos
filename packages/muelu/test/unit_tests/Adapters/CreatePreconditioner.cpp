@@ -686,6 +686,79 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneOpenModeE
   }
 }
 
+#ifdef HAVE_MUELU_BELOS
+TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneVerifyBestCandidate, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
+#include "MueLu_UseShortNames.hpp"
+  MUELU_TESTING_SET_OSTREAM;
+  MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
+
+  using Teuchos::RCP;
+
+  Xpetra::UnderlyingLib lib = TestHelpers::Parameters::getLib();
+  if (lib != Xpetra::UseTpetra) {
+    TEUCHOS_TEST_FOR_EXCEPTION(true, MueLu::Exceptions::InvalidArgument, "Unknown Xpetra lib");
+  }
+
+  if (Teuchos::ScalarTraits<SC>::isComplex)
+    return;
+
+  GO nx = 125;
+  RCP<Matrix> Op = TestHelpers::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx, lib);
+
+  Teuchos::ParameterList params;
+  params.set("verbosity", "none");
+  params.set("max levels", 3);
+  params.set("coarse: max size", Teuchos::as<int>(10));
+  params.set("smoother: type", "RELAXATION");
+  params.sublist("smoother: params").set("relaxation: type", "Jacobi");
+  params.sublist("smoother: params").set("relaxation: sweeps", 1);
+  // Undamped Jacobi (1.0) is already on the edge of indefinite here; the
+  // check rejects it too.
+  params.sublist("smoother: params").set("relaxation: damping factor", 0.6);
+
+  // Setup-time objective: without the check, a fast but useless
+  // preconditioner would be kept.
+  MueLu::Autotune::ParsedSpec spec;
+  spec.enabled = true;
+  spec.search_mode = MueLu::Autotune::SearchMode::Open;
+  spec.objective = MueLu::Autotune::Objective::SetupTime;
+  spec.evaluation.measure_solve = false;
+  spec.evaluation.max_iterations = 50;
+
+  // Jacobi damped by 3 amplifies high-frequency error: the V-cycle diverges.
+  MueLu::Autotune::Candidate bad;
+  bad["smoother: params||relaxation: damping factor"] = 3.0;
+
+  using Evaluator = MueLu::Autotune::MueLuHierarchyEvaluator<SC, LO, GO, NO>;
+  {
+    Evaluator evaluator(Op, params, params, spec);
+    const auto r = evaluator.evaluate(bad);
+    out << r.message << std::endl;
+    TEST_EQUALITY(r.status, "failed");
+    TEST_ASSERT(r.message.find("random right-hand side") != std::string::npos);
+    TEST_ASSERT(!evaluator.hasBest());
+
+    // The baseline passes the check and is kept.
+    const auto b = evaluator.evaluateBaseline();
+    TEST_EQUALITY(b.status, "success");
+    TEST_ASSERT(evaluator.hasBest());
+    TEST_ASSERT(evaluator.history().back().baseline);
+    TEST_ASSERT(evaluator.history().back().retainedAsBest);
+  }
+  {
+    auto unchecked = spec;
+    unchecked.verify_best_candidate = false;
+    Evaluator evaluator(Op, params, params, unchecked);
+    TEST_EQUALITY(evaluator.evaluate(bad).status, "success");
+    TEST_ASSERT(evaluator.hasBest());
+  }
+}
+#define MUELU_AUTOTUNE_VERIFY_ETI(Scalar, LO, GO, Node) \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, StartupTuning_AutotuneVerifyBestCandidate, Scalar, LO, GO, Node)
+#else
+#define MUELU_AUTOTUNE_VERIFY_ETI(Scalar, LO, GO, Node)
+#endif
+
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneProblemFacts, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include "MueLu_UseShortNames.hpp"
   MUELU_TESTING_SET_OSTREAM;
@@ -766,12 +839,17 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneOpenModeF
 
   TEST_EQUALITY(result.status, "success");
   TEST_EQUALITY(result.evaluationsPerformed, 2);
-  TEST_EQUALITY(result.history.size(), Teuchos::as<size_t>(3));
-  if (result.history.size() == 3) {
+  // The unchanged base deck is evaluated first and uses no budget.
+  TEST_EQUALITY(result.history.size(), Teuchos::as<size_t>(4));
+  if (result.history.size() == 4) {
+    TEST_ASSERT(result.history[0].baseline);
+    TEST_EQUALITY(result.history[0].candidateId, "baseline");
+    TEST_EQUALITY(result.history[0].evaluationIndex, -1);
     TEST_EQUALITY(result.history[0].result.status, "success");
-    TEST_EQUALITY(result.history[1].result.status, "invalid");
-    TEST_EQUALITY(result.history[1].evaluationIndex, -1);
-    TEST_EQUALITY(result.history[2].result.status, "success");
+    TEST_EQUALITY(result.history[1].result.status, "success");
+    TEST_EQUALITY(result.history[2].result.status, "invalid");
+    TEST_EQUALITY(result.history[2].evaluationIndex, -1);
+    TEST_EQUALITY(result.history[3].result.status, "success");
   }
   TEST_ASSERT(result.hasBestCandidate);
   TEST_ASSERT(!result.bestHierarchy.is_null());
@@ -801,6 +879,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneOpenModeF
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, StartupTuning_AutotuneOpenModeEvaluator, Scalar, LO, GO, Node) \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, StartupTuning_AutotuneProblemFacts, Scalar, LO, GO, Node) \
   MUELU_AUTOTUNE_WORKER_ETI(Scalar, LO, GO, Node)                                                                 \
+  MUELU_AUTOTUNE_VERIFY_ETI(Scalar, LO, GO, Node)                                                                 \
   MUELU_AUTOTUNE_SOLVE_ETI(Scalar, LO, GO, Node)
 
 #include <MueLu_ETI_4arg.hpp>
