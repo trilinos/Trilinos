@@ -106,6 +106,10 @@ settings the new type needs.
 message. Invalid proposals do not use up the budget, but several in a row end \
 the run, so fix the problem the message describes.
 - Do not repeat a configuration that has already been evaluated.
+- Robustness matters, not just speed on the measured solve: before a \
+configuration becomes the best so far, MueLu re-checks it on a random \
+right-hand side and rejects it as failed if the preconditioner breaks down \
+(for example a Chebyshev smoother with too few eigenvalue iterations).
 
 Reply with exactly one JSON object and nothing else:
 {"rationale": "<one or two sentences>", "parameters": {<partial MueLu parameter list>}}
@@ -257,6 +261,17 @@ def format_hierarchy(h):
     )
 
 
+def describe_baseline(spec):
+    """Line for the result MueLu measured for the unchanged deck, if any."""
+    b = spec.get("baseline")
+    if not b:
+        return []
+    if b.get("status") != "success":
+        return ["", f"The user's deck unchanged was evaluated first and FAILED: {b.get('message') or 'setup or solve failed'}"]
+    return ["", "The user's deck unchanged was evaluated first (this did not use the budget; it is kept unless "
+            f"you beat it): {format_metrics(b)}{format_hierarchy(b.get('hierarchy'))}"]
+
+
 def format_metrics(tell):
     m = tell.get("metrics", {})
     return (
@@ -370,6 +385,7 @@ class DeclaredProposer:
         ]
         if args.context:
             lines += ["", "Problem description from the user:", args.context.strip()]
+        lines += describe_baseline(spec)
         lines += ["", "Propose the first configuration to evaluate."]
         self.model.user("\n".join(lines))
 
@@ -596,6 +612,7 @@ class OpenProposer:
         if limit > 0:
             lines.append(f"Time limit: a configuration whose setup plus solve takes longer than {limit:g} s fails.")
         lines += ["", "Problem:", *describe_problem(problem)]
+        lines += describe_baseline(spec)
         lines += ["", "The user's MueLu deck (your proposals are merged over it):",
                   json.dumps(spec.get("base_parameters", {}), indent=1)]
         lines += ["", "Allowed parameters: " + (json.dumps(self.allowed) if self.allowed else "any valid MueLu parameter that is not frozen")]
