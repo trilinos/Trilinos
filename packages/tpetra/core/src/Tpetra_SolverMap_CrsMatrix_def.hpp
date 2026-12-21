@@ -66,7 +66,13 @@ SolverMap_CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>::operator()(Origi
   typename map_t::local_map_type localOrigDomainMap(origDomainMap->getLocalMap());
   typename map_t::local_map_type localOrigColMap(origColMap->getLocalMap());
 
-  if (origDomainMap->isLocallyFitted(*origColMap)) {
+  // Check if domain map and col map are different on at least one processor
+  Teuchos::RCP<Teuchos::Comm<int> const> Comm = origMatrix->getComm();
+  int isFitted = (origDomainMap->isLocallyFitted(*origColMap) ? 1 : 0);
+  int globalFitted = 0;
+  Teuchos::reduceAll(*Comm, Teuchos::REDUCE_MIN, 1, &isFitted, &globalFitted);
+
+  if (globalFitted) {
     this->newObj_ = this->origObj_;
   } else {
     using cg_t = CrsGraph<LocalOrdinal, GlobalOrdinal, Node>;
@@ -128,7 +134,6 @@ SolverMap_CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>::operator()(Origi
     // Step 4/7: Create a new column map using newColMap_globalColIndices
     // *****************************************************************
     Teuchos::RCP<map_t const> origRowMap        = origMatrix->getRowMap();
-    Teuchos::RCP<Teuchos::Comm<int> const> Comm = origRowMap->getComm();
     size_t const newColMap_localNumCols         = newColMap_globalColIndices.size();
     size_t newColMap_globalNumCols(0);
     Teuchos::reduceAll(*Comm, Teuchos::REDUCE_SUM, 1, &newColMap_localNumCols, &newColMap_globalNumCols);
