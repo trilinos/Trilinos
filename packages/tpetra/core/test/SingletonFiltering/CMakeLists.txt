@@ -68,10 +68,10 @@ TRIBITS_COPY_FILES_TO_BINARY_DIR(
     SF3_Matrix_Reduced.mm
     SF3_RHS_Original.mm
     SF3_RHS_Reduced.mm
-    SF4_RowMap.mm
     SF4_ColMap.mm
     SF4_DomainMap.mm
-    SF4_RangeMap.mm
     SF4_Matrix_Original.mm
+    SF4_RangeMap.mm
     SF4_RHS_Original.mm
+    SF4_RowMap.mm
 )

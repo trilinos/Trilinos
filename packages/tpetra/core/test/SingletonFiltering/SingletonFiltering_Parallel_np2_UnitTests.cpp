@@ -31,7 +31,6 @@ using Tpetra::TestingUtilities::getDefaultComm;
 // --------------------------------------------------------------------------
 
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(SingletonFiltering_P1, badTransform, LO, GO, Scalar, Node) {
-
   if (Teuchos::ScalarTraits<Scalar>::isComplex) return;  // MatrixMarket reader does not work properly with complex.
 
   using Problem_t               = typename Tpetra::LinearProblem<Scalar, LO, GO, Node>;
@@ -45,31 +44,31 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(SingletonFiltering_P1, badTransform, LO, GO, S
   using Reader_t                = typename Tpetra::MatrixMarket::Reader<CrsMatrix_t>;
 
   auto Comm = Tpetra::getDefaultComm();
-      
-  RCP<CrsMatrix_t> A_Original; 
+
+  RCP<CrsMatrix_t> A_Original;
   RCP<MultiVector_t> RHS_Original;
 
-  RCP<const Map_t> rowmap = Reader_t::readMapFile("SF4_RowMap.mm", Comm);
-  RCP<const Map_t> colmap = Reader_t::readMapFile("SF4_ColMap.mm", Comm);
+  RCP<const Map_t> rowmap    = Reader_t::readMapFile("SF4_RowMap.mm", Comm);
+  RCP<const Map_t> colmap    = Reader_t::readMapFile("SF4_ColMap.mm", Comm);
   RCP<const Map_t> domainmap = Reader_t::readMapFile("SF4_DomainMap.mm", Comm);
-  RCP<const Map_t> rangemap = Reader_t::readMapFile("SF4_RangeMap.mm", Comm);
+  RCP<const Map_t> rangemap  = Reader_t::readMapFile("SF4_RangeMap.mm", Comm);
 
-  A_Original                      = Reader_t::readSparseFile("SF4_Matrix_Original.mm", rowmap, colmap, domainmap, rangemap);
-  RHS_Original                    = Reader_t::readDenseFile("SF4_RHS_Original.mm", Comm, rowmap);
-  
+  A_Original   = Reader_t::readSparseFile("SF4_Matrix_Original.mm", rowmap, colmap, domainmap, rangemap);
+  RHS_Original = Reader_t::readDenseFile("SF4_RHS_Original.mm", Comm, rowmap);
+
   bool verbose                             = true;
   bool run_on_host                         = false;
   RCP<MultiVector_t> x                     = rcp(new MultiVector_t(rowmap, RHS_Original->getNumVectors()));
   RCP<LinearProblem_t> preSingletonProblem = rcp(new LinearProblem_t(A_Original, x, RHS_Original));
-  
+
   // Singleton Transform Forward
   CrsSingletonFiltering_t SingletonTransform(run_on_host, verbose);
   RCP<Problem_t> postSingletonProblem = SingletonTransform(preSingletonProblem);
-  SingletonTransform.fwd();     
+  SingletonTransform.fwd();
 
   // Test so long as not long long.
   if constexpr (!std::is_same<Scalar, long long>::value) {
-    Teuchos::FancyOStream fos (Teuchos::rcpFromRef (std::cout));
+    Teuchos::FancyOStream fos(Teuchos::rcpFromRef(std::cout));
     fos << "MultiVector postSingletonProblem->getLHS():" << std::endl;
     postSingletonProblem->getLHS()->describe(fos, Teuchos::VERB_EXTREME);
   }
@@ -86,7 +85,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(SingletonFiltering_P1, badTransform, LO, GO, S
   ReindexTransform.fwd();
 }
 
-#define UNIT_TEST_GROUP(SCALAR, LO, GO, NODE)                                                           \
+#define UNIT_TEST_GROUP(SCALAR, LO, GO, NODE) \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(SingletonFiltering_P1, badTransform, LO, GO, SCALAR, NODE)
 
 TPETRA_ETI_MANGLING_TYPEDEFS()
