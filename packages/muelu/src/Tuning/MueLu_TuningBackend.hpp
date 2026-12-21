@@ -15,7 +15,7 @@
 #include "MueLu_TuningTypes.hpp"
 
 namespace MueLu {
-namespace GPTuneInt {
+namespace Autotune {
 
 class CandidateEvaluator {
  public:
@@ -44,7 +44,7 @@ class TuningBackend {
   virtual void shutdown() {}
 };
 
-}  // namespace GPTuneInt
+}  // namespace Autotune
 }  // namespace MueLu
 
 #endif  // MUELU_TUNINGBACKEND_HPP

@@ -7,7 +7,7 @@
 // *****************************************************************************
 // @HEADER
 
-#include "MueLu_GPTuneParameterList.hpp"
+#include "MueLu_AutotuneParameterList.hpp"
 #include "MueLu_TuningTypes.hpp"
 
 #include <set>
@@ -21,22 +21,20 @@
 #include "MueLu_MasterList.hpp"
 
 namespace MueLu {
-namespace GPTuneInt {
+namespace Autotune {
 
 namespace {
 
 Mode parseMode(const std::string& s) {
   if (s == "tune-and-build") return Mode::TuneAndBuild;
   if (s == "tune-only") return Mode::TuneOnly;
-  throw std::runtime_error("Invalid gptune.mode: '" + s + "'");
+  throw std::runtime_error("Invalid autotune.mode: '" + s + "'");
 }
 
 Backend parseBackend(const std::string& s) {
   if (s == "fixed") return Backend::Fixed;
-  if (s == "external-driver") return Backend::ExternalDriver;
-  if (s == "python") return Backend::Python;
-  if (s == "embedded") return Backend::Embedded;
-  throw std::runtime_error("Invalid gptune.backend: '" + s + "'");
+  if (s == "worker") return Backend::Worker;
+  throw std::runtime_error("Invalid autotune.backend: '" + s + "'");
 }
 
 Objective parseObjective(const std::string& s) {
@@ -45,20 +43,20 @@ Objective parseObjective(const std::string& s) {
   if (s == "total time") return Objective::TotalTime;
   if (s == "iteration count") return Objective::IterationCount;
   if (s == "amortized solve time") return Objective::AmortizedSolveTime;
-  throw std::runtime_error("Invalid gptune.objective: '" + s + "'");
+  throw std::runtime_error("Invalid autotune.objective: '" + s + "'");
 }
 
 ParamType parseParamType(const std::string& s) {
   if (s == "categorical") return ParamType::Categorical;
   if (s == "integer") return ParamType::Integer;
   if (s == "real") return ParamType::Real;
-  throw std::runtime_error("Invalid gptune search-space type: '" + s + "'");
+  throw std::runtime_error("Invalid autotune search-space type: '" + s + "'");
 }
 
 Transform parseTransform(const std::string& s) {
   if (s == "none") return Transform::None;
   if (s == "log") return Transform::Log;
-  throw std::runtime_error("Invalid gptune search-space transform: '" + s + "'");
+  throw std::runtime_error("Invalid autotune search-space transform: '" + s + "'");
 }
 
 TaskParameterValue parseTaskValue(const Teuchos::ParameterEntry& entry) {
@@ -80,7 +78,7 @@ TaskParameterValue parseTaskValue(const Teuchos::ParameterEntry& entry) {
     out.kind = TaskParameterValue::Kind::Double;
     out.double_value = Teuchos::getValue<double>(entry);
   } else {
-    throw std::runtime_error("Unsupported gptune task-parameter value type");
+    throw std::runtime_error("Unsupported autotune task-parameter value type");
   }
 
   return out;
@@ -259,11 +257,11 @@ bool isKnownMueLuKey(const std::string& key) {
 
 }  // namespace
 
-ParsedSpec ParseAndValidateGPTuneList(const Teuchos::ParameterList& fullList) {
-  TEUCHOS_TEST_FOR_EXCEPTION(!fullList.isSublist("gptune"), std::runtime_error,
-                             "Missing required sublist 'gptune'");
+ParsedSpec ParseAndValidateAutotuneList(const Teuchos::ParameterList& fullList) {
+  TEUCHOS_TEST_FOR_EXCEPTION(!fullList.isSublist("autotune"), std::runtime_error,
+                             "Missing required sublist 'autotune'");
 
-  const auto& gt = fullList.sublist("gptune");
+  const auto& gt = fullList.sublist("autotune");
 
   ParsedSpec spec;
 
@@ -287,7 +285,6 @@ ParsedSpec ParseAndValidateGPTuneList(const Teuchos::ParameterList& fullList) {
   if (!spec.enabled) return spec;
 
   spec.mode = parseMode(getStringOrDefault("mode", std::string("tune-and-build")));
-  spec.backend = parseBackend(getStringOrDefault("backend", std::string("external-driver")));
   spec.objective = parseObjective(getStringOrDefault("objective", std::string("total time")));
 
   spec.max_evaluations = getIntOrDefault("max evaluations", 20);
@@ -304,11 +301,11 @@ ParsedSpec ParseAndValidateGPTuneList(const Teuchos::ParameterList& fullList) {
   spec.history_key_policy = getStringOrDefault("history key policy", std::string("auto"));
 
   TEUCHOS_TEST_FOR_EXCEPTION(spec.max_evaluations < 1, std::runtime_error,
-                             "gptune.max evaluations must be >= 1");
+                             "autotune.max evaluations must be >= 1");
   TEUCHOS_TEST_FOR_EXCEPTION(spec.reuse_count < 1, std::runtime_error,
-                             "gptune.reuse count must be >= 1");
+                             "autotune.reuse count must be >= 1");
   TEUCHOS_TEST_FOR_EXCEPTION(spec.failure_penalty <= 0.0, std::runtime_error,
-                             "gptune.failure penalty must be > 0");
+                             "autotune.failure penalty must be > 0");
 
   if (gt.isSublist("task parameters")) {
     const auto& tp = gt.sublist("task parameters");
@@ -357,11 +354,11 @@ ParsedSpec ParseAndValidateGPTuneList(const Teuchos::ParameterList& fullList) {
         getEvalBoolOrDefault("fail on nonconvergence", true);
 
     TEUCHOS_TEST_FOR_EXCEPTION(spec.evaluation.tolerance <= 0.0, std::runtime_error,
-                               "gptune.evaluation.tolerance must be > 0");
+                               "autotune.evaluation.tolerance must be > 0");
     TEUCHOS_TEST_FOR_EXCEPTION(spec.evaluation.max_iterations < 1, std::runtime_error,
-                               "gptune.evaluation.max iterations must be >= 1");
+                               "autotune.evaluation.max iterations must be >= 1");
     TEUCHOS_TEST_FOR_EXCEPTION(spec.evaluation.reruns < 1, std::runtime_error,
-                               "gptune.evaluation.reruns must be >= 1");
+                               "autotune.evaluation.reruns must be >= 1");
   }
 
   if (gt.isSublist("worker")) {
@@ -378,13 +375,16 @@ ParsedSpec ParseAndValidateGPTuneList(const Teuchos::ParameterList& fullList) {
     }
 
     TEUCHOS_TEST_FOR_EXCEPTION(spec.worker.startup_timeout_seconds < 1, std::runtime_error,
-                               "gptune.worker.startup timeout seconds must be >= 1");
+                               "autotune.worker.startup timeout seconds must be >= 1");
     TEUCHOS_TEST_FOR_EXCEPTION(spec.worker.request_timeout_seconds < 1, std::runtime_error,
-                               "gptune.worker.request timeout seconds must be >= 1");
+                               "autotune.worker.request timeout seconds must be >= 1");
   }
 
+  // Default to the worker backend when a worker command is given.
+  spec.backend = parseBackend(getStringOrDefault("backend", spec.worker.argv.empty() ? std::string("fixed") : std::string("worker")));
+
   TEUCHOS_TEST_FOR_EXCEPTION(!gt.isSublist("search space"), std::runtime_error,
-                             "gptune requires sublist 'search space'");
+                             "autotune requires sublist 'search space'");
 
   const auto& ss = gt.sublist("search space");
   std::set<std::string> seen;
@@ -393,17 +393,17 @@ ParsedSpec ParseAndValidateGPTuneList(const Teuchos::ParameterList& fullList) {
     const std::string key = ss.name(it);
 
     TEUCHOS_TEST_FOR_EXCEPTION(!ss.isSublist(key), std::runtime_error,
-                               "Each gptune.search space entry must be a sublist: '" + key + "'");
+                               "Each autotune.search space entry must be a sublist: '" + key + "'");
     TEUCHOS_TEST_FOR_EXCEPTION(!seen.insert(key).second, std::runtime_error,
                                "Duplicate search-space key '" + key + "'");
     TEUCHOS_TEST_FOR_EXCEPTION(!isKnownMueLuKey(key), std::runtime_error,
-                               "Unknown MueLu parameter in gptune.search space: '" + key + "'");
+                               "Unknown MueLu parameter in autotune.search space: '" + key + "'");
 
     spec.search_parameters.push_back(parseSearchParameter(key, ss.sublist(key)));
   }
 
   TEUCHOS_TEST_FOR_EXCEPTION(spec.search_parameters.empty(), std::runtime_error,
-                             "gptune.search space must contain at least one parameter");
+                             "autotune.search space must contain at least one parameter");
 
   std::set<std::string> tunedNames;
   for (const auto& p : spec.search_parameters)
@@ -423,7 +423,7 @@ ParsedSpec ParseAndValidateGPTuneList(const Teuchos::ParameterList& fullList) {
       spec.objective == Objective::IterationCount ||
       spec.objective == Objective::AmortizedSolveTime) {
     TEUCHOS_TEST_FOR_EXCEPTION(!spec.evaluation.measure_solve, std::runtime_error,
-                               "Selected gptune.objective requires evaluation.measure solve = true");
+                               "Selected autotune.objective requires evaluation.measure solve = true");
   }
 
   if (spec.objective == Objective::AmortizedSolveTime) {
@@ -435,10 +435,10 @@ ParsedSpec ParseAndValidateGPTuneList(const Teuchos::ParameterList& fullList) {
   return spec;
 }
 
-Teuchos::ParameterList StripGPTuneSublist(const Teuchos::ParameterList& fullList) {
+Teuchos::ParameterList StripAutotuneSublist(const Teuchos::ParameterList& fullList) {
   Teuchos::ParameterList out(fullList);
-  if (out.isSublist("gptune")) {
-    out.remove("gptune");
+  if (out.isSublist("autotune")) {
+    out.remove("autotune");
   }
   return out;
 }
@@ -484,7 +484,7 @@ bool GetAnyParameterByPath(const Teuchos::ParameterList& params,
   } else if (entry.isType<bool>()) {
     value = activeList->get<bool>(leaf);
   } else {
-    throw std::runtime_error("Unsupported base ParameterList type for GPTune key '" + key + "'");
+    throw std::runtime_error("Unsupported base ParameterList type for autotune key '" + key + "'");
   }
 
   return true;
@@ -495,7 +495,7 @@ void SetAnyParameterByPath(Teuchos::ParameterList& params,
                            const Teuchos::any& value) {
   const auto parts = SplitParameterPath(key);
   TEUCHOS_TEST_FOR_EXCEPTION(parts.empty(), std::runtime_error,
-                             "Empty GPTune candidate parameter key");
+                             "Empty autotune candidate parameter key");
 
   Teuchos::ParameterList* activeList = &params;
   for (std::size_t i = 0; i + 1 < parts.size(); ++i) {
@@ -557,7 +557,7 @@ void WriteResultsToParameterList(Teuchos::ParameterList& fullList,
                                  int evaluationsPerformed,
                                  const std::string& status,
                                  const std::string& message) {
-  auto& gt = fullList.sublist("gptune");
+  auto& gt = fullList.sublist("autotune");
   auto& results = gt.sublist("results");
 
   results.set("status", status);
@@ -582,7 +582,7 @@ void WriteResultsToParameterList(Teuchos::ParameterList& fullList,
                               summary.status,
                               summary.message);
 
-  auto& results = fullList.sublist("gptune").sublist("results");
+  auto& results = fullList.sublist("autotune").sublist("results");
   results.set("has best candidate", summary.hasBestCandidate);
   results.set("retained best hierarchy", summary.hasRetainedHierarchy);
   results.set("returned retained hierarchy", summary.returnedRetainedHierarchy);
@@ -616,5 +616,5 @@ void WriteResultsToParameterList(Teuchos::ParameterList& fullList,
   }
 }
 
-}  // namespace GPTuneInt
+}  // namespace Autotune
 }  // namespace MueLu

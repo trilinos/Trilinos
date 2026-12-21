@@ -14,7 +14,7 @@
 #include <vector>
 
 namespace MueLu {
-namespace GPTuneInt {
+namespace Autotune {
 
 class Process {
  public:
@@ -35,7 +35,7 @@ class Process {
   int pid_ = -1;
 };
 
-}  // namespace GPTuneInt
+}  // namespace Autotune
 }  // namespace MueLu
 
 #endif  // MUELU_PROCESS_HPP

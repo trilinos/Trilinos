@@ -4,8 +4,8 @@
 This script is intentionally a runtime-only demo: it imports GPTune if the
 Python stack is available, lets GPTune choose MueLu parameters, and evaluates
 those candidates by launching the existing MueLu scaling driver.  It does not
-exercise the placeholder C++ RunGPTuneBridge path used by a `gptune` sublist in
-CreatePreconditioner; wiring that bridge to a real backend is separate work.
+exercise MueLu's built-in `autotune` startup-tuning loop; see
+muelu_gptune_worker.py for the GPTune worker that does.
 """
 
 import argparse

@@ -20,8 +20,8 @@ The integration test does the following:
 4. reports the best parameter set with a `GPTUNE_DEMO_BEST ...` line.
 
 The Python-driver integration path remains useful as an end-to-end GPTune smoke
-test.  The C++ `gptune` sublist now also has a MueLu-owned startup tuning loop
-with a fixed deterministic backend and an optional external Python-worker backend.
+test.  The C++ `autotune` sublist now also has a MueLu-owned startup tuning loop
+with a fixed deterministic backend and an optional external worker backend.
 That path records typed candidate history, supports solve-oriented objectives,
 and can return the best evaluated hierarchy without a duplicate final setup.  The
 worker backend keeps Python/GPTune out of the Trilinos process: C++ sends an
@@ -40,11 +40,11 @@ Configure Trilinos with MueLu and enable the optional test:
 cmake -S /path/to/Trilinos -B /path/to/build \
   -DTrilinos_ENABLE_MueLu=ON \
   -DMueLu_ENABLE_GPTUNE_PYTHON_DEMO=ON \
-  -DMueLu_GPTUNE_PYTHONPATH=/path/to/GPTune \
+  -DMueLu_AUTOTUNE_PYTHONPATH=/path/to/GPTune \
   -DPython3_EXECUTABLE=/path/to/gptune-python
 ```
 
-`MueLu_GPTUNE_PYTHONPATH` should point at a GPTune checkout whose parent path
+`MueLu_AUTOTUNE_PYTHONPATH` should point at a GPTune checkout whose parent path
 lets Python import `GPTune`.  When this variable is set, the CTest environment
 uses it directly instead of appending the ambient `PYTHONPATH`; this avoids
 mixing the requested Python executable with incompatible site-packages from the
@@ -53,18 +53,23 @@ Trilinos build environment.
 To opt into the MueLu-owned external worker backend, also configure with:
 
 ```bash
--DMueLu_ENABLE_GPTUNE_PYTHON_WORKER=ON
+-DMueLu_ENABLE_AUTOTUNE_WORKER=ON
 ```
 
-Then use `gptune.backend = python` and provide `gptune.worker.argv` in the MueLu
+Then use `autotune.backend = worker` (the default when
+`autotune.worker.argv` is set) and provide `autotune.worker.argv` in the MueLu
 parameter list, for example an argv array equivalent to:
 
 ```text
 python3 /path/to/muelu_gptune_worker.py
 ```
 
-The deterministic `fake_muelu_gptune_worker.py` script uses the same protocol and
+The deterministic `fake_muelu_tuning_worker.py` script uses the same protocol and
 is intended for process/protocol tests that should not import GPTune.
+
+The worker can be any executable that speaks the `muelu-tuning-worker`
+(version 1) protocol. Teuchos splits `Array(string)` values on commas, so `autotune` > `worker` >
+`argv` entries cannot contain commas.
 
 `muelu_gptune_worker.py` runs GPTune's own `MLA` loop; each GPTune objective
 call becomes a `candidate` message that MueLu evaluates.  Under MPI only rank 0
@@ -72,14 +77,14 @@ launches the worker, and candidate timings are max-reduced across ranks, so all
 ranks retain the same hierarchy.  `gptune_worker_poisson.xml.in` is a complete
 XML-only example (`smoother: params||relaxation: sweeps` and `damping factor`,
 iteration-count objective); with the worker option enabled it is run by the
-`GPTuneWorkerXMLPoisson` test on two ranks.  Parameters with `active if`
+`AutotuneWorkerXMLPoisson` test on two ranks.  Parameters with `active if`
 clauses are always sent to GPTune as active.
 
 A known-good local configuration used during development was:
 
 ```bash
 -DMueLu_ENABLE_GPTUNE_PYTHON_DEMO=ON
--DMueLu_GPTUNE_PYTHONPATH=/scratch/malphil/tuner-ldrd/GPTune
+-DMueLu_AUTOTUNE_PYTHONPATH=/scratch/malphil/tuner-ldrd/GPTune
 -DPython3_EXECUTABLE=/scratch/malphil/tuner-ldrd/gptune-venv-313-test/bin/python
 ```
 

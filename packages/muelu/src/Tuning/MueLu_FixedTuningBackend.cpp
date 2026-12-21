@@ -15,7 +15,7 @@
 #include <Teuchos_TestForException.hpp>
 
 namespace MueLu {
-namespace GPTuneInt {
+namespace Autotune {
 
 namespace {
 
@@ -76,7 +76,7 @@ Candidate FixedTuningBackend::makeBaselineCandidate(const ParsedSpec& spec,
 
     if (param.type == ParamType::Categorical) {
       TEUCHOS_TEST_FOR_EXCEPTION(param.categorical_values.empty(), std::runtime_error,
-                                 "Categorical GPTune parameter '" << param.muelu_key << "' has empty values");
+                                 "Categorical autotune parameter '" << param.muelu_key << "' has empty values");
       candidate[param.muelu_key] = param.categorical_values.front();
     } else if (param.type == ParamType::Integer) {
       candidate[param.muelu_key] = param.int_min;
@@ -186,5 +186,5 @@ BackendSummary FixedTuningBackend::finalize() {
   return summary_;
 }
 
-}  // namespace GPTuneInt
+}  // namespace Autotune
 }  // namespace MueLu

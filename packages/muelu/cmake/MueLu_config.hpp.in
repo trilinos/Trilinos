@@ -29,7 +29,7 @@
 
 #cmakedefine HAVE_MUELU_GPTUNE_PYTHON_DEMO
 
-#cmakedefine HAVE_MUELU_GPTUNE_PYTHON_WORKER
+#cmakedefine HAVE_MUELU_AUTOTUNE_WORKER
 
 /* Optional Dependencies */
 

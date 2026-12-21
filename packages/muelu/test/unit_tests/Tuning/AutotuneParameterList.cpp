@@ -19,10 +19,10 @@
 
 #include "MueLu_config.hpp"
 #include "MueLu_FixedTuningBackend.hpp"
-#include "MueLu_GPTuneParameterList.hpp"
+#include "MueLu_AutotuneParameterList.hpp"
 #include "MueLu_TuningEvaluator.hpp"
-#ifdef HAVE_MUELU_GPTUNE_PYTHON_WORKER
-#include "MueLu_PythonWorkerTuningBackend.hpp"
+#ifdef HAVE_MUELU_AUTOTUNE_WORKER
+#include "MueLu_WorkerTuningBackend.hpp"
 #endif
 #include "MueLu_TuningLoop.hpp"
 
@@ -30,10 +30,10 @@ namespace MueLuTests {
 
 namespace {
 
-class SumEvaluator : public MueLu::GPTuneInt::CandidateEvaluator {
+class SumEvaluator : public MueLu::Autotune::CandidateEvaluator {
  public:
-  MueLu::GPTuneInt::EvaluationResult evaluate(const MueLu::GPTuneInt::Candidate& candidate) override {
-    MueLu::GPTuneInt::EvaluationResult result;
+  MueLu::Autotune::EvaluationResult evaluate(const MueLu::Autotune::Candidate& candidate) override {
+    MueLu::Autotune::EvaluationResult result;
     result.objective = 0.0;
     for (const auto& kv : candidate) {
       if (kv.second.type() == typeid(int)) {
@@ -46,19 +46,19 @@ class SumEvaluator : public MueLu::GPTuneInt::CandidateEvaluator {
   }
 };
 
-MueLu::GPTuneInt::Candidate RunFixedBackend(const MueLu::GPTuneInt::ParsedSpec& spec,
+MueLu::Autotune::Candidate RunFixedBackend(const MueLu::Autotune::ParsedSpec& spec,
                                             const Teuchos::ParameterList& baseParams) {
-  MueLu::GPTuneInt::FixedTuningBackend backend;
+  MueLu::Autotune::FixedTuningBackend backend;
   SumEvaluator evaluator;
-  const auto summary = MueLu::GPTuneInt::RunTuningLoop(spec, backend, evaluator, baseParams);
+  const auto summary = MueLu::Autotune::RunTuningLoop(spec, backend, evaluator, baseParams);
   return summary.bestCandidate;
 }
 
 }  // namespace
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, ParseMinimalValidSpec) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, ParseMinimalValidSpec) {
   Teuchos::ParameterList params;
-  auto& gt = params.sublist("gptune");
+  auto& gt = params.sublist("autotune");
   gt.set("enabled", true);
   gt.set("objective", "setup time");
   auto& search = gt.sublist("search space");
@@ -67,50 +67,48 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, ParseMinimalValidSpec) {
   sweeps.set("min", 1);
   sweeps.set("max", 4);
 
-  const auto spec = MueLu::GPTuneInt::ParseAndValidateGPTuneList(params);
+  const auto spec = MueLu::Autotune::ParseAndValidateAutotuneList(params);
 
   TEST_ASSERT(spec.enabled);
   TEST_EQUALITY(spec.search_parameters.size(), 1);
   TEST_EQUALITY(spec.search_parameters[0].muelu_key, "relaxation: sweeps");
-  TEST_EQUALITY(static_cast<int>(spec.search_parameters[0].type), static_cast<int>(MueLu::GPTuneInt::ParamType::Integer));
+  TEST_EQUALITY(static_cast<int>(spec.search_parameters[0].type), static_cast<int>(MueLu::Autotune::ParamType::Integer));
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, ObjectiveFromMetricsUsesRequestedMetric) {
-  MueLu::GPTuneInt::ParsedSpec spec;
-  MueLu::GPTuneInt::EvaluationMetrics metrics;
+TEUCHOS_UNIT_TEST(AutotuneParameterList, ObjectiveFromMetricsUsesRequestedMetric) {
+  MueLu::Autotune::ParsedSpec spec;
+  MueLu::Autotune::EvaluationMetrics metrics;
   metrics.setupTime = 2.0;
   metrics.solveTime = 5.0;
   metrics.totalTime = 7.0;
   metrics.iterationCount = 11;
 
-  spec.objective = MueLu::GPTuneInt::Objective::SetupTime;
-  TEST_EQUALITY(MueLu::GPTuneInt::ObjectiveFromMetrics(spec, metrics), 2.0);
+  spec.objective = MueLu::Autotune::Objective::SetupTime;
+  TEST_EQUALITY(MueLu::Autotune::ObjectiveFromMetrics(spec, metrics), 2.0);
 
-  spec.objective = MueLu::GPTuneInt::Objective::SolveTime;
-  TEST_EQUALITY(MueLu::GPTuneInt::ObjectiveFromMetrics(spec, metrics), 5.0);
+  spec.objective = MueLu::Autotune::Objective::SolveTime;
+  TEST_EQUALITY(MueLu::Autotune::ObjectiveFromMetrics(spec, metrics), 5.0);
 
-  spec.objective = MueLu::GPTuneInt::Objective::TotalTime;
-  TEST_EQUALITY(MueLu::GPTuneInt::ObjectiveFromMetrics(spec, metrics), 7.0);
+  spec.objective = MueLu::Autotune::Objective::TotalTime;
+  TEST_EQUALITY(MueLu::Autotune::ObjectiveFromMetrics(spec, metrics), 7.0);
 
-  spec.objective = MueLu::GPTuneInt::Objective::IterationCount;
-  TEST_EQUALITY(MueLu::GPTuneInt::ObjectiveFromMetrics(spec, metrics), 11.0);
+  spec.objective = MueLu::Autotune::Objective::IterationCount;
+  TEST_EQUALITY(MueLu::Autotune::ObjectiveFromMetrics(spec, metrics), 11.0);
 
-  spec.objective = MueLu::GPTuneInt::Objective::AmortizedSolveTime;
+  spec.objective = MueLu::Autotune::Objective::AmortizedSolveTime;
   spec.reuse_count = 4;
-  TEST_EQUALITY(MueLu::GPTuneInt::ObjectiveFromMetrics(spec, metrics), 5.5);
+  TEST_EQUALITY(MueLu::Autotune::ObjectiveFromMetrics(spec, metrics), 5.5);
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, ValidBackendsParse) {
-  const Teuchos::Array<std::string> backends{"fixed", "external-driver", "python", "embedded"};
-  const Teuchos::Array<MueLu::GPTuneInt::Backend> expected{
-      MueLu::GPTuneInt::Backend::Fixed,
-      MueLu::GPTuneInt::Backend::ExternalDriver,
-      MueLu::GPTuneInt::Backend::Python,
-      MueLu::GPTuneInt::Backend::Embedded};
+TEUCHOS_UNIT_TEST(AutotuneParameterList, ValidBackendsParse) {
+  const Teuchos::Array<std::string> backends{"fixed", "worker"};
+  const Teuchos::Array<MueLu::Autotune::Backend> expected{
+      MueLu::Autotune::Backend::Fixed,
+      MueLu::Autotune::Backend::Worker};
 
   for (int i = 0; i < backends.size(); ++i) {
     Teuchos::ParameterList params;
-    auto& gt = params.sublist("gptune");
+    auto& gt = params.sublist("autotune");
     gt.set("enabled", true);
     gt.set("backend", backends[i]);
     auto& search = gt.sublist("search space");
@@ -119,15 +117,46 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, ValidBackendsParse) {
     sweeps.set("min", 1);
     sweeps.set("max", 4);
 
-    const auto spec = MueLu::GPTuneInt::ParseAndValidateGPTuneList(params);
+    const auto spec = MueLu::Autotune::ParseAndValidateAutotuneList(params);
     TEST_ASSERT(spec.enabled);
     TEST_EQUALITY(static_cast<int>(spec.backend), static_cast<int>(expected[i]));
   }
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, InvalidModeThrows) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, BackendDefaultsFromWorkerArgv) {
   Teuchos::ParameterList params;
-  auto& gt = params.sublist("gptune");
+  auto& gt = params.sublist("autotune");
+  gt.set("enabled", true);
+  auto& sweeps = gt.sublist("search space").sublist("relaxation: sweeps");
+  sweeps.set("type", "integer");
+  sweeps.set("min", 1);
+  sweeps.set("max", 4);
+
+  auto spec = MueLu::Autotune::ParseAndValidateAutotuneList(params);
+  TEST_EQUALITY(static_cast<int>(spec.backend), static_cast<int>(MueLu::Autotune::Backend::Fixed));
+
+  gt.sublist("worker").set("argv", Teuchos::Array<std::string>{"python3", "worker.py"});
+  spec = MueLu::Autotune::ParseAndValidateAutotuneList(params);
+  TEST_EQUALITY(static_cast<int>(spec.backend), static_cast<int>(MueLu::Autotune::Backend::Worker));
+}
+
+TEUCHOS_UNIT_TEST(AutotuneParameterList, RemovedBackendsThrow) {
+  for (const std::string name : {"python", "external-driver", "embedded"}) {
+    Teuchos::ParameterList params;
+    auto& gt = params.sublist("autotune");
+    gt.set("enabled", true);
+    gt.set("backend", name);
+    auto& sweeps = gt.sublist("search space").sublist("relaxation: sweeps");
+    sweeps.set("type", "integer");
+    sweeps.set("min", 1);
+    sweeps.set("max", 4);
+    TEST_THROW(MueLu::Autotune::ParseAndValidateAutotuneList(params), std::runtime_error);
+  }
+}
+
+TEUCHOS_UNIT_TEST(AutotuneParameterList, InvalidModeThrows) {
+  Teuchos::ParameterList params;
+  auto& gt = params.sublist("autotune");
   gt.set("enabled", true);
   gt.set("mode", "bad-mode");
   auto& search = gt.sublist("search space");
@@ -136,12 +165,12 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, InvalidModeThrows) {
   sweeps.set("min", 1);
   sweeps.set("max", 4);
 
-  TEST_THROW(MueLu::GPTuneInt::ParseAndValidateGPTuneList(params), std::runtime_error);
+  TEST_THROW(MueLu::Autotune::ParseAndValidateAutotuneList(params), std::runtime_error);
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, InvalidBackendThrows) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, InvalidBackendThrows) {
   Teuchos::ParameterList params;
-  auto& gt = params.sublist("gptune");
+  auto& gt = params.sublist("autotune");
   gt.set("enabled", true);
   gt.set("backend", "not-a-backend");
   auto& search = gt.sublist("search space");
@@ -150,12 +179,12 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, InvalidBackendThrows) {
   sweeps.set("min", 1);
   sweeps.set("max", 4);
 
-  TEST_THROW(MueLu::GPTuneInt::ParseAndValidateGPTuneList(params), std::runtime_error);
+  TEST_THROW(MueLu::Autotune::ParseAndValidateAutotuneList(params), std::runtime_error);
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, InvalidBoundsThrow) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, InvalidBoundsThrow) {
   Teuchos::ParameterList params;
-  auto& gt = params.sublist("gptune");
+  auto& gt = params.sublist("autotune");
   gt.set("enabled", true);
   auto& search = gt.sublist("search space");
   auto& dropTol = search.sublist("aggregation: drop tol");
@@ -163,12 +192,12 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, InvalidBoundsThrow) {
   dropTol.set("min", 1.0e-2);
   dropTol.set("max", 1.0e-4);
 
-  TEST_THROW(MueLu::GPTuneInt::ParseAndValidateGPTuneList(params), std::runtime_error);
+  TEST_THROW(MueLu::Autotune::ParseAndValidateAutotuneList(params), std::runtime_error);
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, InvalidActiveIfThrows) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, InvalidActiveIfThrows) {
   Teuchos::ParameterList params;
-  auto& gt = params.sublist("gptune");
+  auto& gt = params.sublist("autotune");
   gt.set("enabled", true);
   auto& search = gt.sublist("search space");
   auto& smootherType = search.sublist("smoother: type");
@@ -181,12 +210,12 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, InvalidActiveIfThrows) {
   degree.set("max", 6);
   degree.sublist("active if").set("not-a-tuned-key", "CHEBYSHEV");
 
-  TEST_THROW(MueLu::GPTuneInt::ParseAndValidateGPTuneList(params), std::runtime_error);
+  TEST_THROW(MueLu::Autotune::ParseAndValidateAutotuneList(params), std::runtime_error);
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, LogTransformRequiresPositiveBounds) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, LogTransformRequiresPositiveBounds) {
   Teuchos::ParameterList params;
-  auto& gt = params.sublist("gptune");
+  auto& gt = params.sublist("autotune");
   gt.set("enabled", true);
   auto& search = gt.sublist("search space");
   auto& dropTol = search.sublist("aggregation: drop tol");
@@ -195,12 +224,12 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, LogTransformRequiresPositiveBounds) {
   dropTol.set("min", 0.0);
   dropTol.set("max", 1.0e-2);
 
-  TEST_THROW(MueLu::GPTuneInt::ParseAndValidateGPTuneList(params), std::runtime_error);
+  TEST_THROW(MueLu::Autotune::ParseAndValidateAutotuneList(params), std::runtime_error);
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, ObjectiveRequiresSolveMeasurement) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, ObjectiveRequiresSolveMeasurement) {
   Teuchos::ParameterList params;
-  auto& gt = params.sublist("gptune");
+  auto& gt = params.sublist("autotune");
   gt.set("enabled", true);
   gt.set("objective", "solve time");
   auto& evaluation = gt.sublist("evaluation");
@@ -211,12 +240,12 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, ObjectiveRequiresSolveMeasurement) {
   sweeps.set("min", 1);
   sweeps.set("max", 4);
 
-  TEST_THROW(MueLu::GPTuneInt::ParseAndValidateGPTuneList(params), std::runtime_error);
+  TEST_THROW(MueLu::Autotune::ParseAndValidateAutotuneList(params), std::runtime_error);
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, AmortizedSolveTimeRequiresSetupAndSolveMeasurement) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, AmortizedSolveTimeRequiresSetupAndSolveMeasurement) {
   Teuchos::ParameterList params;
-  auto& gt = params.sublist("gptune");
+  auto& gt = params.sublist("autotune");
   gt.set("enabled", true);
   gt.set("objective", "amortized solve time");
   auto& evaluation = gt.sublist("evaluation");
@@ -228,12 +257,12 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, AmortizedSolveTimeRequiresSetupAndSolveMe
   sweeps.set("min", 1);
   sweeps.set("max", 4);
 
-  TEST_THROW(MueLu::GPTuneInt::ParseAndValidateGPTuneList(params), std::runtime_error);
+  TEST_THROW(MueLu::Autotune::ParseAndValidateAutotuneList(params), std::runtime_error);
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, TaskParametersParseTypedValues) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, TaskParametersParseTypedValues) {
   Teuchos::ParameterList params;
-  auto& gt = params.sublist("gptune");
+  auto& gt = params.sublist("autotune");
   gt.set("enabled", true);
   auto& task = gt.sublist("task parameters");
   task.set("matrix family", std::string("laplace1d"));
@@ -246,19 +275,19 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, TaskParametersParseTypedValues) {
   sweeps.set("min", 1);
   sweeps.set("max", 4);
 
-  const auto spec = MueLu::GPTuneInt::ParseAndValidateGPTuneList(params);
+  const auto spec = MueLu::Autotune::ParseAndValidateAutotuneList(params);
 
-  TEST_ASSERT(spec.task_parameters.at("matrix family").kind == MueLu::GPTuneInt::TaskParameterValue::Kind::String);
-  TEST_ASSERT(spec.task_parameters.at("rows").kind == MueLu::GPTuneInt::TaskParameterValue::Kind::Int);
-  TEST_ASSERT(spec.task_parameters.at("drop tolerance").kind == MueLu::GPTuneInt::TaskParameterValue::Kind::Double);
-  TEST_ASSERT(spec.task_parameters.at("source").kind == MueLu::GPTuneInt::TaskParameterValue::Kind::Auto);
+  TEST_ASSERT(spec.task_parameters.at("matrix family").kind == MueLu::Autotune::TaskParameterValue::Kind::String);
+  TEST_ASSERT(spec.task_parameters.at("rows").kind == MueLu::Autotune::TaskParameterValue::Kind::Int);
+  TEST_ASSERT(spec.task_parameters.at("drop tolerance").kind == MueLu::Autotune::TaskParameterValue::Kind::Double);
+  TEST_ASSERT(spec.task_parameters.at("source").kind == MueLu::Autotune::TaskParameterValue::Kind::Auto);
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, WorkerSublistParses) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, WorkerSublistParses) {
   Teuchos::ParameterList params;
-  auto& gt = params.sublist("gptune");
+  auto& gt = params.sublist("autotune");
   gt.set("enabled", true);
-  gt.set("backend", "python");
+  gt.set("backend", "worker");
   auto& worker = gt.sublist("worker");
   worker.set("argv", Teuchos::Array<std::string>{"python3", "muelu_gptune_worker.py"});
   worker.set("startup timeout seconds", 7);
@@ -269,7 +298,7 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, WorkerSublistParses) {
   sweeps.set("min", 1);
   sweeps.set("max", 4);
 
-  const auto spec = MueLu::GPTuneInt::ParseAndValidateGPTuneList(params);
+  const auto spec = MueLu::Autotune::ParseAndValidateAutotuneList(params);
 
   TEST_EQUALITY(spec.worker.argv.size(), 2);
   TEST_EQUALITY(spec.worker.argv[0], "python3");
@@ -278,20 +307,20 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, WorkerSublistParses) {
   TEST_EQUALITY(spec.worker.request_timeout_seconds, 11);
 }
 
-#ifdef HAVE_MUELU_GPTUNE_PYTHON_WORKER
-TEUCHOS_UNIT_TEST(GPTuneParameterList, PythonWorkerBackendUsesFakeWorker) {
+#ifdef HAVE_MUELU_AUTOTUNE_WORKER
+TEUCHOS_UNIT_TEST(AutotuneParameterList, WorkerBackendUsesFakeWorker) {
   Teuchos::ParameterList baseParams;
 
-  MueLu::GPTuneInt::ParsedSpec spec;
+  MueLu::Autotune::ParsedSpec spec;
   spec.enabled = true;
-  spec.backend = MueLu::GPTuneInt::Backend::Python;
+  spec.backend = MueLu::Autotune::Backend::Worker;
   spec.max_evaluations = 2;
-  spec.worker.argv = {"python3", MUELU_GPTUNE_FAKE_WORKER};
+  spec.worker.argv = {"python3", MUELU_AUTOTUNE_FAKE_WORKER};
   spec.worker.request_timeout_seconds = 10;
 
-  MueLu::GPTuneInt::SearchParameter sweeps;
+  MueLu::Autotune::SearchParameter sweeps;
   sweeps.muelu_key = "relaxation: sweeps";
-  sweeps.type = MueLu::GPTuneInt::ParamType::Integer;
+  sweeps.type = MueLu::Autotune::ParamType::Integer;
   sweeps.has_int_bounds = true;
   sweeps.int_min = 1;
   sweeps.int_max = 4;
@@ -299,29 +328,29 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, PythonWorkerBackendUsesFakeWorker) {
   sweeps.initial_value = 4;
   spec.search_parameters.push_back(sweeps);
 
-  MueLu::GPTuneInt::PythonWorkerTuningBackend backend;
+  MueLu::Autotune::WorkerTuningBackend backend;
   SumEvaluator evaluator;
-  const auto summary = MueLu::GPTuneInt::RunTuningLoop(spec, backend, evaluator, baseParams);
+  const auto summary = MueLu::Autotune::RunTuningLoop(spec, backend, evaluator, baseParams);
 
   TEST_EQUALITY(summary.status, "success");
   TEST_EQUALITY(summary.evaluationsPerformed, 2);
   TEST_EQUALITY(Teuchos::any_cast<int>(summary.bestCandidate.at("relaxation: sweeps")), 1);
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, PythonWorkerBackendAgreesAcrossRanks) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, WorkerBackendAgreesAcrossRanks) {
   auto comm = Tpetra::getDefaultComm();
   Teuchos::ParameterList baseParams;
 
-  MueLu::GPTuneInt::ParsedSpec spec;
+  MueLu::Autotune::ParsedSpec spec;
   spec.enabled = true;
-  spec.backend = MueLu::GPTuneInt::Backend::Python;
+  spec.backend = MueLu::Autotune::Backend::Worker;
   spec.max_evaluations = 2;
-  spec.worker.argv = {"python3", MUELU_GPTUNE_FAKE_WORKER};
+  spec.worker.argv = {"python3", MUELU_AUTOTUNE_FAKE_WORKER};
   spec.worker.request_timeout_seconds = 10;
 
-  MueLu::GPTuneInt::SearchParameter sweeps;
+  MueLu::Autotune::SearchParameter sweeps;
   sweeps.muelu_key = "relaxation: sweeps";
-  sweeps.type = MueLu::GPTuneInt::ParamType::Integer;
+  sweeps.type = MueLu::Autotune::ParamType::Integer;
   sweeps.has_int_bounds = true;
   sweeps.int_min = 1;
   sweeps.int_max = 4;
@@ -333,7 +362,7 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, PythonWorkerBackendAgreesAcrossRanks) {
   class RankEvaluator : public SumEvaluator {
    public:
     explicit RankEvaluator(int rank) : rank_(rank) {}
-    MueLu::GPTuneInt::EvaluationResult evaluate(const MueLu::GPTuneInt::Candidate& candidate) override {
+    MueLu::Autotune::EvaluationResult evaluate(const MueLu::Autotune::Candidate& candidate) override {
       auto result = SumEvaluator::evaluate(candidate);
       if (rank_ != 0) result.objective = -result.objective;
       return result;
@@ -343,9 +372,9 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, PythonWorkerBackendAgreesAcrossRanks) {
     int rank_;
   };
 
-  MueLu::GPTuneInt::PythonWorkerTuningBackend backend(comm);
+  MueLu::Autotune::WorkerTuningBackend backend(comm);
   RankEvaluator evaluator(comm->getRank());
-  const auto summary = MueLu::GPTuneInt::RunTuningLoop(spec, backend, evaluator, baseParams);
+  const auto summary = MueLu::Autotune::RunTuningLoop(spec, backend, evaluator, baseParams);
 
   const int best = Teuchos::any_cast<int>(summary.bestCandidate.at("relaxation: sweeps"));
   int minBest = 0, maxBest = 0;
@@ -359,68 +388,68 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, PythonWorkerBackendAgreesAcrossRanks) {
 }
 #endif
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, IsActiveHonorsActiveIfClauses) {
-  MueLu::GPTuneInt::SearchParameter degree;
+TEUCHOS_UNIT_TEST(AutotuneParameterList, IsActiveHonorsActiveIfClauses) {
+  MueLu::Autotune::SearchParameter degree;
   degree.muelu_key = "chebyshev: degree";
   degree.active_if.push_back({"smoother: type", "CHEBYSHEV"});
 
-  MueLu::GPTuneInt::Candidate activeCandidate;
+  MueLu::Autotune::Candidate activeCandidate;
   activeCandidate["smoother: type"] = std::string("CHEBYSHEV");
-  TEST_ASSERT(MueLu::GPTuneInt::IsActive(degree, activeCandidate));
+  TEST_ASSERT(MueLu::Autotune::IsActive(degree, activeCandidate));
 
-  MueLu::GPTuneInt::Candidate inactiveCandidate;
+  MueLu::Autotune::Candidate inactiveCandidate;
   inactiveCandidate["smoother: type"] = std::string("RELAXATION");
-  TEST_ASSERT(!MueLu::GPTuneInt::IsActive(degree, inactiveCandidate));
+  TEST_ASSERT(!MueLu::Autotune::IsActive(degree, inactiveCandidate));
 
-  MueLu::GPTuneInt::Candidate missingCandidate;
-  TEST_ASSERT(!MueLu::GPTuneInt::IsActive(degree, missingCandidate));
+  MueLu::Autotune::Candidate missingCandidate;
+  TEST_ASSERT(!MueLu::Autotune::IsActive(degree, missingCandidate));
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, StripGPTuneSublistRemovesOnlyGPTune) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, StripAutotuneSublistRemovesOnlyAutotune) {
   Teuchos::ParameterList params;
   params.set("max levels", 3);
-  params.sublist("gptune").set("enabled", true);
+  params.sublist("autotune").set("enabled", true);
 
-  const auto stripped = MueLu::GPTuneInt::StripGPTuneSublist(params);
+  const auto stripped = MueLu::Autotune::StripAutotuneSublist(params);
 
-  TEST_ASSERT(!stripped.isSublist("gptune"));
+  TEST_ASSERT(!stripped.isSublist("autotune"));
   TEST_EQUALITY(stripped.get<int>("max levels"), 3);
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, ApplyCandidateWritesValues) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, ApplyCandidateWritesValues) {
   Teuchos::ParameterList params;
   params.set("max levels", 3);
 
-  MueLu::GPTuneInt::Candidate candidate;
+  MueLu::Autotune::Candidate candidate;
   candidate["max levels"] = 5;
   candidate["aggregation: drop tol"] = 1.0e-3;
   candidate["smoother: type"] = std::string("RELAXATION");
 
-  MueLu::GPTuneInt::ApplyCandidateToParameterList(candidate, params);
+  MueLu::Autotune::ApplyCandidateToParameterList(candidate, params);
 
   TEST_EQUALITY(params.get<int>("max levels"), 5);
   TEST_FLOATING_EQUALITY(params.get<double>("aggregation: drop tol"), 1.0e-3, 1.0e-15);
   TEST_EQUALITY(params.get<std::string>("smoother: type"), "RELAXATION");
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, ApplyCandidateWritesNestedValues) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, ApplyCandidateWritesNestedValues) {
   Teuchos::ParameterList params;
   params.sublist("smoother: params").set("relaxation: sweeps", 1);
 
-  MueLu::GPTuneInt::Candidate candidate;
+  MueLu::Autotune::Candidate candidate;
   candidate["smoother: params||relaxation: sweeps"] = 3;
   candidate["smoother: params||relaxation: damping factor"] = 0.75;
 
-  MueLu::GPTuneInt::ApplyCandidateToParameterList(candidate, params);
+  MueLu::Autotune::ApplyCandidateToParameterList(candidate, params);
 
   const auto& smootherParams = params.sublist("smoother: params");
   TEST_EQUALITY(smootherParams.get<int>("relaxation: sweeps"), 3);
   TEST_FLOATING_EQUALITY(smootherParams.get<double>("relaxation: damping factor"), 0.75, 1.0e-15);
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, NestedSearchSpaceKeyParses) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, NestedSearchSpaceKeyParses) {
   Teuchos::ParameterList params;
-  auto& gt = params.sublist("gptune");
+  auto& gt = params.sublist("autotune");
   gt.set("enabled", true);
   auto& search = gt.sublist("search space");
   auto& sweeps = search.sublist("smoother: params||relaxation: sweeps");
@@ -428,39 +457,39 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, NestedSearchSpaceKeyParses) {
   sweeps.set("min", 1);
   sweeps.set("max", 4);
 
-  const auto spec = MueLu::GPTuneInt::ParseAndValidateGPTuneList(params);
+  const auto spec = MueLu::Autotune::ParseAndValidateAutotuneList(params);
   TEST_EQUALITY(spec.search_parameters[0].muelu_key, "smoother: params||relaxation: sweeps");
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, WriteResultsLeavesTopLevelUntouchedWhenDisabled) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, WriteResultsLeavesTopLevelUntouchedWhenDisabled) {
   Teuchos::ParameterList params;
-  auto& gt = params.sublist("gptune");
+  auto& gt = params.sublist("autotune");
   gt.set("set best parameters on output", false);
   params.set("max levels", 3);
 
-  MueLu::GPTuneInt::Candidate candidate;
+  MueLu::Autotune::Candidate candidate;
   candidate["max levels"] = 7;
 
-  MueLu::GPTuneInt::WriteResultsToParameterList(params, candidate, 12.5, 4, "success", "placeholder");
+  MueLu::Autotune::WriteResultsToParameterList(params, candidate, 12.5, 4, "success", "placeholder");
 
-  const auto& results = params.sublist("gptune").sublist("results");
+  const auto& results = params.sublist("autotune").sublist("results");
   TEST_EQUALITY(results.get<std::string>("status"), "success");
   TEST_EQUALITY(results.sublist("best parameters").get<int>("max levels"), 7);
   TEST_EQUALITY(params.get<int>("max levels"), 3);
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, WriteResultsPopulatesResultsSublist) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, WriteResultsPopulatesResultsSublist) {
   Teuchos::ParameterList params;
-  auto& gt = params.sublist("gptune");
+  auto& gt = params.sublist("autotune");
   gt.set("set best parameters on output", true);
 
-  MueLu::GPTuneInt::Candidate candidate;
+  MueLu::Autotune::Candidate candidate;
   candidate["max levels"] = 7;
   candidate["smoother: type"] = std::string("CHEBYSHEV");
 
-  MueLu::GPTuneInt::WriteResultsToParameterList(params, candidate, 12.5, 4, "success", "placeholder");
+  MueLu::Autotune::WriteResultsToParameterList(params, candidate, 12.5, 4, "success", "placeholder");
 
-  const auto& results = params.sublist("gptune").sublist("results");
+  const auto& results = params.sublist("autotune").sublist("results");
   TEST_EQUALITY(results.get<std::string>("status"), "success");
   TEST_EQUALITY(results.get<std::string>("message"), "placeholder");
   TEST_FLOATING_EQUALITY(results.get<double>("best objective"), 12.5, 1.0e-15);
@@ -471,27 +500,27 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, WriteResultsPopulatesResultsSublist) {
   TEST_EQUALITY(params.get<std::string>("smoother: type"), "CHEBYSHEV");
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, WriteResultsSetsNestedValuesWhenEnabled) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, WriteResultsSetsNestedValuesWhenEnabled) {
   Teuchos::ParameterList params;
-  auto& gt = params.sublist("gptune");
+  auto& gt = params.sublist("autotune");
   gt.set("set best parameters on output", true);
   params.sublist("smoother: params").set("relaxation: sweeps", 1);
 
-  MueLu::GPTuneInt::Candidate candidate;
+  MueLu::Autotune::Candidate candidate;
   candidate["smoother: params||relaxation: sweeps"] = 4;
 
-  MueLu::GPTuneInt::WriteResultsToParameterList(params, candidate, 1.5, 2, "success", "fixed");
+  MueLu::Autotune::WriteResultsToParameterList(params, candidate, 1.5, 2, "success", "fixed");
 
-  const auto& results = params.sublist("gptune").sublist("results");
+  const auto& results = params.sublist("autotune").sublist("results");
   TEST_EQUALITY(results.sublist("best parameters").get<int>("smoother: params||relaxation: sweeps"), 4);
   TEST_EQUALITY(params.sublist("smoother: params").get<int>("relaxation: sweeps"), 4);
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, WriteResultsFromSummaryIncludesHistory) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, WriteResultsFromSummaryIncludesHistory) {
   Teuchos::ParameterList params;
-  params.sublist("gptune").set("set best parameters on output", false);
+  params.sublist("autotune").set("set best parameters on output", false);
 
-  MueLu::GPTuneInt::TuningRunSummary summary;
+  MueLu::Autotune::TuningRunSummary summary;
   summary.status = "success";
   summary.message = "selected best candidate";
   summary.bestObjective = 2.5;
@@ -501,7 +530,7 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, WriteResultsFromSummaryIncludesHistory) {
   summary.bestCandidate["max levels"] = 3;
   summary.bestParameterList.set("max levels", 3);
 
-  MueLu::GPTuneInt::CandidateEvaluationRecord record;
+  MueLu::Autotune::CandidateEvaluationRecord record;
   record.evaluationIndex = 0;
   record.candidateId = "candidate-0";
   record.candidate["max levels"] = 3;
@@ -514,9 +543,9 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, WriteResultsFromSummaryIncludesHistory) {
   record.retainedAsBest = true;
   summary.history.push_back(record);
 
-  MueLu::GPTuneInt::WriteResultsToParameterList(params, summary);
+  MueLu::Autotune::WriteResultsToParameterList(params, summary);
 
-  const auto& results = params.sublist("gptune").sublist("results");
+  const auto& results = params.sublist("autotune").sublist("results");
   TEST_EQUALITY(results.get<std::string>("status"), "success");
   TEST_EQUALITY(results.get<bool>("has best candidate"), true);
   TEST_EQUALITY(results.get<bool>("retained best hierarchy"), true);
@@ -530,17 +559,17 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, WriteResultsFromSummaryIncludesHistory) {
   TEST_EQUALITY(hist0.sublist("candidate").get<int>("max levels"), 3);
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, FixedBackendUsesInitialValueBeforeBaseValue) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, FixedBackendUsesInitialValueBeforeBaseValue) {
   Teuchos::ParameterList baseParams;
   baseParams.set("relaxation: sweeps", 2);
 
-  MueLu::GPTuneInt::ParsedSpec spec;
+  MueLu::Autotune::ParsedSpec spec;
   spec.enabled = true;
   spec.max_evaluations = 1;
 
-  MueLu::GPTuneInt::SearchParameter sweeps;
+  MueLu::Autotune::SearchParameter sweeps;
   sweeps.muelu_key = "relaxation: sweeps";
-  sweeps.type = MueLu::GPTuneInt::ParamType::Integer;
+  sweeps.type = MueLu::Autotune::ParamType::Integer;
   sweeps.has_int_bounds = true;
   sweeps.int_min = 1;
   sweeps.int_max = 4;
@@ -553,17 +582,17 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, FixedBackendUsesInitialValueBeforeBaseVal
   TEST_EQUALITY(Teuchos::any_cast<int>(bestCandidate.at("relaxation: sweeps")), 4);
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, FixedBackendUsesBaseValueWhenNoInitialValue) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, FixedBackendUsesBaseValueWhenNoInitialValue) {
   Teuchos::ParameterList baseParams;
   baseParams.set("relaxation: sweeps", 3);
 
-  MueLu::GPTuneInt::ParsedSpec spec;
+  MueLu::Autotune::ParsedSpec spec;
   spec.enabled = true;
   spec.max_evaluations = 1;
 
-  MueLu::GPTuneInt::SearchParameter sweeps;
+  MueLu::Autotune::SearchParameter sweeps;
   sweeps.muelu_key = "relaxation: sweeps";
-  sweeps.type = MueLu::GPTuneInt::ParamType::Integer;
+  sweeps.type = MueLu::Autotune::ParamType::Integer;
   sweeps.has_int_bounds = true;
   sweeps.int_min = 1;
   sweeps.int_max = 4;
@@ -574,17 +603,17 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, FixedBackendUsesBaseValueWhenNoInitialVal
   TEST_EQUALITY(Teuchos::any_cast<int>(bestCandidate.at("relaxation: sweeps")), 3);
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, FixedBackendUsesNestedBaseValueWhenNoInitialValue) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, FixedBackendUsesNestedBaseValueWhenNoInitialValue) {
   Teuchos::ParameterList baseParams;
   baseParams.sublist("smoother: params").set("relaxation: sweeps", 3);
 
-  MueLu::GPTuneInt::ParsedSpec spec;
+  MueLu::Autotune::ParsedSpec spec;
   spec.enabled = true;
   spec.max_evaluations = 1;
 
-  MueLu::GPTuneInt::SearchParameter sweeps;
+  MueLu::Autotune::SearchParameter sweeps;
   sweeps.muelu_key = "smoother: params||relaxation: sweeps";
-  sweeps.type = MueLu::GPTuneInt::ParamType::Integer;
+  sweeps.type = MueLu::Autotune::ParamType::Integer;
   sweeps.has_int_bounds = true;
   sweeps.int_min = 1;
   sweeps.int_max = 4;
@@ -595,15 +624,15 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, FixedBackendUsesNestedBaseValueWhenNoInit
   TEST_EQUALITY(Teuchos::any_cast<int>(bestCandidate.at("smoother: params||relaxation: sweeps")), 3);
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, FixedBackendFallsBackToCategoricalFirstValue) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, FixedBackendFallsBackToCategoricalFirstValue) {
   Teuchos::ParameterList baseParams;
 
-  MueLu::GPTuneInt::ParsedSpec spec;
+  MueLu::Autotune::ParsedSpec spec;
   spec.enabled = true;
 
-  MueLu::GPTuneInt::SearchParameter smoother;
+  MueLu::Autotune::SearchParameter smoother;
   smoother.muelu_key = "smoother: type";
-  smoother.type = MueLu::GPTuneInt::ParamType::Categorical;
+  smoother.type = MueLu::Autotune::ParamType::Categorical;
   smoother.categorical_values = {"RELAXATION", "CHEBYSHEV"};
   spec.search_parameters.push_back(smoother);
 
@@ -612,24 +641,24 @@ TEUCHOS_UNIT_TEST(GPTuneParameterList, FixedBackendFallsBackToCategoricalFirstVa
   TEST_EQUALITY(Teuchos::any_cast<std::string>(bestCandidate.at("smoother: type")), "RELAXATION");
 }
 
-TEUCHOS_UNIT_TEST(GPTuneParameterList, FixedBackendFallsBackToNumericMins) {
+TEUCHOS_UNIT_TEST(AutotuneParameterList, FixedBackendFallsBackToNumericMins) {
   Teuchos::ParameterList baseParams;
 
-  MueLu::GPTuneInt::ParsedSpec spec;
+  MueLu::Autotune::ParsedSpec spec;
   spec.enabled = true;
   spec.max_evaluations = 1;
 
-  MueLu::GPTuneInt::SearchParameter sweeps;
+  MueLu::Autotune::SearchParameter sweeps;
   sweeps.muelu_key = "relaxation: sweeps";
-  sweeps.type = MueLu::GPTuneInt::ParamType::Integer;
+  sweeps.type = MueLu::Autotune::ParamType::Integer;
   sweeps.has_int_bounds = true;
   sweeps.int_min = 2;
   sweeps.int_max = 5;
   spec.search_parameters.push_back(sweeps);
 
-  MueLu::GPTuneInt::SearchParameter dropTol;
+  MueLu::Autotune::SearchParameter dropTol;
   dropTol.muelu_key = "aggregation: drop tol";
-  dropTol.type = MueLu::GPTuneInt::ParamType::Real;
+  dropTol.type = MueLu::Autotune::ParamType::Real;
   dropTol.has_real_bounds = true;
   dropTol.real_min = 1.0e-4;
   dropTol.real_max = 1.0e-2;

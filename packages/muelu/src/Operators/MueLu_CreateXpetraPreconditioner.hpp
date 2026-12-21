@@ -29,8 +29,8 @@
 #include <stdlib.h>
 
 #include <MueLu_KokkosTuningInterface.hpp>
-#include <MueLu_GPTuneBridge.hpp>
-#include <MueLu_GPTuneParameterList.hpp>
+#include <MueLu_AutotuneBridge.hpp>
+#include <MueLu_AutotuneParameterList.hpp>
 
 namespace MueLu {
 
@@ -92,21 +92,21 @@ CreateXpetraPreconditioner(Teuchos::RCP<Xpetra::Matrix<Scalar, LocalOrdinal, Glo
     tm = Teuchos::null;
   }
 
-  if (paramList.isSublist("gptune") &&
-      paramList.sublist("gptune").get<bool>("enabled", false)) {
+  if (paramList.isSublist("autotune") &&
+      paramList.sublist("autotune").get<bool>("enabled", false)) {
     if (label != "")
-      timerName = "MueLu GPTune setup time (" + label + ")";
+      timerName = "MueLu autotune time (" + label + ")";
     else
-      timerName = "MueLu GPTune setup time";
+      timerName = "MueLu autotune time";
     tm = Teuchos::TimeMonitor::getNewTimer(timerName);
     tm->start();
 
-    const auto parsedSpec = MueLu::GPTuneInt::ParseAndValidateGPTuneList(paramList);
-    const auto baseParams = MueLu::GPTuneInt::StripGPTuneSublist(paramList);
-    auto tuningResult = MueLu::GPTuneInt::RunStartupTuning<SC, LO, GO, NO>(op, baseParams, inParamList, parsedSpec);
+    const auto parsedSpec = MueLu::Autotune::ParseAndValidateAutotuneList(paramList);
+    const auto baseParams = MueLu::Autotune::StripAutotuneSublist(paramList);
+    auto tuningResult = MueLu::Autotune::RunStartupTuning<SC, LO, GO, NO>(op, baseParams, inParamList, parsedSpec);
 
-    TEUCHOS_TEST_FOR_EXCEPTION(parsedSpec.mode == MueLu::GPTuneInt::Mode::TuneOnly, Exceptions::RuntimeError,
-                               "MueLu GPTune mode 'tune-only' cannot return a preconditioner from CreateXpetraPreconditioner; use RunStartupTuning for tune-only result inspection");
+    TEUCHOS_TEST_FOR_EXCEPTION(parsedSpec.mode == MueLu::Autotune::Mode::TuneOnly, Exceptions::RuntimeError,
+                               "MueLu autotune mode 'tune-only' cannot return a preconditioner from CreateXpetraPreconditioner; use RunStartupTuning for tune-only result inspection");
 
     if (!tuningResult.bestHierarchy.is_null()) {
       tuningResult.returnedRetainedHierarchy = true;

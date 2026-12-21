@@ -7,10 +7,10 @@
 // *****************************************************************************
 // @HEADER
 
-#include "MueLu_GPTuneBridge.hpp"
+#include "MueLu_AutotuneBridge.hpp"
 
 namespace MueLu {
-namespace GPTuneInt {
+namespace Autotune {
 
 #define MUELU_ETI_GROUP(Scalar, LocalOrdinal, GlobalOrdinal, Node)                                            \
   template StartupTuningResult<Scalar, LocalOrdinal, GlobalOrdinal, Node>                                    \
@@ -18,15 +18,9 @@ namespace GPTuneInt {
       const Teuchos::RCP<Xpetra::Matrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>>& op,                    \
       const Teuchos::ParameterList& baseParams,                                                              \
       const Teuchos::ParameterList& fullParams,                                                              \
-      const ParsedSpec& spec);                                                                               \
-  template StartupTuningResult<Scalar, LocalOrdinal, GlobalOrdinal, Node>                                    \
-  RunGPTuneBridge<Scalar, LocalOrdinal, GlobalOrdinal, Node>(                                                \
-      const Teuchos::RCP<Xpetra::Matrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>>& op,                    \
-      const Teuchos::ParameterList& baseParams,                                                              \
-      const Teuchos::ParameterList& fullParams,                                                              \
       const ParsedSpec& spec);
 
 #include <MueLu_ETI_4arg.hpp>
 
-}  // namespace GPTuneInt
+}  // namespace Autotune
 }  // namespace MueLu

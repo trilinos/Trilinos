@@ -28,7 +28,7 @@
 #include "MueLu_Utilities.hpp"
 
 #include "MueLu_CreateTpetraPreconditioner.hpp"
-#include "MueLu_GPTuneBridge.hpp"
+#include "MueLu_AutotuneBridge.hpp"
 #include "MueLu_TpetraOperator.hpp"
 
 // #endif
@@ -381,7 +381,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, ReusePreconditioner2, Scalar, L
   }
 }
 
-TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, CreatePreconditioner_GPTuneList, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
+TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, CreatePreconditioner_AutotuneList, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include "MueLu_UseShortNames.hpp"
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
@@ -409,9 +409,9 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, CreatePreconditioner_GPTuneList
   params.set("smoother: type", "RELAXATION");
   params.sublist("smoother: params").set("relaxation: sweeps", 1);
 
-  auto& gt = params.sublist("gptune");
+  auto& gt = params.sublist("autotune");
   gt.set("enabled", true);
-  gt.set("backend", "external-driver");
+  gt.set("backend", "fixed");
   gt.set("objective", "setup time");
   gt.sublist("evaluation").set("measure solve", false);
   auto& search = gt.sublist("search space");
@@ -428,7 +428,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, CreatePreconditioner_GPTuneList
   TEST_ASSERT(tH->GetHierarchy() != Teuchos::null);
 }
 
-TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_GPTuneTuneOnlyResult, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
+TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneTuneOnlyResult, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include "MueLu_UseShortNames.hpp"
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
@@ -453,10 +453,10 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_GPTuneTuneOnlyRes
   params.set("smoother: type", "RELAXATION");
   params.sublist("smoother: params").set("relaxation: sweeps", 1);
 
-  auto& gt = params.sublist("gptune");
+  auto& gt = params.sublist("autotune");
   gt.set("enabled", true);
   gt.set("mode", "tune-only");
-  gt.set("backend", "external-driver");
+  gt.set("backend", "fixed");
   gt.set("objective", "setup time");
   gt.set("max evaluations", 1);
   gt.sublist("evaluation").set("measure solve", false);
@@ -467,9 +467,9 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_GPTuneTuneOnlyRes
   maxLevels.set("max", 3);
   maxLevels.set("initial value", 2);
 
-  const auto spec = MueLu::GPTuneInt::ParseAndValidateGPTuneList(params);
-  const auto baseParams = MueLu::GPTuneInt::StripGPTuneSublist(params);
-  const auto result = MueLu::GPTuneInt::RunStartupTuning<SC, LO, GO, NO>(Op, baseParams, params, spec);
+  const auto spec = MueLu::Autotune::ParseAndValidateAutotuneList(params);
+  const auto baseParams = MueLu::Autotune::StripAutotuneSublist(params);
+  const auto result = MueLu::Autotune::RunStartupTuning<SC, LO, GO, NO>(Op, baseParams, params, spec);
 
   TEST_EQUALITY(result.status, "success");
   TEST_EQUALITY(result.evaluationsPerformed, 1);
@@ -482,7 +482,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_GPTuneTuneOnlyRes
 }
 
 #ifdef HAVE_MUELU_BELOS
-TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, CreatePreconditioner_GPTuneSolveTimeList, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
+TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, CreatePreconditioner_AutotuneSolveTimeList, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include "MueLu_UseShortNames.hpp"
   MUELU_TESTING_SET_OSTREAM;
   MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
@@ -510,9 +510,9 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, CreatePreconditioner_GPTuneSolv
   params.set("smoother: type", "RELAXATION");
   params.sublist("smoother: params").set("relaxation: sweeps", 1);
 
-  auto& gt = params.sublist("gptune");
+  auto& gt = params.sublist("autotune");
   gt.set("enabled", true);
-  gt.set("backend", "external-driver");
+  gt.set("backend", "fixed");
   gt.set("objective", "solve time");
   auto& eval = gt.sublist("evaluation");
   eval.set("solver", "cg");
@@ -536,10 +536,10 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, CreatePreconditioner_GPTuneSolv
 #endif
 
 #ifdef HAVE_MUELU_BELOS
-#define MUELU_GPTUNE_SOLVE_ETI(Scalar, LO, GO, Node) \
-  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, CreatePreconditioner_GPTuneSolveTimeList, Scalar, LO, GO, Node)
+#define MUELU_AUTOTUNE_SOLVE_ETI(Scalar, LO, GO, Node) \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, CreatePreconditioner_AutotuneSolveTimeList, Scalar, LO, GO, Node)
 #else
-#define MUELU_GPTUNE_SOLVE_ETI(Scalar, LO, GO, Node)
+#define MUELU_AUTOTUNE_SOLVE_ETI(Scalar, LO, GO, Node)
 #endif
 
 #define MUELU_ETI_GROUP(Scalar, LO, GO, Node)                                                                    \
@@ -548,9 +548,9 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, CreatePreconditioner_GPTuneSolv
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, CreatePreconditioner_PDESystem, Scalar, LO, GO, Node)      \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, ReusePreconditioner, Scalar, LO, GO, Node)                 \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, ReusePreconditioner2, Scalar, LO, GO, Node)                \
-  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, CreatePreconditioner_GPTuneList, Scalar, LO, GO, Node)     \
-  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, StartupTuning_GPTuneTuneOnlyResult, Scalar, LO, GO, Node)  \
-  MUELU_GPTUNE_SOLVE_ETI(Scalar, LO, GO, Node)
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, CreatePreconditioner_AutotuneList, Scalar, LO, GO, Node)     \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, StartupTuning_AutotuneTuneOnlyResult, Scalar, LO, GO, Node)  \
+  MUELU_AUTOTUNE_SOLVE_ETI(Scalar, LO, GO, Node)
 
 #include <MueLu_ETI_4arg.hpp>
 

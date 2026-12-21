@@ -7,8 +7,8 @@
 // *****************************************************************************
 // @HEADER
 
-#ifndef MUELU_GPTUNEPARAMETERLIST_HPP
-#define MUELU_GPTUNEPARAMETERLIST_HPP
+#ifndef MUELU_AUTOTUNEPARAMETERLIST_HPP
+#define MUELU_AUTOTUNEPARAMETERLIST_HPP
 
 #include <map>
 #include <string>
@@ -18,7 +18,7 @@
 #include <Teuchos_any.hpp>
 
 namespace MueLu {
-namespace GPTuneInt {
+namespace Autotune {
 
 enum class Mode {
   TuneAndBuild,
@@ -27,9 +27,7 @@ enum class Mode {
 
 enum class Backend {
   Fixed,
-  ExternalDriver,
-  Python,
-  Embedded
+  Worker
 };
 
 enum class Objective {
@@ -127,7 +125,7 @@ struct ParsedSpec {
   bool enabled = false;
 
   Mode mode = Mode::TuneAndBuild;
-  Backend backend = Backend::ExternalDriver;
+  Backend backend = Backend::Fixed;
   Objective objective = Objective::TotalTime;
 
   int max_evaluations = 20;
@@ -153,9 +151,9 @@ using Candidate = std::map<std::string, Teuchos::any>;
 
 struct TuningRunSummary;
 
-ParsedSpec ParseAndValidateGPTuneList(const Teuchos::ParameterList& fullList);
+ParsedSpec ParseAndValidateAutotuneList(const Teuchos::ParameterList& fullList);
 
-Teuchos::ParameterList StripGPTuneSublist(const Teuchos::ParameterList& fullList);
+Teuchos::ParameterList StripAutotuneSublist(const Teuchos::ParameterList& fullList);
 
 std::vector<std::string> SplitParameterPath(const std::string& key,
                                             const std::string& delimiter = "||");
@@ -185,7 +183,7 @@ void WriteResultsToParameterList(Teuchos::ParameterList& fullList,
                                  const TuningRunSummary& summary,
                                  bool writeHistory = true);
 
-}  // namespace GPTuneInt
+}  // namespace Autotune
 }  // namespace MueLu
 
-#endif  // MUELU_GPTUNEPARAMETERLIST_HPP
+#endif  // MUELU_AUTOTUNEPARAMETERLIST_HPP

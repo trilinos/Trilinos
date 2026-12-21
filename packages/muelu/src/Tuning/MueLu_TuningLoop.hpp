@@ -13,14 +13,14 @@
 #include "MueLu_TuningBackend.hpp"
 
 namespace MueLu {
-namespace GPTuneInt {
+namespace Autotune {
 
 BackendSummary RunTuningLoop(const ParsedSpec& spec,
                              TuningBackend& backend,
                              CandidateEvaluator& evaluator,
                              const Teuchos::ParameterList& baseParams);
 
-}  // namespace GPTuneInt
+}  // namespace Autotune
 }  // namespace MueLu
 
 #endif  // MUELU_TUNINGLOOP_HPP

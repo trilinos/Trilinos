@@ -12,7 +12,7 @@
 #include <sstream>
 
 namespace MueLu {
-namespace GPTuneInt {
+namespace Autotune {
 
 BackendSummary RunTuningLoop(const ParsedSpec& spec,
                              TuningBackend& backend,
@@ -42,5 +42,5 @@ BackendSummary RunTuningLoop(const ParsedSpec& spec,
   return summary;
 }
 
-}  // namespace GPTuneInt
+}  // namespace Autotune
 }  // namespace MueLu

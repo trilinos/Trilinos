@@ -16,7 +16,7 @@
 #include "MueLu_TuningBackend.hpp"
 
 namespace MueLu {
-namespace GPTuneInt {
+namespace Autotune {
 
 class FixedTuningBackend : public TuningBackend {
  public:
@@ -43,7 +43,7 @@ class FixedTuningBackend : public TuningBackend {
   double bestObjective_ = std::numeric_limits<double>::infinity();
 };
 
-}  // namespace GPTuneInt
+}  // namespace Autotune
 }  // namespace MueLu
 
 #endif  // MUELU_FIXEDTUNINGBACKEND_HPP

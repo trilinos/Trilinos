@@ -42,7 +42,7 @@
 #include "MueLu_Utilities.hpp"
 
 namespace MueLu {
-namespace GPTuneInt {
+namespace Autotune {
 
 inline bool IsSolveDependentObjective(const Objective objective) {
   return objective == Objective::SolveTime ||
@@ -84,7 +84,7 @@ inline double ObjectiveFromMetrics(const ParsedSpec& spec,
   }
 
   TEUCHOS_TEST_FOR_EXCEPTION(true, std::runtime_error,
-                             "Unknown MueLu GPTune objective");
+                             "Unknown MueLu autotune objective");
   return spec.failure_penalty;
 }
 
@@ -137,7 +137,7 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
         params = *MueLu::ML2MueLuParameterTranslator::translate(params, "");
       }
 
-      Teuchos::Time timer("MueLu GPTune candidate setup");
+      Teuchos::Time timer("MueLu autotune candidate setup");
       timer.start();
 
       Teuchos::RCP<HierarchyManager> mueLuFactory =
@@ -156,7 +156,7 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
         RunSolve(*H, result);
       } else if (IsSolveDependentObjective(spec_.objective)) {
         TEUCHOS_TEST_FOR_EXCEPTION(true, std::runtime_error,
-                                   "Selected MueLu GPTune objective requires solve measurement");
+                                   "Selected MueLu autotune objective requires solve measurement");
       }
     } catch (const std::exception& exc) {
       result.status = "failed";
@@ -186,7 +186,7 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
       result.status = "failed";
       result.metrics.converged = false;
       if (result.message.empty()) {
-        result.message = "MueLu GPTune candidate evaluation failed on another rank";
+        result.message = "MueLu autotune candidate evaluation failed on another rank";
       }
     } else if (!result.metrics.converged && spec_.evaluation.fail_on_nonconvergence) {
       result.objective = spec_.failure_penalty;
@@ -241,7 +241,7 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
 
     void Apply(const MultiVector& x, MultiVector& y, Belos::ETrans trans = Belos::NOTRANS) const override {
       TEUCHOS_TEST_FOR_EXCEPTION(trans != Belos::NOTRANS, std::runtime_error,
-                                 "MueLu GPTune Belos hierarchy operator does not support transpose apply");
+                                 "MueLu autotune Belos hierarchy operator does not support transpose apply");
       y.putScalar(Teuchos::ScalarTraits<SC>::zero());
       hierarchy_->Iterate(x, y, 1, true);
     }
@@ -255,7 +255,7 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
 #ifdef HAVE_MUELU_BELOS
     TEUCHOS_TEST_FOR_EXCEPTION(ToLower(spec_.evaluation.objective_aggregation) != "mean",
                                std::runtime_error,
-                               "MueLu GPTune C++ evaluator currently supports only mean objective aggregation");
+                               "MueLu autotune C++ evaluator currently supports only mean objective aggregation");
 
     using BelosOperator = Belos::OperatorT<MultiVector>;
     const auto one      = Teuchos::ScalarTraits<SC>::one();
@@ -293,7 +293,7 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
 
       const bool set = problem->setProblem();
       TEUCHOS_TEST_FOR_EXCEPTION(!set, std::runtime_error,
-                                 "Belos failed to set up the MueLu GPTune evaluation problem");
+                                 "Belos failed to set up the MueLu autotune evaluation problem");
 
       Teuchos::ParameterList belosList;
       belosList.set("Maximum Iterations", spec_.evaluation.max_iterations);
@@ -304,7 +304,7 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
           factory.create(BelosSolverName(spec_.evaluation.solver), Teuchos::rcp(&belosList, false));
       solver->setProblem(problem);
 
-      Teuchos::Time timer("MueLu GPTune candidate solve");
+      Teuchos::Time timer("MueLu autotune candidate solve");
       timer.start();
       const Belos::ReturnType ret = solver->solve();
       timer.stop();
@@ -327,11 +327,11 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
     result.metrics.iterationCount = iterationCount / reruns;
     result.metrics.converged = converged;
     if (!converged) {
-      result.message = "Belos solve did not converge for MueLu GPTune candidate evaluation";
+      result.message = "Belos solve did not converge for MueLu autotune candidate evaluation";
     }
 #else
     TEUCHOS_TEST_FOR_EXCEPTION(true, std::runtime_error,
-                               "MueLu GPTune solve-time evaluation requires MueLu_ENABLE_Belos=ON and Belos_ENABLE_Xpetra=ON");
+                               "MueLu autotune solve-time evaluation requires MueLu_ENABLE_Belos=ON and Belos_ENABLE_Xpetra=ON");
 #endif
   }
 
@@ -350,7 +350,7 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
   int pendingEvaluationIndex_ = -1;
 };
 
-}  // namespace GPTuneInt
+}  // namespace Autotune
 }  // namespace MueLu
 
 #endif  // MUELU_TUNINGEVALUATOR_HPP

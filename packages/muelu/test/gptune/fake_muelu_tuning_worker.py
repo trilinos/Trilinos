@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic newline-delimited JSON worker for MueLu GPTune tests."""
+"""Deterministic newline-delimited JSON worker for MueLu autotune tests."""
 
 import json
 import sys
@@ -81,7 +81,7 @@ def main():
     best_objective = None
     evaluations = 0
 
-    emit({"type": "ready", "protocol": "muelu-gptune-worker", "version": 1})
+    emit({"type": "ready", "protocol": "muelu-tuning-worker", "version": 1})
 
     for idx, candidate in enumerate(candidates):
         emit({"type": "candidate", "candidate_id": str(idx), "candidate": candidate})
@@ -106,7 +106,7 @@ def main():
             "best_objective": 0.0 if best_objective is None else best_objective,
             "evaluations_performed": evaluations,
             "status": "success" if best_objective is not None else "failed",
-            "message": "Fake GPTune worker selected the best evaluated candidate.",
+            "message": "Fake tuning worker selected the best evaluated candidate.",
         }
     )
 
@@ -121,5 +121,5 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except Exception as exc:  # pragma: no cover - defensive process diagnostics
-        log(f"fake_muelu_gptune_worker.py failed: {exc}")
+        log(f"fake_muelu_tuning_worker.py failed: {exc}")
         raise

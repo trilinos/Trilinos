@@ -7,7 +7,7 @@
 // *****************************************************************************
 // @HEADER
 
-#include "MueLu_GPTuneJson.hpp"
+#include "MueLu_AutotuneJson.hpp"
 
 #include <cctype>
 #include <cstdlib>
@@ -20,7 +20,7 @@
 #include <Teuchos_any.hpp>
 
 namespace MueLu {
-namespace GPTuneInt {
+namespace Autotune {
 
 namespace {
 
@@ -43,7 +43,7 @@ class JsonParser {
     auto value = parseValue();
     skipWhitespace();
     if (pos_ != text_.size()) {
-      throw std::runtime_error("Trailing characters in GPTune worker JSON message");
+      throw std::runtime_error("Trailing characters in tuning worker JSON message");
     }
     return value;
   }
@@ -55,12 +55,12 @@ class JsonParser {
 
   char peek() {
     skipWhitespace();
-    if (pos_ >= text_.size()) throw std::runtime_error("Unexpected end of GPTune worker JSON message");
+    if (pos_ >= text_.size()) throw std::runtime_error("Unexpected end of tuning worker JSON message");
     return text_[pos_];
   }
 
   char consume() {
-    if (pos_ >= text_.size()) throw std::runtime_error("Unexpected end of GPTune worker JSON message");
+    if (pos_ >= text_.size()) throw std::runtime_error("Unexpected end of tuning worker JSON message");
     return text_[pos_++];
   }
 
@@ -68,7 +68,7 @@ class JsonParser {
     skipWhitespace();
     const char actual = consume();
     if (actual != expected) {
-      throw std::runtime_error("Malformed GPTune worker JSON message");
+      throw std::runtime_error("Malformed tuning worker JSON message");
     }
   }
 
@@ -98,7 +98,7 @@ class JsonParser {
       skipWhitespace();
       const char c = consume();
       if (c == '}') break;
-      if (c != ',') throw std::runtime_error("Malformed GPTune worker JSON object");
+      if (c != ',') throw std::runtime_error("Malformed tuning worker JSON object");
     }
     return value;
   }
@@ -117,7 +117,7 @@ class JsonParser {
       skipWhitespace();
       const char c = consume();
       if (c == ']') break;
-      if (c != ',') throw std::runtime_error("Malformed GPTune worker JSON array");
+      if (c != ',') throw std::runtime_error("Malformed tuning worker JSON array");
     }
     return value;
   }
@@ -144,7 +144,7 @@ class JsonParser {
         case 'r': out.push_back('\r'); break;
         case 't': out.push_back('\t'); break;
         default:
-          throw std::runtime_error("Unsupported escape sequence in GPTune worker JSON string");
+          throw std::runtime_error("Unsupported escape sequence in tuning worker JSON string");
       }
     }
   }
@@ -169,13 +169,13 @@ class JsonParser {
       value.boolValue = false;
       return value;
     }
-    throw std::runtime_error("Malformed boolean in GPTune worker JSON message");
+    throw std::runtime_error("Malformed boolean in tuning worker JSON message");
   }
 
   JsonValue parseNull() {
     JsonValue value;
     if (text_.compare(pos_, 4, "null") != 0) {
-      throw std::runtime_error("Malformed null in GPTune worker JSON message");
+      throw std::runtime_error("Malformed null in tuning worker JSON message");
     }
     pos_ += 4;
     return value;
@@ -195,7 +195,7 @@ class JsonParser {
       if (pos_ < text_.size() && (text_[pos_] == '+' || text_[pos_] == '-')) ++pos_;
       while (pos_ < text_.size() && std::isdigit(static_cast<unsigned char>(text_[pos_]))) ++pos_;
     }
-    if (start == pos_) throw std::runtime_error("Malformed number in GPTune worker JSON message");
+    if (start == pos_) throw std::runtime_error("Malformed number in tuning worker JSON message");
 
     JsonValue value;
     value.kind = JsonValue::Kind::Number;
@@ -237,7 +237,7 @@ std::string anyToJson(const Teuchos::any& value) {
     return os.str();
   }
   if (value.type() == typeid(bool)) return Teuchos::any_cast<bool>(value) ? "true" : "false";
-  throw std::runtime_error("Unsupported GPTune worker JSON value type");
+  throw std::runtime_error("Unsupported tuning worker JSON value type");
 }
 
 std::string paramTypeName(ParamType type) {
@@ -280,14 +280,14 @@ const JsonValue* findMember(const JsonValue& value, const std::string& key) {
 std::string getStringMember(const JsonValue& value, const std::string& key, const std::string& defaultValue = std::string()) {
   const auto* member = findMember(value, key);
   if (member == nullptr) return defaultValue;
-  if (member->kind != JsonValue::Kind::String) throw std::runtime_error("Expected string field '" + key + "' in GPTune worker message");
+  if (member->kind != JsonValue::Kind::String) throw std::runtime_error("Expected string field '" + key + "' in tuning worker message");
   return member->stringValue;
 }
 
 double getNumberMember(const JsonValue& value, const std::string& key, double defaultValue = 0.0) {
   const auto* member = findMember(value, key);
   if (member == nullptr) return defaultValue;
-  if (member->kind != JsonValue::Kind::Number) throw std::runtime_error("Expected number field '" + key + "' in GPTune worker message");
+  if (member->kind != JsonValue::Kind::Number) throw std::runtime_error("Expected number field '" + key + "' in tuning worker message");
   return member->numberValue;
 }
 
@@ -309,12 +309,12 @@ Teuchos::any jsonToAny(const JsonValue& value, const SearchParameter& param) {
     if (value.kind == JsonValue::Kind::Number) return Teuchos::any(value.numberValue);
   }
   if (value.kind == JsonValue::Kind::Bool) return Teuchos::any(value.boolValue);
-  throw std::runtime_error("GPTune worker candidate field has an incompatible type for '" + param.muelu_key + "'");
+  throw std::runtime_error("tuning worker candidate field has an incompatible type for '" + param.muelu_key + "'");
 }
 
 Candidate parseCandidateObject(const JsonValue& object, const ParsedSpec& spec) {
   if (object.kind != JsonValue::Kind::Object) {
-    throw std::runtime_error("GPTune worker candidate must be a JSON object");
+    throw std::runtime_error("tuning worker candidate must be a JSON object");
   }
 
   Candidate candidate;
@@ -332,7 +332,7 @@ Candidate parseCandidateObject(const JsonValue& object, const ParsedSpec& spec) 
 std::string BuildWorkerInitMessage(const ParsedSpec& spec) {
   std::ostringstream os;
   os << std::setprecision(17);
-  os << "{\"type\":\"init\",\"protocol\":\"muelu-gptune-worker\",\"version\":1";
+  os << "{\"type\":\"init\",\"protocol\":\"muelu-tuning-worker\",\"version\":1";
   os << ",\"max_evaluations\":" << spec.max_evaluations;
   os << ",\"seed\":" << spec.seed;
   os << ",\"objective\":" << quote(objectiveName(spec.objective));
@@ -391,7 +391,7 @@ WorkerMessage ParseWorkerMessage(const std::string& line,
   JsonParser parser(line);
   const auto root = parser.parse();
   if (root.kind != JsonValue::Kind::Object) {
-    throw std::runtime_error("GPTune worker message must be a JSON object");
+    throw std::runtime_error("tuning worker message must be a JSON object");
   }
 
   WorkerMessage message;
@@ -412,5 +412,5 @@ WorkerMessage ParseWorkerMessage(const std::string& line,
   return message;
 }
 
-}  // namespace GPTuneInt
+}  // namespace Autotune
 }  // namespace MueLu

@@ -7,8 +7,8 @@
 // *****************************************************************************
 // @HEADER
 
-#ifndef MUELU_PYTHONWORKERTUNINGBACKEND_HPP
-#define MUELU_PYTHONWORKERTUNINGBACKEND_HPP
+#ifndef MUELU_WORKERTUNINGBACKEND_HPP
+#define MUELU_WORKERTUNINGBACKEND_HPP
 
 #include <functional>
 #include <string>
@@ -16,18 +16,18 @@
 #include <Teuchos_Comm.hpp>
 #include <Teuchos_RCP.hpp>
 
-#include "MueLu_GPTuneJson.hpp"
+#include "MueLu_AutotuneJson.hpp"
 #include "MueLu_Process.hpp"
 #include "MueLu_TuningBackend.hpp"
 
 namespace MueLu {
-namespace GPTuneInt {
+namespace Autotune {
 
-class PythonWorkerTuningBackend : public TuningBackend {
+class WorkerTuningBackend : public TuningBackend {
  public:
   // With a communicator, only rank 0 runs the worker process; worker output is
   // broadcast so every rank sees the same candidates and errors.
-  explicit PythonWorkerTuningBackend(const Teuchos::RCP<const Teuchos::Comm<int>>& comm = Teuchos::null)
+  explicit WorkerTuningBackend(const Teuchos::RCP<const Teuchos::Comm<int>>& comm = Teuchos::null)
     : comm_(comm) {}
 
   void initialize(const ParsedSpec& spec,
@@ -59,7 +59,7 @@ class PythonWorkerTuningBackend : public TuningBackend {
   BackendSummary summary_;
 };
 
-}  // namespace GPTuneInt
+}  // namespace Autotune
 }  // namespace MueLu
 
-#endif  // MUELU_PYTHONWORKERTUNINGBACKEND_HPP
+#endif  // MUELU_WORKERTUNINGBACKEND_HPP

@@ -15,10 +15,10 @@
 
 #include <Teuchos_ParameterList.hpp>
 
-#include "MueLu_GPTuneParameterList.hpp"
+#include "MueLu_AutotuneParameterList.hpp"
 
 namespace MueLu {
-namespace GPTuneInt {
+namespace Autotune {
 
 struct EvaluationMetrics {
   double setupTime = 0.0;
@@ -71,7 +71,7 @@ struct BackendSummary {
   std::string message;
 };
 
-}  // namespace GPTuneInt
+}  // namespace Autotune
 }  // namespace MueLu
 
 #endif  // MUELU_TUNINGTYPES_HPP

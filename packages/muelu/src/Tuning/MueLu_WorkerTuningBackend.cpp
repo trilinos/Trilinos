@@ -7,7 +7,7 @@
 // *****************************************************************************
 // @HEADER
 
-#include "MueLu_PythonWorkerTuningBackend.hpp"
+#include "MueLu_WorkerTuningBackend.hpp"
 
 #include <stdexcept>
 
@@ -15,17 +15,17 @@
 #include <Teuchos_TestForException.hpp>
 
 namespace MueLu {
-namespace GPTuneInt {
+namespace Autotune {
 
-void PythonWorkerTuningBackend::initialize(const ParsedSpec& spec,
+void WorkerTuningBackend::initialize(const ParsedSpec& spec,
                                            const Teuchos::ParameterList& /* baseParams */) {
   TEUCHOS_TEST_FOR_EXCEPTION(spec.worker.argv.empty(), std::runtime_error,
-                             "MueLu GPTune Python worker backend requires gptune.worker.argv");
+                             "MueLu autotune worker backend requires autotune.worker.argv");
 
   spec_ = spec;
   summary_ = BackendSummary{};
   summary_.status = "running";
-  summary_.message = "Python GPTune worker is running.";
+  summary_.message = "Tuning worker is running.";
   haveSummary_ = false;
 
   const auto readyLine = onRoot([this]() {
@@ -37,14 +37,14 @@ void PythonWorkerTuningBackend::initialize(const ParsedSpec& spec,
 
   const auto ready = ParseWorkerMessage(readyLine, spec_);
   TEUCHOS_TEST_FOR_EXCEPTION(ready.type != "ready", std::runtime_error,
-                             "Expected GPTune worker 'ready' message but received '" << ready.type << "'");
+                             "Expected tuning worker 'ready' message but received '" << ready.type << "'");
 }
 
-bool PythonWorkerTuningBackend::isRoot() const {
+bool WorkerTuningBackend::isRoot() const {
   return comm_.is_null() || comm_->getRank() == 0;
 }
 
-std::string PythonWorkerTuningBackend::onRoot(const std::function<std::string()>& action) {
+std::string WorkerTuningBackend::onRoot(const std::function<std::string()>& action) {
   int ok = 1;
   std::string payload;
   if (isRoot()) {
@@ -69,12 +69,12 @@ std::string PythonWorkerTuningBackend::onRoot(const std::function<std::string()>
   return payload;
 }
 
-WorkerMessage PythonWorkerTuningBackend::readWorkerMessage() {
+WorkerMessage WorkerTuningBackend::readWorkerMessage() {
   return ParseWorkerMessage(onRoot([this]() { return worker_.readLine(spec_.worker.request_timeout_seconds); }),
                             spec_);
 }
 
-CandidateRequest PythonWorkerTuningBackend::ask() {
+CandidateRequest WorkerTuningBackend::ask() {
   CandidateRequest request;
   if (haveSummary_) {
     request.stop = true;
@@ -109,15 +109,15 @@ CandidateRequest PythonWorkerTuningBackend::ask() {
   }
 
   TEUCHOS_TEST_FOR_EXCEPTION(true, std::runtime_error,
-                             "Unexpected GPTune worker message type in ask(): '" << message.type << "'");
+                             "Unexpected tuning worker message type in ask(): '" << message.type << "'");
   return request;
 }
 
-void PythonWorkerTuningBackend::tell(const std::string& candidateId,
+void WorkerTuningBackend::tell(const std::string& candidateId,
                                      const Candidate& candidate,
                                      const EvaluationResult& result) {
   TEUCHOS_TEST_FOR_EXCEPTION(!running_, std::runtime_error,
-                             "Cannot tell GPTune worker before it is running");
+                             "Cannot tell tuning worker before it is running");
   const auto message = BuildWorkerTellMessage(candidateId, candidate, result);
   onRoot([this, &message]() {
     worker_.writeLine(message);
@@ -125,7 +125,7 @@ void PythonWorkerTuningBackend::tell(const std::string& candidateId,
   });
 }
 
-BackendSummary PythonWorkerTuningBackend::finalize() {
+BackendSummary WorkerTuningBackend::finalize() {
   if (!haveSummary_) {
     try {
       const auto message = readWorkerMessage();
@@ -139,14 +139,14 @@ BackendSummary PythonWorkerTuningBackend::finalize() {
       }
     } catch (const std::exception& exc) {
       summary_.status = "failed";
-      summary_.message = std::string("GPTune worker failed to finalize: ") + exc.what();
+      summary_.message = std::string("tuning worker failed to finalize: ") + exc.what();
     }
   }
 
   return summary_;
 }
 
-void PythonWorkerTuningBackend::shutdown() {
+void WorkerTuningBackend::shutdown() {
   if (running_ && isRoot()) {
     try {
       worker_.writeLine(BuildWorkerShutdownMessage());
@@ -157,5 +157,5 @@ void PythonWorkerTuningBackend::shutdown() {
   running_ = false;
 }
 
-}  // namespace GPTuneInt
+}  // namespace Autotune
 }  // namespace MueLu

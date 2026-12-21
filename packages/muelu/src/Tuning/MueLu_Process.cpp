@@ -19,7 +19,7 @@
 #include <unistd.h>
 
 namespace MueLu {
-namespace GPTuneInt {
+namespace Autotune {
 
 namespace {
 
@@ -45,22 +45,22 @@ Process::~Process() {
 
 void Process::start(const std::vector<std::string>& argv) {
   if (argv.empty()) {
-    throw std::runtime_error("Cannot start GPTune worker without an argv[0]");
+    throw std::runtime_error("Cannot start tuning worker without an argv[0]");
   }
   if (pid_ >= 0) {
-    throw std::runtime_error("GPTune worker process is already running");
+    throw std::runtime_error("tuning worker process is already running");
   }
 
   int childStdin[2] = {-1, -1};
   int childStdout[2] = {-1, -1};
 
   if (::pipe(childStdin) != 0) {
-    throw std::runtime_error(errnoMessage("Failed to create GPTune worker stdin pipe"));
+    throw std::runtime_error(errnoMessage("Failed to create tuning worker stdin pipe"));
   }
   if (::pipe(childStdout) != 0) {
     closeIfOpen(childStdin[0]);
     closeIfOpen(childStdin[1]);
-    throw std::runtime_error(errnoMessage("Failed to create GPTune worker stdout pipe"));
+    throw std::runtime_error(errnoMessage("Failed to create tuning worker stdout pipe"));
   }
 
   const pid_t pid = ::fork();
@@ -69,7 +69,7 @@ void Process::start(const std::vector<std::string>& argv) {
     closeIfOpen(childStdin[1]);
     closeIfOpen(childStdout[0]);
     closeIfOpen(childStdout[1]);
-    throw std::runtime_error(errnoMessage("Failed to fork GPTune worker"));
+    throw std::runtime_error(errnoMessage("Failed to fork tuning worker"));
   }
 
   if (pid == 0) {
@@ -102,7 +102,7 @@ void Process::start(const std::vector<std::string>& argv) {
 
 void Process::writeLine(const std::string& line) {
   if (stdinFd_ < 0) {
-    throw std::runtime_error("GPTune worker stdin is closed");
+    throw std::runtime_error("tuning worker stdin is closed");
   }
 
   std::string data = line;
@@ -114,7 +114,7 @@ void Process::writeLine(const std::string& line) {
     const ssize_t written = ::write(stdinFd_, ptr, remaining);
     if (written < 0) {
       if (errno == EINTR) continue;
-      throw std::runtime_error(errnoMessage("Failed to write to GPTune worker"));
+      throw std::runtime_error(errnoMessage("Failed to write to tuning worker"));
     }
     ptr += written;
     remaining -= static_cast<std::size_t>(written);
@@ -123,7 +123,7 @@ void Process::writeLine(const std::string& line) {
 
 std::string Process::readLine(int timeoutSeconds) {
   if (stdoutFd_ < 0) {
-    throw std::runtime_error("GPTune worker stdout is closed");
+    throw std::runtime_error("tuning worker stdout is closed");
   }
 
   std::string line;
@@ -138,20 +138,20 @@ std::string Process::readLine(int timeoutSeconds) {
     const int rc = ::poll(&fd, 1, timeoutMs);
     if (rc < 0) {
       if (errno == EINTR) continue;
-      throw std::runtime_error(errnoMessage("Failed while waiting for GPTune worker output"));
+      throw std::runtime_error(errnoMessage("Failed while waiting for tuning worker output"));
     }
     if (rc == 0) {
-      throw std::runtime_error("Timed out waiting for GPTune worker output");
+      throw std::runtime_error("Timed out waiting for tuning worker output");
     }
 
     char c = '\0';
     const ssize_t nread = ::read(stdoutFd_, &c, 1);
     if (nread < 0) {
       if (errno == EINTR) continue;
-      throw std::runtime_error(errnoMessage("Failed to read from GPTune worker"));
+      throw std::runtime_error(errnoMessage("Failed to read from tuning worker"));
     }
     if (nread == 0) {
-      throw std::runtime_error("GPTune worker closed stdout before sending a complete message");
+      throw std::runtime_error("tuning worker closed stdout before sending a complete message");
     }
     if (c == '\n') return line;
     line.push_back(c);
@@ -172,5 +172,5 @@ void Process::shutdown() {
   }
 }
 
-}  // namespace GPTuneInt
+}  // namespace Autotune
 }  // namespace MueLu

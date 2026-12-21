@@ -7,8 +7,8 @@
 // *****************************************************************************
 // @HEADER
 
-#ifndef MUELU_GPTUNEBRIDGE_HPP
-#define MUELU_GPTUNEBRIDGE_HPP
+#ifndef MUELU_AUTOTUNEBRIDGE_HPP
+#define MUELU_AUTOTUNEBRIDGE_HPP
 
 #include <memory>
 
@@ -21,15 +21,15 @@
 #include "MueLu_config.hpp"
 #include "MueLu_FixedTuningBackend.hpp"
 #include "MueLu_Hierarchy.hpp"
-#include "MueLu_GPTuneParameterList.hpp"
-#ifdef HAVE_MUELU_GPTUNE_PYTHON_WORKER
-#include "MueLu_PythonWorkerTuningBackend.hpp"
+#include "MueLu_AutotuneParameterList.hpp"
+#ifdef HAVE_MUELU_AUTOTUNE_WORKER
+#include "MueLu_WorkerTuningBackend.hpp"
 #endif
 #include "MueLu_TuningEvaluator.hpp"
 #include "MueLu_TuningLoop.hpp"
 
 namespace MueLu {
-namespace GPTuneInt {
+namespace Autotune {
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 struct StartupTuningResult : public TuningRunSummary {
@@ -42,24 +42,19 @@ inline std::unique_ptr<TuningBackend> CreateTuningBackend(const ParsedSpec& spec
                                                           const Teuchos::RCP<const Teuchos::Comm<int>>& comm = Teuchos::null) {
   switch (spec.backend) {
     case Backend::Fixed:
-    case Backend::ExternalDriver:
       return std::unique_ptr<TuningBackend>(new FixedTuningBackend());
-    case Backend::Python:
-#ifdef HAVE_MUELU_GPTUNE_PYTHON_WORKER
-      return std::unique_ptr<TuningBackend>(new PythonWorkerTuningBackend(comm));
+    case Backend::Worker:
+#ifdef HAVE_MUELU_AUTOTUNE_WORKER
+      return std::unique_ptr<TuningBackend>(new WorkerTuningBackend(comm));
 #else
       TEUCHOS_TEST_FOR_EXCEPTION(true, std::runtime_error,
-                                 "MueLu GPTune backend 'python' requires MueLu_ENABLE_GPTUNE_PYTHON_WORKER=ON and a gptune.worker.argv command");
+                                 "MueLu autotune backend 'worker' requires MueLu_ENABLE_AUTOTUNE_WORKER=ON and an autotune.worker.argv command");
       break;
 #endif
-    case Backend::Embedded:
-      TEUCHOS_TEST_FOR_EXCEPTION(true, std::runtime_error,
-                                 "MueLu GPTune backend 'embedded' is not supported; use the external Python worker backend instead");
-      break;
   }
 
   TEUCHOS_TEST_FOR_EXCEPTION(true, std::runtime_error,
-                             "Unknown MueLu GPTune backend");
+                             "Unknown MueLu autotune backend");
   return std::unique_ptr<TuningBackend>();
 }
 
@@ -107,18 +102,9 @@ RunStartupTuning(const Teuchos::RCP<Xpetra::Matrix<Scalar, LocalOrdinal, GlobalO
   return result;
 }
 
-template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
-StartupTuningResult<Scalar, LocalOrdinal, GlobalOrdinal, Node>
-RunGPTuneBridge(const Teuchos::RCP<Xpetra::Matrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>>& op,
-                const Teuchos::ParameterList& baseParams,
-                const Teuchos::ParameterList& fullParams,
-                const ParsedSpec& spec) {
-  return RunStartupTuning<Scalar, LocalOrdinal, GlobalOrdinal, Node>(op, baseParams, fullParams, spec);
-}
-
-}  // namespace GPTuneInt
+}  // namespace Autotune
 }  // namespace MueLu
 
-#define MUELU_GPTUNEBRIDGE_SHORT
+#define MUELU_AUTOTUNEBRIDGE_SHORT
 
-#endif  // MUELU_GPTUNEBRIDGE_HPP
+#endif  // MUELU_AUTOTUNEBRIDGE_HPP

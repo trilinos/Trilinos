@@ -81,8 +81,8 @@ def to_candidate(search_space, point):
 
 def main():
     init = json.loads(sys.stdin.readline() or "{}")
-    if init.get("type") != "init" or init.get("protocol") != "muelu-gptune-worker":
-        raise RuntimeError("expected muelu-gptune-worker init message")
+    if init.get("type") != "init" or init.get("protocol") != "muelu-tuning-worker":
+        raise RuntimeError("expected muelu-tuning-worker init message")
 
     from autotune.problem import TuningProblem
     from autotune.space import Integer, Real, Space
@@ -141,7 +141,7 @@ def main():
     options["verbose"] = False
     options.validate(computer=computer)
 
-    emit({"type": "ready", "protocol": "muelu-gptune-worker", "version": 1})
+    emit({"type": "ready", "protocol": "muelu-tuning-worker", "version": 1})
 
     gt = GPTune(problem, computer=computer, data=Data(problem), options=options, historydb=False)
     ns1 = max(1, min(max_evaluations - 1, max_evaluations // 2))

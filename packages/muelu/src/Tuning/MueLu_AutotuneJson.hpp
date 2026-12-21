@@ -7,16 +7,16 @@
 // *****************************************************************************
 // @HEADER
 
-#ifndef MUELU_GPTUNEJSON_HPP
-#define MUELU_GPTUNEJSON_HPP
+#ifndef MUELU_AUTOTUNEJSON_HPP
+#define MUELU_AUTOTUNEJSON_HPP
 
 #include <string>
 
-#include "MueLu_GPTuneParameterList.hpp"
+#include "MueLu_AutotuneParameterList.hpp"
 #include "MueLu_TuningTypes.hpp"
 
 namespace MueLu {
-namespace GPTuneInt {
+namespace Autotune {
 
 struct WorkerMessage {
   std::string type;
@@ -40,7 +40,7 @@ std::string BuildWorkerShutdownMessage();
 WorkerMessage ParseWorkerMessage(const std::string& line,
                                  const ParsedSpec& spec);
 
-}  // namespace GPTuneInt
+}  // namespace Autotune
 }  // namespace MueLu
 
-#endif  // MUELU_GPTUNEJSON_HPP
+#endif  // MUELU_AUTOTUNEJSON_HPP

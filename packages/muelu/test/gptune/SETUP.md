@@ -4,7 +4,7 @@ This note describes how to set up and run the optional MueLu/GPTune Python
 integration paths. The original Python-driver demo is off by default and is
 intended for environments that can provide GPTune's Python dependencies at
 runtime. The newer MueLu-owned path can additionally launch an external Python
-worker when `MueLu_ENABLE_GPTUNE_PYTHON_WORKER=ON`.
+worker when `MueLu_ENABLE_AUTOTUNE_WORKER=ON`.
 
 ## What the test does
 
@@ -23,9 +23,9 @@ When enabled, it:
 4. reports the best candidate with a `GPTUNE_DEMO_BEST ...` line.
 
 This Python-driver integration path remains the simplest end-to-end GPTune smoke
-test. The C++ `gptune` sublist in `CreatePreconditioner` now also has a
+test. The C++ `autotune` sublist in `CreatePreconditioner` now also has a
 MueLu-owned startup tuning loop with a fixed deterministic backend and an optional
-external Python-worker backend. In that newer path, MueLu owns candidate
+external worker backend. In that newer path, MueLu owns candidate
 application/evaluation, records typed candidate history, can reuse the best
 evaluated hierarchy, and the worker only proposes candidates through a
 newline-delimited JSON ask/tell protocol.
@@ -38,35 +38,40 @@ Configure Trilinos with MueLu and enable the optional test:
 cmake -S /path/to/Trilinos -B /path/to/build \
   -DTrilinos_ENABLE_MueLu=ON \
   -DMueLu_ENABLE_GPTUNE_PYTHON_DEMO=ON \
-  -DMueLu_GPTUNE_PYTHONPATH=/path/to/GPTune \
+  -DMueLu_AUTOTUNE_PYTHONPATH=/path/to/GPTune \
   -DPython3_EXECUTABLE=/path/to/gptune-python
 ```
 
-`MueLu_GPTUNE_PYTHONPATH` should point at the GPTune checkout path that lets
+`MueLu_AUTOTUNE_PYTHONPATH` should point at the GPTune checkout path that lets
 Python import `GPTune`.
 
-When `MueLu_GPTUNE_PYTHONPATH` is set, the CTest environment uses that path
+When `MueLu_AUTOTUNE_PYTHONPATH` is set, the CTest environment uses that path
 directly instead of appending the ambient `PYTHONPATH`. This is intentional: the
 ambient Trilinos build environment may contain site-packages from a different
 Python version, and mixing those with the selected `Python3_EXECUTABLE` can make
 GPTune imports fail.
 
-To configure the MueLu-owned Python-worker backend as well, add:
+To configure the MueLu-owned worker backend as well, add:
 
 ```bash
--DMueLu_ENABLE_GPTUNE_PYTHON_WORKER=ON
+-DMueLu_ENABLE_AUTOTUNE_WORKER=ON
 ```
 
-The backend is selected at runtime with `gptune.backend = python` and requires a
-`gptune.worker.argv` array naming the interpreter and worker script. The
-`fake_muelu_gptune_worker.py` script exercises the same protocol without a GPTune
+The backend is selected at runtime with `autotune.backend = worker` (the
+default when `autotune.worker.argv` is set) and requires an
+`autotune.worker.argv` array naming the interpreter and worker script. The
+`fake_muelu_tuning_worker.py` script exercises the same protocol without a GPTune
 import; `muelu_gptune_worker.py` is the GPTune-oriented worker entry point.
+
+The worker can be any executable that speaks the `muelu-tuning-worker`
+(version 1) protocol. Teuchos splits `Array(string)` values on commas, so `autotune` > `worker` >
+`argv` entries cannot contain commas.
 
 A known-good local configuration used during development was:
 
 ```bash
 -DMueLu_ENABLE_GPTUNE_PYTHON_DEMO=ON
--DMueLu_GPTUNE_PYTHONPATH=/scratch/malphil/tuner-ldrd/GPTune
+-DMueLu_AUTOTUNE_PYTHONPATH=/scratch/malphil/tuner-ldrd/GPTune
 -DPython3_EXECUTABLE=/scratch/malphil/tuner-ldrd/gptune-venv-313-test/bin/python
 ```
 
@@ -140,7 +145,7 @@ A few setup pitfalls are worth calling out:
   headers. Older system Python installations without `Python.h` can fail during
   install.
 - Avoid mixing a Python executable with site-packages from a different Python
-  version. Use a clean virtual environment and set `MueLu_GPTUNE_PYTHONPATH` to
+  version. Use a clean virtual environment and set `MueLu_AUTOTUNE_PYTHONPATH` to
   the GPTune checkout explicitly.
 
 ## Example local command sequence
@@ -152,7 +157,7 @@ cmake -S /scratch/malphil/tuner-ldrd/Trilinos \
   -B /scratch/malphil/tuner-ldrd/Trilinos/pr_build \
   -DTrilinos_ENABLE_MueLu=ON \
   -DMueLu_ENABLE_GPTUNE_PYTHON_DEMO=ON \
-  -DMueLu_GPTUNE_PYTHONPATH=/scratch/malphil/tuner-ldrd/GPTune \
+  -DMueLu_AUTOTUNE_PYTHONPATH=/scratch/malphil/tuner-ldrd/GPTune \
   -DPython3_EXECUTABLE=/scratch/malphil/tuner-ldrd/gptune-venv-313-test/bin/python
 
 cmake --build /scratch/malphil/tuner-ldrd/Trilinos/pr_build

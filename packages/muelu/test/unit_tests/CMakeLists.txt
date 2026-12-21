@@ -86,7 +86,7 @@ APPEND_SET(
   Utilities.cpp
   VariableContainer.cpp
   VariableDofLaplacianFactory.cpp
-  Tuning/GPTuneParameterList.cpp
+  Tuning/AutotuneParameterList.cpp
   MueLu_CoupledRBMFactory.cpp
   RigidBodyModeFactory.cpp
   ML2MueLuParameterTranslator.cpp
@@ -131,14 +131,14 @@ TRIBITS_COPY_FILES_TO_BINARY_DIR(
   DEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/TestMatrices
 )
 
-IF(${PACKAGE_NAME}_ENABLE_GPTUNE_PYTHON_WORKER)
+IF(${PACKAGE_NAME}_ENABLE_AUTOTUNE_WORKER)
   TRIBITS_COPY_FILES_TO_BINARY_DIR(
-    UnitTestsGPTuneWorker_cp
+    UnitTestsAutotuneWorker_cp
     SOURCE_DIR ${MueLu_SOURCE_DIR}/test/gptune
-    SOURCE_FILES fake_muelu_gptune_worker.py
+    SOURCE_FILES fake_muelu_tuning_worker.py
     DEST_DIR ${CMAKE_CURRENT_BINARY_DIR}
   )
-  ADD_DEFINITIONS(-DMUELU_GPTUNE_FAKE_WORKER="${MueLu_SOURCE_DIR}/test/gptune/fake_muelu_gptune_worker.py")
+  ADD_DEFINITIONS(-DMUELU_AUTOTUNE_FAKE_WORKER="${MueLu_SOURCE_DIR}/test/gptune/fake_muelu_tuning_worker.py")
 ENDIF()
 
 APPEND_SET(
