@@ -6,6 +6,7 @@ TRIBITS_COPY_FILES_TO_BINARY_DIR(
     diffusion_gptune_demo.py
     fake_muelu_tuning_worker.py
     muelu_gptune_worker.py
+    muelu_llm_worker.py
 )
 
 IF(Python3_EXECUTABLE)
@@ -36,6 +37,10 @@ IF(Python3_EXECUTABLE)
     # MueLu-owned tuning driven purely by the autotune sublist of an XML input.
     CONFIGURE_FILE(gptune_worker_poisson.xml.in
                    ${CMAKE_CURRENT_BINARY_DIR}/gptune_worker_poisson.xml @ONLY)
+    # Same problem with candidates proposed by an LLM.  Not registered as a
+    # test because it needs network access and API credentials.
+    CONFIGURE_FILE(llm_worker_poisson.xml.in
+                   ${CMAKE_CURRENT_BINARY_DIR}/llm_worker_poisson.xml @ONLY)
 
     # Open mode (no search space) driven by the deterministic fake worker.
     CONFIGURE_FILE(open_worker_poisson.xml.in

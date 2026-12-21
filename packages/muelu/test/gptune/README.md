@@ -260,6 +260,28 @@ and passes.  This skip behavior keeps GPTune as an optional runtime dependency
 for MueLu.  To turn missing GPTune imports into a hard failure while debugging,
 run `diffusion_gptune_demo.py` manually with `--require-gptune`.
 
+## Experimental: LLM-proposed candidates
+
+`muelu_llm_worker.py` speaks the same worker protocol but asks a Claude model
+for each candidate instead of running GPTune.  The model sees the search space,
+an optional problem description, and every measured result so far; proposals
+are validated and clamped to the search space before MueLu evaluates them.  It
+needs the `anthropic` Python package, network access, and API credentials
+(`ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`, optionally `ANTHROPIC_BASE_URL`).
+
+Select it through `gptune.worker.argv`, for example:
+
+```text
+{python3, /path/to/muelu_llm_worker.py, --effort, medium, --context, 2D Poisson; SPD; preconditioned CG.}
+```
+
+Options: `--model` (default `$MUELU_LLM_MODEL`, then `$ANTHROPIC_MODEL`, then
+`claude-opus-5-5`), `--effort`, `--context`/`--context-file`, and `--transcript`
+to save the conversation.  Teuchos splits `Array(string)` values on commas, so
+keep commas out of `--context` or use `--context-file`.  A configured example is
+`llm_worker_poisson.xml`; it is not registered as a CTest because it needs
+credentials.
+
 ## Dependency notes
 
 GPTune's Python dependencies include packages such as `GPy`, `autotune`,
