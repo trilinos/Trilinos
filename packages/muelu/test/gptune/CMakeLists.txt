@@ -41,6 +41,8 @@ IF(Python3_EXECUTABLE)
     # test because it needs network access and API credentials.
     CONFIGURE_FILE(llm_worker_poisson.xml.in
                    ${CMAKE_CURRENT_BINARY_DIR}/llm_worker_poisson.xml @ONLY)
+    CONFIGURE_FILE(llm_open_poisson.xml.in
+                   ${CMAKE_CURRENT_BINARY_DIR}/llm_open_poisson.xml @ONLY)
 
     # Open mode (no search space) driven by the deterministic fake worker.
     CONFIGURE_FILE(open_worker_poisson.xml.in

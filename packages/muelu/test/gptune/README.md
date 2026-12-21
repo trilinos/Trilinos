@@ -262,25 +262,40 @@ run `diffusion_gptune_demo.py` manually with `--require-gptune`.
 
 ## Experimental: LLM-proposed candidates
 
-`muelu_llm_worker.py` speaks the same worker protocol but asks a Claude model
-for each candidate instead of running GPTune.  The model sees the search space,
-an optional problem description, and every measured result so far; proposals
-are validated and clamped to the search space before MueLu evaluates them.  It
-needs the `anthropic` Python package, network access, and API credentials
+`muelu_llm_worker.py` speaks the worker protocol (version 2, both modes) but
+asks a Claude model for each candidate instead of running GPTune.  It needs the
+`anthropic` Python package, network access, and API credentials
 (`ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`, optionally `ANTHROPIC_BASE_URL`).
 
-Select it through `gptune.worker.argv`, for example:
+- **Declared mode:** the model proposes values for the declared search space as
+  schema-constrained JSON; proposals are validated and clamped to the space.
+- **Open mode:** the model sees the base deck, the problem facts, the allowed
+  and frozen lists, and documentation for the relevant MueLu parameters (a
+  curated subset of `doc/UsersGuide/masterList.xml`, plus notes on common
+  Ifpack2 smoother settings), and replies with a partial parameter list.  The
+  worker checks the JSON and the allowed/frozen lists itself and re-asks on a
+  bad reply; MueLu does the real validation, and its `invalid` messages and the
+  hierarchy statistics of each evaluated candidate go back to the model on the
+  next turn.
+
+Select it through `autotune.worker.argv`, for example:
 
 ```text
-{python3, /path/to/muelu_llm_worker.py, --effort, medium, --context, 2D Poisson; SPD; preconditioned CG.}
+{python3, /path/to/muelu_llm_worker.py, --effort, high, --transcript, run.json}
 ```
 
 Options: `--model` (default `$MUELU_LLM_MODEL`, then `$ANTHROPIC_MODEL`, then
-`claude-opus-5-5`), `--effort`, `--context`/`--context-file`, and `--transcript`
-to save the conversation.  Teuchos splits `Array(string)` values on commas, so
-keep commas out of `--context` or use `--context-file`.  A configured example is
-`llm_worker_poisson.xml`; it is not registered as a CTest because it needs
-credentials.
+`claude-opus-5-5`), `--effort`, `--context`/`--context-file` (extra problem
+description), `--master-list` (parameter documentation source), `--transcript`
+to save the conversation (keep it: LLM runs are not reproducible and `seed`
+does not control them), `--no-fallbacks` (the worker otherwise asks the API to
+retry a declined request on a fallback model), and `--replay FILE` (testing:
+take model replies from a JSON list instead of calling the API).  Teuchos
+splits `Array(string)` values on commas, so keep commas out of `--context` or
+use `--context-file`.  Configured examples are `llm_worker_poisson.xml`
+(declared) and `llm_open_poisson.xml` (open); they are not registered as CTests
+because they need credentials.  See "Open search mode" above for the privacy
+note: in open mode the deck and matrix statistics are sent to the model service.
 
 ## Dependency notes
 

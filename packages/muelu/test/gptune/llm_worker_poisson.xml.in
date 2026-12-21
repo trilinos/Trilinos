@@ -9,9 +9,8 @@
     <Parameter name="relaxation: damping factor" type="double" value="0.7"/>
   </ParameterList>
 
-  <ParameterList name="gptune">
+  <ParameterList name="autotune">
     <Parameter name="enabled" type="bool" value="true"/>
-    <Parameter name="backend" type="string" value="python"/>
     <Parameter name="objective" type="string" value="total time"/>
     <Parameter name="max evaluations" type="int" value="5"/>
     <ParameterList name="evaluation">
