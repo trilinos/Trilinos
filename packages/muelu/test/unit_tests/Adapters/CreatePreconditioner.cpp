@@ -7,6 +7,7 @@
 // *****************************************************************************
 // @HEADER
 
+#include <cstdio>
 #include <Teuchos_UnitTestHarness.hpp>
 #include <Teuchos_XMLParameterListHelpers.hpp>
 
@@ -481,6 +482,72 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneTuneOnlyR
   TEST_EQUALITY(result.bestParameterList.template get<int>("max levels"), 2);
 }
 
+TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneWriteTunedDeck, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
+#include "MueLu_UseShortNames.hpp"
+  MUELU_TESTING_SET_OSTREAM;
+  MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
+
+  using Teuchos::RCP;
+
+  Xpetra::UnderlyingLib lib = TestHelpers::Parameters::getLib();
+  if (lib != Xpetra::UseTpetra) {
+    TEUCHOS_TEST_FOR_EXCEPTION(true, MueLu::Exceptions::InvalidArgument, "Unknown Xpetra lib");
+  }
+
+  if (Teuchos::ScalarTraits<SC>::isComplex)
+    return;
+
+  typedef Tpetra::Operator<SC, LO, GO, NO> tpetra_operator_type;
+
+  GO nx = 125;
+  RCP<Matrix> Op = TestHelpers::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx, lib);
+  RCP<Tpetra::CrsMatrix<SC, LO, GO, NO> > tpA = toTpetra(Op);
+  auto comm = Op->getDomainMap()->getComm();
+
+  const std::string deckFile = "autotune_tuned_deck_" + Teuchos::ScalarTraits<SC>::name() + ".xml";
+  if (comm->getRank() == 0) std::remove(deckFile.c_str());
+
+  Teuchos::ParameterList params;
+  params.set("verbosity", "none");
+  params.set("max levels", 3);
+  params.set("coarse: max size", Teuchos::as<int>(100));
+  params.set("smoother: type", "RELAXATION");
+  params.sublist("smoother: params").set("relaxation: sweeps", 1);
+
+  auto& gt = params.sublist("autotune");
+  gt.set("enabled", true);
+  gt.set("mode", "tune-only");
+  gt.set("backend", "fixed");
+  gt.set("objective", "setup time");
+  gt.set("max evaluations", 1);
+  gt.set("write tuned deck", deckFile);
+  gt.sublist("evaluation").set("measure solve", false);
+  auto& search = gt.sublist("search space");
+  auto& sweeps = search.sublist("smoother: params||relaxation: sweeps");
+  sweeps.set("type", "integer");
+  sweeps.set("min", 1);
+  sweeps.set("max", 4);
+  sweeps.set("initial value", 3);
+
+  const auto spec = MueLu::Autotune::ParseAndValidateAutotuneList(params);
+  const auto baseParams = MueLu::Autotune::StripAutotuneSublist(params);
+  const auto result = MueLu::Autotune::RunStartupTuning<SC, LO, GO, NO>(Op, baseParams, params, spec);
+  TEST_EQUALITY(result.status, "success");
+  comm->barrier();
+
+  auto deck = Teuchos::getParametersFromXmlFile(deckFile);
+  TEST_ASSERT(!deck->isSublist("autotune"));
+  TEST_EQUALITY(deck->sublist("smoother: params").get<int>("relaxation: sweeps"), 3);
+  TEST_EQUALITY(deck->get<int>("max levels"), 3);
+
+  RCP<MueLu::TpetraOperator<SC, LO, GO, NO> > tH =
+      MueLu::CreateTpetraPreconditioner<SC, LO, GO, NO>(RCP<tpetra_operator_type>(tpA), *deck);
+  TEST_ASSERT(!tH.is_null());
+
+  comm->barrier();
+  if (comm->getRank() == 0) std::remove(deckFile.c_str());
+}
+
 #ifdef HAVE_MUELU_BELOS
 TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, CreatePreconditioner_AutotuneSolveTimeList, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
 #include "MueLu_UseShortNames.hpp"
@@ -550,6 +617,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, CreatePreconditioner_AutotuneSo
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, ReusePreconditioner2, Scalar, LO, GO, Node)                \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, CreatePreconditioner_AutotuneList, Scalar, LO, GO, Node)     \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, StartupTuning_AutotuneTuneOnlyResult, Scalar, LO, GO, Node)  \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, StartupTuning_AutotuneWriteTunedDeck, Scalar, LO, GO, Node) \
   MUELU_AUTOTUNE_SOLVE_ETI(Scalar, LO, GO, Node)
 
 #include <MueLu_ETI_4arg.hpp>

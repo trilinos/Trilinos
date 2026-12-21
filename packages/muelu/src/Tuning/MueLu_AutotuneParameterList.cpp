@@ -17,6 +17,7 @@
 #include <Teuchos_Array.hpp>
 #include <Teuchos_ParameterEntry.hpp>
 #include <Teuchos_TestForException.hpp>
+#include <Teuchos_XMLParameterListHelpers.hpp>
 
 #include "MueLu_MasterList.hpp"
 
@@ -299,6 +300,7 @@ ParsedSpec ParseAndValidateAutotuneList(const Teuchos::ParameterList& fullList) 
   spec.time_metric = getStringOrDefault("time metric", std::string("teuchos timer"));
   spec.history_db_path = getStringOrDefault("history db path", std::string(""));
   spec.history_key_policy = getStringOrDefault("history key policy", std::string("auto"));
+  spec.write_tuned_deck = getStringOrDefault("write tuned deck", std::string(""));
 
   TEUCHOS_TEST_FOR_EXCEPTION(spec.max_evaluations < 1, std::runtime_error,
                              "autotune.max evaluations must be >= 1");
@@ -570,6 +572,17 @@ void WriteResultsToParameterList(Teuchos::ParameterList& fullList,
   if (gt.get("set best parameters on output", false)) {
     ApplyCandidateToParameterList(best, fullList);
   }
+}
+
+void WriteTunedDeck(const Teuchos::ParameterList& bestParameterList,
+                    const std::string& filename) {
+  // bestParameterList is the base deck (non-serializable data already
+  // extracted, autotune stripped) plus the best candidate; strip again
+  // defensively so the file is always a plain MueLu deck.
+  Teuchos::ParameterList deck(bestParameterList);
+  if (deck.isSublist("autotune")) deck.remove("autotune");
+  if (deck.isSublist("user data")) deck.remove("user data");
+  Teuchos::writeParameterListToXmlFile(deck, filename);
 }
 
 void WriteResultsToParameterList(Teuchos::ParameterList& fullList,

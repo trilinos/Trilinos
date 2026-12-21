@@ -89,6 +89,15 @@ RunStartupTuning(const Teuchos::RCP<Xpetra::Matrix<Scalar, LocalOrdinal, GlobalO
     if (result.message.empty()) {
       result.message = "MueLu startup tuning selected the best evaluated candidate.";
     }
+    if (!spec.write_tuned_deck.empty() && op->getDomainMap()->getComm()->getRank() == 0) {
+      // Only rank 0 writes; record errors instead of throwing so ranks stay in step.
+      try {
+        WriteTunedDeck(result.bestParameterList, spec.write_tuned_deck);
+        result.message += " Wrote tuned deck to '" + spec.write_tuned_deck + "'.";
+      } catch (const std::exception& exc) {
+        result.message += " Failed to write tuned deck to '" + spec.write_tuned_deck + "': " + exc.what();
+      }
+    }
   } else {
     result.bestCandidate = summary.bestCandidate;
     result.bestObjective = summary.bestObjective;
@@ -96,6 +105,9 @@ RunStartupTuning(const Teuchos::RCP<Xpetra::Matrix<Scalar, LocalOrdinal, GlobalO
     if (result.hasBestCandidate) {
       result.bestParameterList = baseParams;
       ApplyCandidateToParameterList(result.bestCandidate, result.bestParameterList);
+    }
+    if (!spec.write_tuned_deck.empty()) {
+      result.message += " No candidate succeeded; tuned deck '" + spec.write_tuned_deck + "' not written.";
     }
   }
 

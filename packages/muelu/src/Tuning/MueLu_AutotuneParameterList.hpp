@@ -134,6 +134,7 @@ struct ParsedSpec {
   bool verbose = false;
   bool set_best_parameters_on_output = false;
   bool allow_override_of_fixed_params = false;
+  std::string write_tuned_deck;
 
   int reuse_count = 1;
   double failure_penalty = 1.0e100;
@@ -178,6 +179,11 @@ void WriteResultsToParameterList(Teuchos::ParameterList& fullList,
                                  int evaluationsPerformed,
                                  const std::string& status,
                                  const std::string& message);
+
+//! Write the tuned parameter list as plain MueLu XML, without the autotune
+//! sublist or non-serializable entries. Throws on failure.
+void WriteTunedDeck(const Teuchos::ParameterList& bestParameterList,
+                    const std::string& filename);
 
 void WriteResultsToParameterList(Teuchos::ParameterList& fullList,
                                  const TuningRunSummary& summary,

@@ -80,6 +80,13 @@ iteration-count objective); with the worker option enabled it is run by the
 `AutotuneWorkerXMLPoisson` test on two ranks.  Parameters with `active if`
 clauses are always sent to GPTune as active.
 
+Set `autotune` > `write tuned deck` to a filename to have rank 0 write the best
+parameter list as a plain MueLu XML deck after tuning (the base deck plus the
+best candidate, with the `autotune` sublist and non-serializable entries such as
+`user data` removed).  That deck can be passed to MueLu directly without
+re-tuning.  If no candidate succeeds, nothing is written and the result message
+says so.  The default (empty) writes nothing.
+
 A known-good local configuration used during development was:
 
 ```bash
