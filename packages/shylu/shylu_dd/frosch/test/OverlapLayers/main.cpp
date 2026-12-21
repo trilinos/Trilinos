@@ -314,6 +314,19 @@ namespace {
         return adj;
     }
 
+    // Band of half-width b: row i is coupled to rows i-b,...,i+b
+    Adjacency bandAdjacency(GO n,
+                            GO b)
+    {
+        Adjacency adj;
+        for (GO i=0; i<n; i++) {
+            std::vector<GO> cols;
+            for (GO j=std::max<GO>(0,i-b); j<=std::min<GO>(n-1,i+b); j++) cols.push_back(j);
+            adj[i] = cols;
+        }
+        return adj;
+    }
+
     Adjacency grid2DAdjacency(GO nx,
                               GO ny)
     {
@@ -448,20 +461,22 @@ namespace {
         return runGraphCase("gapped GIDs 2^33+3i, round-robin",graph,graph->getRowMap(),std::vector<int>(ks,ks+4));
     }
 
-    // 7: long chain, many layers
+    // 7: banded graph, the set grows far beyond the hash map's initial capacity (rehash).
+    // Each layer adds about 2*b GIDs, so few layers (= few communication rounds) are needed.
     bool caseRehash(RCP<const Comm<int> > comm)
     {
         const GO n = 2000;
+        const GO b = 50;
         std::vector<GO> rows = contiguousRows(n,comm);
-        ConstXGraphPtr graph = buildGraph(rows,chainAdjacency(n),comm);
-        int ks[] = {200};
-        bool ok = runGraphCase("chain 2000 rows",graph,graph->getRowMap(),std::vector<int>(ks,ks+1));
+        ConstXGraphPtr graph = buildGraph(rows,bandAdjacency(n,b),comm);
+        int ks[] = {10};
+        bool ok = runGraphCase("band 2000 rows, half-width 50",graph,graph->getRowMap(),std::vector<int>(ks,ks+1));
 
-        // Start from one GID per rank so that the set grows from 1 to ~1400 local GIDs
+        // Start from one GID per rank so that the set grows from 1 to ~1500 GIDs
         std::vector<GO> start;
         if (rows.size()>0) start.push_back(rows[rows.size()/2]);
-        int ksSingle[] = {200,700};
-        ok = runGraphCase("chain 2000 rows, one start GID per rank",graph,buildMap(start,comm),std::vector<int>(ksSingle,ksSingle+2)) && ok;
+        int ksSingle[] = {20};
+        ok = runGraphCase("band 2000 rows, half-width 50, one start GID per rank",graph,buildMap(start,comm),std::vector<int>(ksSingle,ksSingle+1)) && ok;
         return ok;
     }
 
