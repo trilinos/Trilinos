@@ -59,6 +59,7 @@ sys.stdout = sys.stderr
 
 PROTOCOL = "muelu-tuning-worker"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+EPHEMERAL = {"type": "ephemeral"}
 DEFAULT_MASTER_LIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "doc", "UsersGuide", "masterList.xml")
 
 DECLARED_SYSTEM_PROMPT = """\
@@ -187,6 +188,19 @@ class ModelClient:
     def user(self, text):
         self.messages.append({"role": "user", "content": text})
 
+    def _with_breakpoint(self):
+        """The conversation with a cache breakpoint on the newest user message.
+
+        Explicit breakpoints rather than top-level automatic caching: some
+        routes (e.g. Bedrock through a proxy) ignore the top-level form.  Each
+        turn reads the prefix cached by the previous turn's breakpoint.
+        """
+        messages = list(self.messages)
+        last = messages[-1]
+        if last["role"] == "user" and isinstance(last["content"], str):
+            messages[-1] = {"role": "user", "content": [{"type": "text", "text": last["content"], "cache_control": EPHEMERAL}]}
+        return messages
+
     def ask(self, schema=None):
         """Send the conversation, append the reply, and return its text."""
         if self.replay is not None:
@@ -202,10 +216,9 @@ class ModelClient:
         request = dict(
             model=self.model,
             max_tokens=16000,
-            system=self.system,
-            cache_control={"type": "ephemeral"},
+            system=[{"type": "text", "text": self.system, "cache_control": EPHEMERAL}],
             output_config=output_config,
-            messages=self.messages,
+            messages=self._with_breakpoint(),
         )
         if self.fallbacks:
             # On a policy decline the API re-runs the request on a fallback
