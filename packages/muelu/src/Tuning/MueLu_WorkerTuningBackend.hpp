@@ -30,6 +30,8 @@ class WorkerTuningBackend : public TuningBackend {
   explicit WorkerTuningBackend(const Teuchos::RCP<const Teuchos::Comm<int>>& comm = Teuchos::null)
     : comm_(comm) {}
 
+  void setProblemFacts(const ProblemFacts& facts) override { facts_ = facts; }
+
   void initialize(const ParsedSpec& spec,
                   const Teuchos::ParameterList& baseParams) override;
 
@@ -53,6 +55,8 @@ class WorkerTuningBackend : public TuningBackend {
   Teuchos::RCP<const Teuchos::Comm<int>> comm_;
 
   ParsedSpec spec_;
+  Teuchos::ParameterList baseParams_;
+  ProblemFacts facts_;
   Process worker_;
   bool running_ = false;
   bool haveSummary_ = false;

@@ -9,6 +9,7 @@
 
 #include "MueLu_WorkerTuningBackend.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 
 #include <Teuchos_CommHelpers.hpp>
@@ -18,11 +19,12 @@ namespace MueLu {
 namespace Autotune {
 
 void WorkerTuningBackend::initialize(const ParsedSpec& spec,
-                                           const Teuchos::ParameterList& /* baseParams */) {
+                                     const Teuchos::ParameterList& baseParams) {
   TEUCHOS_TEST_FOR_EXCEPTION(spec.worker.argv.empty(), std::runtime_error,
                              "MueLu autotune worker backend requires autotune.worker.argv");
 
   spec_ = spec;
+  baseParams_ = baseParams;
   summary_ = BackendSummary{};
   summary_.status = "running";
   summary_.message = "Tuning worker is running.";
@@ -30,14 +32,25 @@ void WorkerTuningBackend::initialize(const ParsedSpec& spec,
 
   const auto readyLine = onRoot([this]() {
     worker_.start(spec_.worker.argv);
-    worker_.writeLine(BuildWorkerInitMessage(spec_));
+    worker_.writeLine(BuildWorkerInitMessage(spec_, baseParams_, facts_));
     return worker_.readLine(spec_.worker.startup_timeout_seconds);
   });
   running_ = true;
 
-  const auto ready = ParseWorkerMessage(readyLine, spec_);
+  const auto ready = ParseWorkerMessage(readyLine, spec_, &baseParams_);
   TEUCHOS_TEST_FOR_EXCEPTION(ready.type != "ready", std::runtime_error,
                              "Expected tuning worker 'ready' message but received '" << ready.type << "'");
+
+  // A version 1 'ready' (no 'modes') means declared mode only.
+  const std::string mode = ModeName(spec_.search_mode);
+  const bool supported   = ready.hasModes ? std::find(ready.modes.begin(), ready.modes.end(), mode) != ready.modes.end()
+                                          : spec_.search_mode == SearchMode::Declared;
+  if (!supported) {
+    std::string message = "The tuning worker does not support autotune " + mode + " mode";
+    if (!ready.hasModes) message += " (its 'ready' message lists no 'modes', so it is a declared-mode-only version 1 worker)";
+    if (spec_.search_mode == SearchMode::Open) message += "; declare a 'search space' or use a worker that supports open mode";
+    TEUCHOS_TEST_FOR_EXCEPTION(true, std::runtime_error, message);
+  }
 }
 
 bool WorkerTuningBackend::isRoot() const {
@@ -71,7 +84,7 @@ std::string WorkerTuningBackend::onRoot(const std::function<std::string()>& acti
 
 WorkerMessage WorkerTuningBackend::readWorkerMessage() {
   return ParseWorkerMessage(onRoot([this]() { return worker_.readLine(spec_.worker.request_timeout_seconds); }),
-                            spec_);
+                            spec_, &baseParams_);
 }
 
 CandidateRequest WorkerTuningBackend::ask() {
@@ -86,6 +99,8 @@ CandidateRequest WorkerTuningBackend::ask() {
     request.hasCandidate = true;
     request.candidateId = message.candidateId;
     request.candidate = message.candidate;
+    request.invalid = message.candidateInvalid;
+    request.invalidReason = message.invalidReason;
     return request;
   }
 
@@ -118,7 +133,7 @@ void WorkerTuningBackend::tell(const std::string& candidateId,
                                      const EvaluationResult& result) {
   TEUCHOS_TEST_FOR_EXCEPTION(!running_, std::runtime_error,
                              "Cannot tell tuning worker before it is running");
-  const auto message = BuildWorkerTellMessage(candidateId, candidate, result);
+  const auto message = BuildWorkerTellMessage(candidateId, candidate, result, spec_.search_mode);
   onRoot([this, &message]() {
     worker_.writeLine(message);
     return std::string();

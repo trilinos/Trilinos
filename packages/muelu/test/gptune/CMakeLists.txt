@@ -37,6 +37,22 @@ IF(Python3_EXECUTABLE)
     CONFIGURE_FILE(gptune_worker_poisson.xml.in
                    ${CMAKE_CURRENT_BINARY_DIR}/gptune_worker_poisson.xml @ONLY)
 
+    # Open mode (no search space) driven by the deterministic fake worker.
+    CONFIGURE_FILE(open_worker_poisson.xml.in
+                   ${CMAKE_CURRENT_BINARY_DIR}/open_worker_poisson.xml @ONLY)
+    FOREACH(NP 1 2)
+      TRIBITS_ADD_TEST(
+        Driver
+        NAME AutotuneOpenModeFakeWorker
+        DIRECTORY ../scaling
+        ARGS "--xml=open_worker_poisson.xml --matrixType=Laplace2D --nx=60 --ny=60"
+        NUM_MPI_PROCS ${NP}
+        COMM serial mpi
+        PASS_REGULAR_EXPRESSION "FAKE_OPEN_SCRIPT_OK"
+        FAIL_REGULAR_EXPRESSION "FAKE_OPEN_SCRIPT_MISMATCH"
+      )
+    ENDFOREACH()
+
     TRIBITS_ADD_TEST(
       Driver
       NAME AutotuneWorkerXMLPoisson

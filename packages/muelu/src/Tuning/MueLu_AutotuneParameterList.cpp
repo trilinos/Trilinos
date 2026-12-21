@@ -10,6 +10,8 @@
 #include "MueLu_AutotuneParameterList.hpp"
 #include "MueLu_TuningTypes.hpp"
 
+#include <algorithm>
+#include <regex>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -18,6 +20,8 @@
 #include <Teuchos_ParameterEntry.hpp>
 #include <Teuchos_TestForException.hpp>
 #include <Teuchos_XMLParameterListHelpers.hpp>
+
+#include <Ifpack2_Parameters.hpp>
 
 #include "MueLu_MasterList.hpp"
 
@@ -256,7 +260,129 @@ bool isKnownMueLuKey(const std::string& key) {
   }
 }
 
+bool startsWith(const std::string& s, const std::string& prefix) {
+  return s.compare(0, prefix.size(), prefix) == 0;
+}
+
+// Set or read the value types a candidate may hold.
+bool setSupportedValue(Teuchos::ParameterList& list, const std::string& name, const Teuchos::any& value) {
+  if (value.type() == typeid(std::string)) {
+    list.set(name, Teuchos::any_cast<std::string>(value));
+  } else if (value.type() == typeid(int)) {
+    list.set(name, Teuchos::any_cast<int>(value));
+  } else if (value.type() == typeid(double)) {
+    list.set(name, Teuchos::any_cast<double>(value));
+  } else if (value.type() == typeid(bool)) {
+    list.set(name, Teuchos::any_cast<bool>(value));
+  } else if (value.type() == typeid(Teuchos::Array<int>)) {
+    list.set(name, Teuchos::any_cast<Teuchos::Array<int>>(value));
+  } else if (value.type() == typeid(Teuchos::Array<double>)) {
+    list.set(name, Teuchos::any_cast<Teuchos::Array<double>>(value));
+  } else if (value.type() == typeid(Teuchos::Array<std::string>)) {
+    list.set(name, Teuchos::any_cast<Teuchos::Array<std::string>>(value));
+  } else {
+    return false;
+  }
+  return true;
+}
+
+bool getSupportedValue(const Teuchos::ParameterEntry& entry, Teuchos::any& value) {
+  if (entry.isType<std::string>()) {
+    value = Teuchos::getValue<std::string>(entry);
+  } else if (entry.isType<int>()) {
+    value = Teuchos::getValue<int>(entry);
+  } else if (entry.isType<double>()) {
+    value = Teuchos::getValue<double>(entry);
+  } else if (entry.isType<bool>()) {
+    value = Teuchos::getValue<bool>(entry);
+  } else if (entry.isType<Teuchos::Array<int>>()) {
+    value = Teuchos::getValue<Teuchos::Array<int>>(entry);
+  } else if (entry.isType<Teuchos::Array<double>>()) {
+    value = Teuchos::getValue<Teuchos::Array<double>>(entry);
+  } else if (entry.isType<Teuchos::Array<std::string>>()) {
+    value = Teuchos::getValue<Teuchos::Array<std::string>>(entry);
+  } else {
+    return false;
+  }
+  return true;
+}
+
+OpenValueType entryType(const Teuchos::ParameterEntry& entry) {
+  if (entry.isList()) return OpenValueType::Sublist;
+  if (entry.isType<std::string>()) return OpenValueType::String;
+  if (entry.isType<int>()) return OpenValueType::Int;
+  if (entry.isType<double>()) return OpenValueType::Double;
+  if (entry.isType<bool>()) return OpenValueType::Bool;
+  if (entry.isType<Teuchos::Array<int>>()) return OpenValueType::ArrayInt;
+  if (entry.isType<Teuchos::Array<double>>()) return OpenValueType::ArrayDouble;
+  if (entry.isType<Teuchos::Array<std::string>>()) return OpenValueType::ArrayString;
+  return OpenValueType::Unknown;
+}
+
+const Teuchos::ParameterList& ifpack2ValidParameters() {
+  static const Teuchos::ParameterList list = []() {
+    Teuchos::ParameterList l;
+    Ifpack2::getValidParameters(l);
+    return l;
+  }();
+  return list;
+}
+
+const Teuchos::ParameterEntry* findEntryByPath(const Teuchos::ParameterList& params,
+                                               const std::vector<std::string>& parts) {
+  const Teuchos::ParameterList* activeList = &params;
+  for (std::size_t i = 0; i + 1 < parts.size(); ++i) {
+    if (!activeList->isSublist(parts[i])) return nullptr;
+    activeList = &activeList->sublist(parts[i]);
+  }
+  return activeList->getEntryPtr(parts.back());
+}
+
+bool isKnownOpenModeName(const std::string& name) {
+  return MueLu::MasterList::List()->isParameter(name) ||
+         ifpack2ValidParameters().isParameter(name);
+}
+
+std::size_t levenshtein(const std::string& a, const std::string& b) {
+  std::vector<std::size_t> prev(b.size() + 1), cur(b.size() + 1);
+  for (std::size_t j = 0; j <= b.size(); ++j) prev[j] = j;
+  for (std::size_t i = 1; i <= a.size(); ++i) {
+    cur[0] = i;
+    for (std::size_t j = 1; j <= b.size(); ++j) {
+      const std::size_t sub = prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1);
+      cur[j]                = std::min({prev[j] + 1, cur[j - 1] + 1, sub});
+    }
+    std::swap(prev, cur);
+  }
+  return prev[b.size()];
+}
+
+std::vector<std::string> parsePatternList(const Teuchos::ParameterList& gt, const std::string& name) {
+  std::vector<std::string> out;
+  if (!gt.isParameter(name)) return out;
+  const auto values = gt.get<Teuchos::Array<std::string>>(name);
+  for (const auto& v : values) {
+    TEUCHOS_TEST_FOR_EXCEPTION(v.empty() || v == "*", std::runtime_error,
+                               "autotune." + name + " entries must be non-empty and not just '*'");
+    // A plain name (no wildcard, no path) must be a real parameter name;
+    // otherwise a typo would silently match nothing.
+    const bool plain = v.back() != '*' && v.find("||") == std::string::npos;
+    if (plain && !isKnownOpenModeName(v)) {
+      const auto suggestion = SuggestMueLuParameter(v);
+      TEUCHOS_TEST_FOR_EXCEPTION(true, std::runtime_error,
+                                 "Unknown parameter '" + v + "' in autotune." + name +
+                                     (suggestion.empty() ? std::string() : "; did you mean '" + suggestion + "'?"));
+    }
+    out.push_back(v);
+  }
+  return out;
+}
+
 }  // namespace
+
+std::ostream& operator<<(std::ostream& os, const RemoveParameter&) {
+  return os << "<remove>";
+}
 
 ParsedSpec ParseAndValidateAutotuneList(const Teuchos::ParameterList& fullList) {
   TEUCHOS_TEST_FOR_EXCEPTION(!fullList.isSublist("autotune"), std::runtime_error,
@@ -385,38 +511,75 @@ ParsedSpec ParseAndValidateAutotuneList(const Teuchos::ParameterList& fullList) 
   // Default to the worker backend when a worker command is given.
   spec.backend = parseBackend(getStringOrDefault("backend", spec.worker.argv.empty() ? std::string("fixed") : std::string("worker")));
 
-  TEUCHOS_TEST_FOR_EXCEPTION(!gt.isSublist("search space"), std::runtime_error,
-                             "autotune requires sublist 'search space'");
+  spec.max_seconds_per_candidate = getDoubleOrDefault("max seconds per candidate", 0.0);
+  TEUCHOS_TEST_FOR_EXCEPTION(spec.max_seconds_per_candidate < 0.0, std::runtime_error,
+                             "autotune.max seconds per candidate must be >= 0 (0 = no limit)");
 
-  const auto& ss = gt.sublist("search space");
-  std::set<std::string> seen;
+  // Mode selection: a declared search space means declared mode; otherwise
+  // the worker proposes parameters itself (open mode).  One mode per deck.
+  const bool hasSearchSpace = gt.isSublist("search space");
+  const bool hasOpenKeys    = gt.isParameter("allowed parameters") ||
+                           gt.isParameter("frozen parameters") ||
+                           gt.isParameter("problem description");
+  TEUCHOS_TEST_FOR_EXCEPTION(hasSearchSpace && hasOpenKeys, std::runtime_error,
+                             "autotune: 'search space' (declared mode) cannot be combined with "
+                             "'allowed parameters', 'frozen parameters' or 'problem description' "
+                             "(open mode). Use one mode per deck.");
+  spec.search_mode = hasSearchSpace ? SearchMode::Declared : SearchMode::Open;
 
-  for (auto it = ss.begin(); it != ss.end(); ++it) {
-    const std::string key = ss.name(it);
+  if (spec.search_mode == SearchMode::Open) {
+    TEUCHOS_TEST_FOR_EXCEPTION(spec.backend != Backend::Worker, std::runtime_error,
+                               "autotune without a 'search space' runs in open mode, which needs a "
+                               "worker (set autotune.worker.argv)");
+    TEUCHOS_TEST_FOR_EXCEPTION(fullList.isSublist("Hierarchy") || fullList.isSublist("Factories") ||
+                                   fullList.isParameter("MueLu preconditioner") ||
+                                   fullList.isParameter("xml parameter file"),
+                               std::runtime_error,
+                               "autotune open mode supports only MueLu's simple parameter-list syntax; "
+                               "this deck uses the advanced factory syntax, a facade or an external XML file. "
+                               "Declare a 'search space' instead.");
+    TEUCHOS_TEST_FOR_EXCEPTION(fullList.isParameter("parameterlist: syntax") &&
+                                   fullList.isType<std::string>("parameterlist: syntax") &&
+                                   fullList.get<std::string>("parameterlist: syntax") == "ml",
+                               std::runtime_error,
+                               "autotune open mode does not support 'parameterlist: syntax' = 'ml'");
 
-    TEUCHOS_TEST_FOR_EXCEPTION(!ss.isSublist(key), std::runtime_error,
-                               "Each autotune.search space entry must be a sublist: '" + key + "'");
-    TEUCHOS_TEST_FOR_EXCEPTION(!seen.insert(key).second, std::runtime_error,
-                               "Duplicate search-space key '" + key + "'");
-    TEUCHOS_TEST_FOR_EXCEPTION(!isKnownMueLuKey(key), std::runtime_error,
-                               "Unknown MueLu parameter in autotune.search space: '" + key + "'");
-
-    spec.search_parameters.push_back(parseSearchParameter(key, ss.sublist(key)));
+    spec.problem_description = getStringOrDefault("problem description", std::string(""));
+    spec.allowed_parameters  = parsePatternList(gt, "allowed parameters");
+    spec.frozen_parameters   = parsePatternList(gt, "frozen parameters");
   }
 
-  TEUCHOS_TEST_FOR_EXCEPTION(spec.search_parameters.empty(), std::runtime_error,
-                             "autotune.search space must contain at least one parameter");
+  if (spec.search_mode == SearchMode::Declared) {
+    const auto& ss = gt.sublist("search space");
+    std::set<std::string> seen;
 
-  std::set<std::string> tunedNames;
-  for (const auto& p : spec.search_parameters)
-    tunedNames.insert(p.muelu_key);
+    for (auto it = ss.begin(); it != ss.end(); ++it) {
+      const std::string key = ss.name(it);
 
-  for (const auto& p : spec.search_parameters) {
-    for (const auto& c : p.active_if) {
-      TEUCHOS_TEST_FOR_EXCEPTION(!tunedNames.count(c.parameter_name), std::runtime_error,
-                                 "Parameter '" + p.muelu_key +
-                                     "' has active-if reference to unknown tuned parameter '" +
-                                     c.parameter_name + "'");
+      TEUCHOS_TEST_FOR_EXCEPTION(!ss.isSublist(key), std::runtime_error,
+                                 "Each autotune.search space entry must be a sublist: '" + key + "'");
+      TEUCHOS_TEST_FOR_EXCEPTION(!seen.insert(key).second, std::runtime_error,
+                                 "Duplicate search-space key '" + key + "'");
+      TEUCHOS_TEST_FOR_EXCEPTION(!isKnownMueLuKey(key), std::runtime_error,
+                                 "Unknown MueLu parameter in autotune.search space: '" + key + "'");
+
+      spec.search_parameters.push_back(parseSearchParameter(key, ss.sublist(key)));
+    }
+
+    TEUCHOS_TEST_FOR_EXCEPTION(spec.search_parameters.empty(), std::runtime_error,
+                               "autotune.search space must contain at least one parameter");
+
+    std::set<std::string> tunedNames;
+    for (const auto& p : spec.search_parameters)
+      tunedNames.insert(p.muelu_key);
+
+    for (const auto& p : spec.search_parameters) {
+      for (const auto& c : p.active_if) {
+        TEUCHOS_TEST_FOR_EXCEPTION(!tunedNames.count(c.parameter_name), std::runtime_error,
+                                   "Parameter '" + p.muelu_key +
+                                       "' has active-if reference to unknown tuned parameter '" +
+                                       c.parameter_name + "'");
+      }
     }
   }
 
@@ -476,19 +639,9 @@ bool GetAnyParameterByPath(const Teuchos::ParameterList& params,
   const auto& leaf = parts.back();
   if (!activeList->isParameter(leaf)) return false;
 
-  const auto& entry = activeList->getEntry(leaf);
-  if (entry.isType<std::string>()) {
-    value = activeList->get<std::string>(leaf);
-  } else if (entry.isType<int>()) {
-    value = activeList->get<int>(leaf);
-  } else if (entry.isType<double>()) {
-    value = activeList->get<double>(leaf);
-  } else if (entry.isType<bool>()) {
-    value = activeList->get<bool>(leaf);
-  } else {
+  if (!getSupportedValue(activeList->getEntry(leaf), value)) {
     throw std::runtime_error("Unsupported base ParameterList type for autotune key '" + key + "'");
   }
-
   return true;
 }
 
@@ -505,24 +658,161 @@ void SetAnyParameterByPath(Teuchos::ParameterList& params,
   }
 
   const auto& leaf = parts.back();
-  if (value.type() == typeid(std::string)) {
-    activeList->set(leaf, Teuchos::any_cast<std::string>(value));
-  } else if (value.type() == typeid(int)) {
-    activeList->set(leaf, Teuchos::any_cast<int>(value));
-  } else if (value.type() == typeid(double)) {
-    activeList->set(leaf, Teuchos::any_cast<double>(value));
-  } else if (value.type() == typeid(bool)) {
-    activeList->set(leaf, Teuchos::any_cast<bool>(value));
-  } else {
+  if (IsRemoval(value)) {
+    if (activeList->isParameter(leaf)) activeList->remove(leaf);
+    return;
+  }
+  if (!setSupportedValue(*activeList, leaf, value)) {
     throw std::runtime_error("Unsupported candidate value type for '" + key + "'");
   }
 }
 
+namespace {
+
+void removeParameterByPath(Teuchos::ParameterList& params, const std::string& key) {
+  const auto parts = SplitParameterPath(key);
+  Teuchos::ParameterList* activeList = &params;
+  for (std::size_t i = 0; i + 1 < parts.size(); ++i) {
+    if (!activeList->isSublist(parts[i])) return;
+    activeList = &activeList->sublist(parts[i]);
+  }
+  if (activeList->isParameter(parts.back())) activeList->remove(parts.back());
+}
+
+}  // namespace
+
 void ApplyCandidateToParameterList(const Candidate& candidate,
                                    Teuchos::ParameterList& params) {
   for (const auto& kv : candidate) {
-    SetAnyParameterByPath(params, kv.first, kv.second);
+    if (IsRemoval(kv.second)) removeParameterByPath(params, kv.first);
   }
+  for (const auto& kv : candidate) {
+    if (!IsRemoval(kv.second)) SetAnyParameterByPath(params, kv.first, kv.second);
+  }
+}
+
+const std::vector<std::string>& AlwaysFrozenParameters() {
+  // Output, diagnostics, problem properties and syntax switches.  None of
+  // these changes the preconditioner in a way worth tuning, and several write
+  // files or change how the rest of the deck is read.
+  static const std::vector<std::string> keys = {
+      "autotune",
+      "user data",
+      "verbosity",
+      "output filename",
+      "print initial parameters",
+      "print unused parameters",
+      "export data",
+      "xml parameter file",
+      "parameterlist: syntax",
+      "hierarchy label",
+      "number of equations",
+      "use external multigrid package",
+      "amgx:params",
+      "Hierarchy",
+      "Factories",
+      "MueLu preconditioner",
+      "level *",
+      "aggregation: export visualization data",
+      "aggregation: output filename",
+      "aggregation: output file: *",
+      "aggregate qualities: file output",
+      "aggregate qualities: file base",
+      "repartition: print partition distribution",
+      "maxwell1: dump matrices",
+      "refmaxwell: dump matrices",
+      "debug: graph level",
+      "synchronize factory timers",
+      "kokkos tuning: muelu parameter mapping"};
+  return keys;
+}
+
+std::vector<std::string> EffectiveFrozenParameters(const ParsedSpec& spec) {
+  std::vector<std::string> out = AlwaysFrozenParameters();
+  for (const auto& p : spec.frozen_parameters) {
+    if (std::find(out.begin(), out.end(), p) == out.end()) out.push_back(p);
+  }
+  return out;
+}
+
+bool MatchesParameterPattern(const std::string& pattern, const std::string& path) {
+  if (pattern.empty()) return false;
+  const std::string leaf = leafParameterName(path);
+  if (pattern.back() == '*') {
+    const std::string prefix = pattern.substr(0, pattern.size() - 1);
+    return startsWith(path, prefix) || startsWith(leaf, prefix);
+  }
+  return path == pattern || leaf == pattern || startsWith(path, pattern + "||");
+}
+
+std::string CheckCandidatePermissions(const Candidate& candidate,
+                                      const ParsedSpec& spec) {
+  const auto frozen = EffectiveFrozenParameters(spec);
+  for (const auto& kv : candidate) {
+    const auto& path = kv.first;
+    for (const auto& pattern : frozen) {
+      if (MatchesParameterPattern(pattern, path)) {
+        return "Parameter '" + path + "' is frozen (matches frozen entry '" + pattern + "')";
+      }
+    }
+    if (!spec.allowed_parameters.empty()) {
+      const bool allowed = std::any_of(spec.allowed_parameters.begin(), spec.allowed_parameters.end(),
+                                       [&path](const std::string& pattern) { return MatchesParameterPattern(pattern, path); });
+      if (!allowed) {
+        return "Parameter '" + path + "' is not in 'allowed parameters'";
+      }
+    }
+  }
+  return std::string();
+}
+
+OpenValueType ResolveOpenParameterType(const std::string& path,
+                                       const Teuchos::ParameterList& baseParams,
+                                       bool& found) {
+  const auto parts = SplitParameterPath(path);
+  found = false;
+  if (parts.empty() || parts.front().empty()) return OpenValueType::Unknown;
+
+  // The first component is always a MueLu parameter.
+  const auto* masterEntry = MueLu::MasterList::List()->getEntryPtr(parts.front());
+  if (masterEntry == nullptr) return OpenValueType::Unknown;
+  found = true;
+  if (parts.size() == 1) return entryType(*masterEntry);
+  if (!masterEntry->isList()) return entryType(*masterEntry);
+
+  // Inside a sublist (smoother/coarse params etc.) MueLu does not validate;
+  // the contents belong to Ifpack2, Amesos2 and friends.
+  if (const auto* baseEntry = findEntryByPath(baseParams, parts)) {
+    const auto t = entryType(*baseEntry);
+    if (t != OpenValueType::Unknown) return t;
+  }
+  if (const auto* ifpackEntry = ifpack2ValidParameters().getEntryPtr(parts.back())) {
+    return entryType(*ifpackEntry);
+  }
+  return OpenValueType::Unknown;
+}
+
+std::string SuggestMueLuParameter(const std::string& name) {
+  const auto& master = *MueLu::MasterList::List();
+  std::string best;
+  std::size_t bestScore = std::string::npos;
+  for (auto it = master.begin(); it != master.end(); ++it) {
+    const auto score = levenshtein(name, master.name(it));
+    if (score < bestScore) {
+      bestScore = score;
+      best      = master.name(it);
+    }
+  }
+  const std::size_t limit = std::max<std::size_t>(3, name.size() / 4);
+  return bestScore <= limit ? best : std::string();
+}
+
+std::string StaleParamsSublistForTypeKey(const std::string& key) {
+  if (key == "smoother: type") return "smoother: params";
+  if (key == "smoother: pre type") return "smoother: pre params";
+  if (key == "smoother: post type") return "smoother: post params";
+  if (key == "coarse: type") return "coarse: params";
+  return std::string();
 }
 
 bool IsActive(const SearchParameter& param,
@@ -538,17 +828,10 @@ bool IsActive(const SearchParameter& param,
 void WriteCandidateToParameterList(const Candidate& candidate,
                                    Teuchos::ParameterList& out) {
   for (const auto& kv : candidate) {
-    const auto& key = kv.first;
-    const auto& value = kv.second;
-
-    if (value.type() == typeid(std::string)) {
-      out.set(key, Teuchos::any_cast<std::string>(value));
-    } else if (value.type() == typeid(int)) {
-      out.set(key, Teuchos::any_cast<int>(value));
-    } else if (value.type() == typeid(double)) {
-      out.set(key, Teuchos::any_cast<double>(value));
-    } else if (value.type() == typeid(bool)) {
-      out.set(key, Teuchos::any_cast<bool>(value));
+    if (IsRemoval(kv.second)) {
+      out.set(kv.first, std::string("<removed>"));
+    } else {
+      setSupportedValue(out, kv.first, kv.second);
     }
   }
 }

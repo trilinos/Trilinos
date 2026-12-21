@@ -602,6 +602,186 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, CreatePreconditioner_AutotuneSo
 }
 #endif
 
+TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneOpenModeEvaluator, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
+#include "MueLu_UseShortNames.hpp"
+  MUELU_TESTING_SET_OSTREAM;
+  MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
+
+  using Teuchos::RCP;
+
+  Xpetra::UnderlyingLib lib = TestHelpers::Parameters::getLib();
+  if (lib != Xpetra::UseTpetra) {
+    TEUCHOS_TEST_FOR_EXCEPTION(true, MueLu::Exceptions::InvalidArgument, "Unknown Xpetra lib");
+  }
+
+  if (Teuchos::ScalarTraits<SC>::isComplex)
+    return;
+
+  GO nx = 125;
+  RCP<Matrix> Op = TestHelpers::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx, lib);
+
+  Teuchos::ParameterList params;
+  params.set("verbosity", "none");
+  params.set("max levels", 3);
+  params.set("coarse: max size", Teuchos::as<int>(10));
+  params.set("smoother: type", "RELAXATION");
+  params.sublist("smoother: params").set("relaxation: sweeps", 1);
+
+  MueLu::Autotune::ParsedSpec spec;
+  spec.enabled = true;
+  spec.search_mode = MueLu::Autotune::SearchMode::Open;
+  spec.objective = MueLu::Autotune::Objective::SetupTime;
+  spec.evaluation.measure_solve = false;
+
+  using Evaluator = MueLu::Autotune::MueLuHierarchyEvaluator<SC, LO, GO, NO>;
+  {
+    // A valid candidate reports global hierarchy statistics.
+    Evaluator evaluator(Op, params, params, spec);
+    MueLu::Autotune::Candidate c;
+    c["smoother: params||relaxation: sweeps"] = 2;
+    const auto r = evaluator.evaluate(c);
+    TEST_EQUALITY(r.status, "success");
+    TEST_ASSERT(r.hierarchy.available);
+    TEST_ASSERT(r.hierarchy.levels >= 2);
+    TEST_EQUALITY(r.hierarchy.rowsPerLevel.size(), Teuchos::as<size_t>(r.hierarchy.levels));
+    TEST_EQUALITY(r.hierarchy.rowsPerLevel[0], static_cast<double>(nx));
+    TEST_EQUALITY(r.hierarchy.nnzPerLevel[0], static_cast<double>(Op->getGlobalNumEntries()));
+    TEST_ASSERT(r.hierarchy.operatorComplexity >= 1.0);
+    TEST_EQUALITY(r.hierarchy.coarseSolver, MueLu::MasterList::getDefault<std::string>("coarse: type"));
+    TEST_ASSERT(evaluator.hasBest());
+  }
+  {
+    // MueLu's own validation rejects the candidate before setup: "invalid".
+    Evaluator evaluator(Op, params, params, spec);
+    MueLu::Autotune::Candidate c;
+    c["multigrid algorithm"] = std::string("bogus");
+    const auto r = evaluator.evaluate(c);
+    out << r.message << std::endl;
+    TEST_EQUALITY(r.status, "invalid");
+    TEST_ASSERT(r.message.find("multigrid algorithm") != std::string::npos);
+    TEST_ASSERT(!r.hierarchy.available);
+    TEST_ASSERT(!evaluator.hasBest());
+    TEST_EQUALITY(evaluator.history().size(), Teuchos::as<size_t>(1));
+    TEST_EQUALITY(evaluator.history()[0].evaluationIndex, -1);
+  }
+  {
+    // In declared mode the same error stays a plain failure.
+    auto declared = spec;
+    declared.search_mode = MueLu::Autotune::SearchMode::Declared;
+    Evaluator evaluator(Op, params, params, declared);
+    MueLu::Autotune::Candidate c;
+    c["multigrid algorithm"] = std::string("bogus");
+    TEST_EQUALITY(evaluator.evaluate(c).status, "failed");
+  }
+  {
+    // Soft time limit: setup over the limit skips the solve and fails.
+    auto limited = spec;
+    limited.max_seconds_per_candidate = 1.0e-12;
+    Evaluator evaluator(Op, params, params, limited);
+    const auto r = evaluator.evaluate(MueLu::Autotune::Candidate());
+    out << r.message << std::endl;
+    TEST_EQUALITY(r.status, "failed");
+    TEST_ASSERT(r.message.find("max seconds per candidate") != std::string::npos);
+    TEST_ASSERT(!evaluator.hasBest());
+  }
+}
+
+TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneProblemFacts, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
+#include "MueLu_UseShortNames.hpp"
+  MUELU_TESTING_SET_OSTREAM;
+  MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
+
+  using Teuchos::RCP;
+
+  Xpetra::UnderlyingLib lib = TestHelpers::Parameters::getLib();
+  if (lib != Xpetra::UseTpetra) {
+    TEUCHOS_TEST_FOR_EXCEPTION(true, MueLu::Exceptions::InvalidArgument, "Unknown Xpetra lib");
+  }
+
+  if (Teuchos::ScalarTraits<SC>::isComplex)
+    return;
+
+  GO nx = 125;
+  RCP<Matrix> Op = TestHelpers::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx, lib);
+  auto comm = Op->getDomainMap()->getComm();
+
+  Teuchos::ParameterList params;
+  params.sublist("user data").set("Coordinates", Teuchos::rcp(new int(0)));
+  MueLu::Autotune::ParsedSpec spec;
+  spec.problem_description = "1D Poisson";
+
+  const auto facts = MueLu::Autotune::ComputeProblemFacts<SC, LO, GO, NO>(Op, params, params, spec);
+  TEST_ASSERT(facts.available);
+  TEST_EQUALITY(facts.description, "1D Poisson");
+  TEST_EQUALITY(facts.globalRows, static_cast<double>(nx));
+  TEST_EQUALITY(facts.globalNnz, static_cast<double>(3 * nx - 2));
+  TEST_EQUALITY(facts.nnzPerRowMax, 3.0);
+  TEST_EQUALITY(facts.blockSize, 1);
+  TEST_EQUALITY(facts.numRanks, comm->getSize());
+  TEST_ASSERT(!facts.executionSpace.empty());
+  TEST_EQUALITY(facts.userData.size(), Teuchos::as<size_t>(1));
+  TEST_ASSERT(facts.hasSymmetryEstimate);
+  TEST_ASSERT(facts.symmetryEstimate < 1.0e-12);
+}
+
+#if defined(HAVE_MUELU_AUTOTUNE_WORKER) && defined(MUELU_AUTOTUNE_FAKE_WORKER)
+TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneOpenModeFakeWorker, Scalar, LocalOrdinal, GlobalOrdinal, Node) {
+#include "MueLu_UseShortNames.hpp"
+  MUELU_TESTING_SET_OSTREAM;
+  MUELU_TESTING_LIMIT_SCOPE(Scalar, GlobalOrdinal, Node);
+
+  using Teuchos::RCP;
+
+  Xpetra::UnderlyingLib lib = TestHelpers::Parameters::getLib();
+  if (lib != Xpetra::UseTpetra) {
+    TEUCHOS_TEST_FOR_EXCEPTION(true, MueLu::Exceptions::InvalidArgument, "Unknown Xpetra lib");
+  }
+
+  if (Teuchos::ScalarTraits<SC>::isComplex)
+    return;
+
+  GO nx = 125;
+  RCP<Matrix> Op = TestHelpers::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx, lib);
+
+  Teuchos::ParameterList params;
+  params.set("verbosity", "none");
+  params.set("max levels", 3);
+  params.set("coarse: max size", Teuchos::as<int>(10));
+  params.set("smoother: type", "RELAXATION");
+  params.sublist("smoother: params").set("relaxation: sweeps", 1);
+
+  auto& gt = params.sublist("autotune");
+  gt.set("enabled", true);
+  gt.set("mode", "tune-only");
+  gt.set("objective", "setup time");
+  gt.set("max evaluations", 2);
+  gt.set("problem description", "1D Poisson");
+  gt.sublist("evaluation").set("measure solve", false);
+  gt.sublist("worker").set("argv", Teuchos::Array<std::string>{"python3", MUELU_AUTOTUNE_FAKE_WORKER, "--script", "basic"});
+  gt.sublist("worker").set("request timeout seconds", 30);
+
+  const auto spec = MueLu::Autotune::ParseAndValidateAutotuneList(params);
+  const auto baseParams = MueLu::Autotune::StripAutotuneSublist(params);
+  const auto result = MueLu::Autotune::RunStartupTuning<SC, LO, GO, NO>(Op, baseParams, params, spec);
+
+  TEST_EQUALITY(result.status, "success");
+  TEST_EQUALITY(result.evaluationsPerformed, 2);
+  TEST_EQUALITY(result.history.size(), Teuchos::as<size_t>(3));
+  if (result.history.size() == 3) {
+    TEST_EQUALITY(result.history[0].result.status, "success");
+    TEST_EQUALITY(result.history[1].result.status, "invalid");
+    TEST_EQUALITY(result.history[1].evaluationIndex, -1);
+    TEST_EQUALITY(result.history[2].result.status, "success");
+  }
+  TEST_ASSERT(result.hasBestCandidate);
+  TEST_ASSERT(!result.bestHierarchy.is_null());
+}
+#define MUELU_AUTOTUNE_WORKER_ETI(Scalar, LO, GO, Node) \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, StartupTuning_AutotuneOpenModeFakeWorker, Scalar, LO, GO, Node)
+#else
+#define MUELU_AUTOTUNE_WORKER_ETI(Scalar, LO, GO, Node)
+#endif
+
 #ifdef HAVE_MUELU_BELOS
 #define MUELU_AUTOTUNE_SOLVE_ETI(Scalar, LO, GO, Node) \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, CreatePreconditioner_AutotuneSolveTimeList, Scalar, LO, GO, Node)
@@ -618,6 +798,9 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, CreatePreconditioner_AutotuneSo
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, CreatePreconditioner_AutotuneList, Scalar, LO, GO, Node)     \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, StartupTuning_AutotuneTuneOnlyResult, Scalar, LO, GO, Node)  \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, StartupTuning_AutotuneWriteTunedDeck, Scalar, LO, GO, Node) \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, StartupTuning_AutotuneOpenModeEvaluator, Scalar, LO, GO, Node) \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, StartupTuning_AutotuneProblemFacts, Scalar, LO, GO, Node) \
+  MUELU_AUTOTUNE_WORKER_ETI(Scalar, LO, GO, Node)                                                                 \
   MUELU_AUTOTUNE_SOLVE_ETI(Scalar, LO, GO, Node)
 
 #include <MueLu_ETI_4arg.hpp>

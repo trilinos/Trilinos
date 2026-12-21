@@ -20,7 +20,11 @@ BackendSummary RunTuningLoop(const ParsedSpec& spec,
                              const Teuchos::ParameterList& baseParams) {
   backend.initialize(spec, baseParams);
 
-  int evaluations = 0;
+  // Invalid proposals (rejected before setup) do not use up the budget, but
+  // too many in a row end the run; the best result so far is kept.
+  int evaluations        = 0;
+  int consecutiveInvalid = 0;
+  bool stoppedOnInvalid  = false;
   while (evaluations < spec.max_evaluations) {
     auto request = backend.ask();
     if (request.stop) break;
@@ -28,15 +32,38 @@ BackendSummary RunTuningLoop(const ParsedSpec& spec,
       break;
     }
 
-    evaluator.beginEvaluation(request.candidateId, evaluations);
-    auto result = evaluator.evaluate(request.candidate);
+    EvaluationResult result;
+    if (request.invalid) {
+      result.status = "invalid";
+      result.message = request.invalidReason;
+      result.objective = spec.failure_penalty;
+      result.metrics.converged = false;
+      evaluator.recordInvalid(request.candidateId, request.candidate, result);
+    } else {
+      evaluator.beginEvaluation(request.candidateId, evaluations);
+      result = evaluator.evaluate(request.candidate);
+    }
     backend.tell(request.candidateId, request.candidate, result);
-    ++evaluations;
+
+    if (result.status == "invalid") {
+      if (++consecutiveInvalid >= spec.max_consecutive_invalid) {
+        stoppedOnInvalid = true;
+        break;
+      }
+    } else {
+      consecutiveInvalid = 0;
+      ++evaluations;
+    }
   }
 
   auto summary = backend.finalize();
   if (summary.evaluationsPerformed == 0) {
     summary.evaluationsPerformed = evaluations;
+  }
+  if (stoppedOnInvalid) {
+    std::ostringstream os;
+    os << "Stopped after " << spec.max_consecutive_invalid << " consecutive invalid proposals.";
+    summary.message = summary.message.empty() ? os.str() : summary.message + " " + os.str();
   }
   backend.shutdown();
   return summary;

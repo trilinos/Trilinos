@@ -24,6 +24,11 @@ class CandidateEvaluator {
   virtual void beginEvaluation(const std::string& /* candidateId */, int /* evaluationIndex */) {}
 
   virtual EvaluationResult evaluate(const Candidate& candidate) = 0;
+
+  //! Called instead of evaluate() for a proposal the backend already rejected.
+  virtual void recordInvalid(const std::string& /* candidateId */,
+                             const Candidate& /* candidate */,
+                             const EvaluationResult& /* result */) {}
 };
 
 class TuningBackend {
@@ -32,6 +37,9 @@ class TuningBackend {
 
   virtual void initialize(const ParsedSpec& spec,
                           const Teuchos::ParameterList& baseParams) = 0;
+
+  //! Problem facts for open mode; called before initialize().
+  virtual void setProblemFacts(const ProblemFacts& /* facts */) {}
 
   virtual CandidateRequest ask() = 0;
 

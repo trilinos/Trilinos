@@ -11,6 +11,7 @@
 #define MUELU_AUTOTUNEPARAMETERLIST_HPP
 
 #include <map>
+#include <ostream>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,14 @@ enum class Mode {
 enum class Backend {
   Fixed,
   Worker
+};
+
+//! Declared: the deck lists a typed 'search space'.  Open: no search space;
+//! the worker proposes partial MueLu parameter lists, checked against the
+//! master list and the allowed/frozen lists.
+enum class SearchMode {
+  Declared,
+  Open
 };
 
 enum class Objective {
@@ -125,6 +134,7 @@ struct ParsedSpec {
   bool enabled = false;
 
   Mode mode = Mode::TuneAndBuild;
+  SearchMode search_mode = SearchMode::Declared;
   Backend backend = Backend::Fixed;
   Objective objective = Objective::TotalTime;
 
@@ -135,6 +145,17 @@ struct ParsedSpec {
   bool set_best_parameters_on_output = false;
   bool allow_override_of_fixed_params = false;
   std::string write_tuned_deck;
+
+  // Open mode only.
+  std::string problem_description;
+  std::vector<std::string> allowed_parameters;  // empty = any valid key
+  std::vector<std::string> frozen_parameters;   // user-supplied; see EffectiveFrozenParameters
+
+  // Soft limit on setup + solve time per candidate (0 = none).
+  double max_seconds_per_candidate = 0.0;
+
+  // Stop after this many consecutive invalid proposals.
+  int max_consecutive_invalid = 3;
 
   int reuse_count = 1;
   double failure_penalty = 1.0e100;
@@ -149,6 +170,19 @@ struct ParsedSpec {
 };
 
 using Candidate = std::map<std::string, Teuchos::any>;
+
+//! Candidate value meaning "remove this key (or sublist) from the base deck".
+//! Open mode uses it for JSON null and for type-specific sublists that a
+//! changed type makes stale (e.g. 'smoother: params' when 'smoother: type'
+//! changes).
+struct RemoveParameter {
+  bool operator==(const RemoveParameter&) const { return true; }
+};
+std::ostream& operator<<(std::ostream& os, const RemoveParameter&);
+
+inline bool IsRemoval(const Teuchos::any& value) {
+  return value.type() == typeid(RemoveParameter);
+}
 
 struct TuningRunSummary;
 
@@ -167,8 +201,55 @@ void SetAnyParameterByPath(Teuchos::ParameterList& params,
                            const std::string& key,
                            const Teuchos::any& value);
 
+//! Removals are applied first, then values, so a candidate can replace a
+//! sublist by removing it and setting new entries under it.
 void ApplyCandidateToParameterList(const Candidate& candidate,
                                    Teuchos::ParameterList& params);
+
+//! Keys that open mode never lets a worker change.
+const std::vector<std::string>& AlwaysFrozenParameters();
+
+//! Always-frozen keys followed by the user's 'frozen parameters'.
+std::vector<std::string> EffectiveFrozenParameters(const ParsedSpec& spec);
+
+//! Matching rule for 'allowed parameters' and 'frozen parameters'.  A pattern
+//! matches a '||' path if it equals the full path or its leaf name, if it
+//! names a sublist that contains the path, or, with a trailing '*', if the
+//! path or its leaf starts with the text before the '*'.
+bool MatchesParameterPattern(const std::string& pattern, const std::string& path);
+
+//! Returns an empty string if every key in an open-mode candidate may be
+//! changed, otherwise a message naming the first offending key.
+std::string CheckCandidatePermissions(const Candidate& candidate,
+                                      const ParsedSpec& spec);
+
+//! Value types open mode can put into a candidate.
+enum class OpenValueType {
+  Unknown,  // not described by any schema; infer from the JSON value
+  String,
+  Int,
+  Double,
+  Bool,
+  ArrayInt,
+  ArrayDouble,
+  ArrayString,
+  Sublist
+};
+
+//! Resolve the type of an open-mode key.  Top-level keys come from MueLu's
+//! master list ('found' is false for unknown names).  Keys inside a sublist
+//! take the type of the same entry in the base deck, then of Ifpack2's valid
+//! parameters, otherwise Unknown.
+OpenValueType ResolveOpenParameterType(const std::string& path,
+                                       const Teuchos::ParameterList& baseParams,
+                                       bool& found);
+
+//! Closest top-level MueLu parameter name, or empty if nothing is close.
+std::string SuggestMueLuParameter(const std::string& name);
+
+//! Removals implied by changing a type key: returns the type-specific params
+//! sublist that should be dropped from the base deck, or empty.
+std::string StaleParamsSublistForTypeKey(const std::string& key);
 
 bool IsActive(const SearchParameter& param,
               const Candidate& candidate);

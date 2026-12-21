@@ -28,11 +28,24 @@ struct EvaluationMetrics {
   bool converged = true;
 };
 
+//! Statistics of the hierarchy built for one candidate (global values).
+struct HierarchyStats {
+  bool available = false;
+  int levels = 0;
+  std::vector<double> rowsPerLevel;
+  std::vector<double> nnzPerLevel;
+  double operatorComplexity = 0.0;
+  std::string coarseSolver;
+};
+
+//! Status values: "success", "failed" (setup or solve failed, or a limit was
+//! hit), and "invalid" (rejected before setup; does not use up the budget).
 struct EvaluationResult {
   double objective = 0.0;
   EvaluationMetrics metrics;
   std::string status = "success";
   std::string message;
+  HierarchyStats hierarchy;
 };
 
 struct CandidateRequest {
@@ -40,6 +53,28 @@ struct CandidateRequest {
   bool stop = false;
   Candidate candidate;
   std::string candidateId;
+  //! Set when the proposal could not be turned into a valid candidate (open
+  //! mode: unknown, frozen or disallowed keys, wrong types).  The loop reports
+  //! it back as "invalid" without evaluating it.
+  bool invalid = false;
+  std::string invalidReason;
+};
+
+//! Facts about the problem sent to the worker in open mode.  All values are
+//! global (reduced over ranks).
+struct ProblemFacts {
+  bool available = false;
+  std::string description;
+  double globalRows = 0.0;
+  double globalNnz = 0.0;
+  double nnzPerRowMean = 0.0;
+  double nnzPerRowMax = 0.0;
+  int blockSize = 1;
+  bool hasSymmetryEstimate = false;
+  double symmetryEstimate = 0.0;
+  std::vector<std::string> userData;
+  int numRanks = 1;
+  std::string executionSpace;
 };
 
 struct CandidateEvaluationRecord {

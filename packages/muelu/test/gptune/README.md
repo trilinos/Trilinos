@@ -68,7 +68,8 @@ The deterministic `fake_muelu_tuning_worker.py` script uses the same protocol an
 is intended for process/protocol tests that should not import GPTune.
 
 The worker can be any executable that speaks the `muelu-tuning-worker`
-(version 1) protocol. Teuchos splits `Array(string)` values on commas, so `autotune` > `worker` >
+protocol (MueLu speaks version 2; version 1 workers such as
+`muelu_gptune_worker.py` keep working in declared mode). Teuchos splits `Array(string)` values on commas, so `autotune` > `worker` >
 `argv` entries cannot contain commas.
 
 `muelu_gptune_worker.py` runs GPTune's own `MLA` loop; each GPTune objective
@@ -86,6 +87,105 @@ best candidate, with the `autotune` sublist and non-serializable entries such as
 `user data` removed).  That deck can be passed to MueLu directly without
 re-tuning.  If no candidate succeeds, nothing is written and the result message
 says so.  The default (empty) writes nothing.
+
+## Open search mode
+
+With a `search space` sublist, autotune runs in **declared mode**: the worker
+only varies the declared, typed parameters (this is what GPTune needs).
+Without one, it runs in **open mode**: the worker proposes partial MueLu
+parameter lists, which MueLu checks against its own parameter schema and
+merges over the user's deck.  Open mode needs a worker that declares
+`"modes": [..., "open"]` in its `ready` message; a version 1 worker is
+rejected at startup.
+
+Optional keys (open mode only; combining `allowed parameters`,
+`frozen parameters` or `problem description` with `search space` is an error):
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `problem description` | string | empty | Free text passed to the worker. |
+| `allowed parameters` | Array(string) | empty = any valid key | Keys the worker may change. |
+| `frozen parameters` | Array(string) | empty | Keys the worker may not change; frozen wins over allowed. |
+| `max seconds per candidate` | double | 0 = no limit | Soft time limit (also honored in declared mode). |
+
+An `allowed`/`frozen` entry matches a full `||` path, a leaf name, or a
+sublist that contains the path; a trailing `*` matches by prefix on the path or
+the leaf (`smoother: *` covers `smoother: type` and everything in
+`smoother: params`).  A plain name that is neither a MueLu nor an Ifpack2
+parameter is a parse error, so typos do not silently match nothing.  Entries
+cannot contain commas (Teuchos splits `Array(string)` values on commas).
+
+Some keys are always frozen: `autotune`, `user data`, `verbosity`,
+`output filename`, `print initial parameters`, `print unused parameters`,
+`export data`, `xml parameter file`, `parameterlist: syntax`,
+`hierarchy label`, `number of equations`, `use external multigrid package`,
+`amgx:params`, `Hierarchy`, `Factories`, `MueLu preconditioner`, `level *`
+(level-specific sublists are not tunable in this version), the aggregation and
+aggregate-quality file-output keys, `repartition: print partition distribution`,
+`maxwell1: dump matrices`, `refmaxwell: dump matrices`, `debug: graph level`,
+`synchronize factory timers` and `kokkos tuning: muelu parameter mapping`.
+`problem: type` is not frozen by default; freeze it if resetting its defaults
+would be surprising.  Decks using the advanced factory syntax, a facade, an
+external XML file or ML syntax are rejected in open mode.
+
+How a proposal becomes a candidate:
+
+- Top-level keys and their types come from MueLu's master list.  Unknown keys
+  make the proposal `invalid` (with a "did you mean" hint); they are never
+  dropped.  Integers are accepted for `double` parameters, not vice versa.
+- Keys inside sublists (`smoother: params`, `coarse: params`, ...) are not
+  validated by MueLu.  Their type comes from the base deck, then from Ifpack2's
+  valid parameters, then from the JSON literal (`1` is an int, `1.0` a
+  double).  Errors there surface as `failed` during setup.
+- Sublists merge into the base deck.  JSON `null` removes a key or sublist.
+  Changing `smoother: type`, `smoother: pre type`, `smoother: post type` or
+  `coarse: type` drops the base deck's matching `... params` sublist, since
+  those settings belong to the old type; the `tell` message lists such
+  removals in `removed_parameters`.
+- Frozen and disallowed keys (including implied removals) make the proposal
+  `invalid`.  So does an error from MueLu's own validation
+  (`ParameterListInterpreter`), whose message is passed back verbatim.
+
+`invalid` proposals do not use up `max evaluations`; after 3 in a row the loop
+stops and keeps the best result so far.  `failed` (setup or solve error, time
+limit, non-convergence) does use up the budget.
+
+**Time limit.**  A collective setup cannot be interrupted safely, so
+`max seconds per candidate` is soft: if the slowest rank's setup time exceeds
+it, the solve is skipped and the candidate `failed`; otherwise the solve runs
+(capped by `evaluation` > `max iterations`) and the candidate fails if setup
+plus solve time exceeds the limit.  All decisions use max-reduced times, so
+every rank takes the same branch.
+
+**Protocol (version 2).**  In open mode `init` adds `mode: "open"`,
+`base_parameters` (the deck as nested JSON, without `autotune` and `user data`),
+`allowed`, `frozen` (the effective list including the always-frozen keys),
+`max_consecutive_invalid`, and `problem` with the description and global
+facts: `global_rows`, `global_nnz`, `nnz_per_row` (`mean`, `max`),
+`block_size`, `symmetry_estimate` (`||Ax - A^T x|| / ||Ax||` for one random
+`x`, or `null`), `user_data` (names of the entries present), `num_ranks` and
+`execution_space`.  Candidates are
+`{"type": "candidate", "candidate_id": ..., "parameters": {nested partial list}}`.
+`tell` carries `status` (`success`, `failed` or `invalid`), `message`,
+`metrics`, `applied_parameters` and `removed_parameters`, and in both modes a
+`hierarchy` object (`levels`, `rows_per_level`, `nnz_per_level`,
+`operator_complexity`, `coarse_solver`) when a hierarchy was built.  The final
+`best` message may carry `best_parameters`.  Declared mode sends `mode:
+"declared"` and is otherwise unchanged.
+
+`fake_muelu_tuning_worker.py` implements open mode with fixed scripts;
+`open_worker_poisson.xml.in` runs its default script (a valid change, an
+unknown key, a frozen key, and a configuration over the time limit) as the
+`AutotuneOpenModeFakeWorker` tests on one and two ranks.
+
+**Recommended use.**  Open-mode runs with an LLM worker are not reproducible
+(`seed` does not control them).  Tune once with `write tuned deck`, then use the
+written deck in production: no worker, network or nondeterminism at run time.
+
+**Privacy.**  Open mode sends the problem description, matrix statistics and
+your deck to the worker.  If the worker calls an external model service, that
+information leaves the machine; some applications will need a local model or
+cannot use an LLM worker at all.
 
 A known-good local configuration used during development was:
 
