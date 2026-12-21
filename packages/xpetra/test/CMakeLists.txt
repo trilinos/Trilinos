@@ -26,5 +26,6 @@ ADD_SUBDIRECTORIES(
 #ADD_SUBDIRECTORY(compile_tests)
 
 ADD_SUBDIRECTORIES(
+  BlockedCrsMatrix
   BlockedMultiVector
 )
