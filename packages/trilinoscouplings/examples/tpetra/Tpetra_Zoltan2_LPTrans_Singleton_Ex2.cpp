@@ -44,7 +44,6 @@ bool runExample(const Teuchos::RCP<const Teuchos::Comm<int> >& comm) {
   using Node_t     = Map_t::node_type;
   using Scalar_t   = Tpetra::Details::DefaultTypes::scalar_type;
   using MultiV_t   = Tpetra::MultiVector<Scalar_t, LocalId_t, GlobalId_t, Node_t>;
-  using Op_t       = Tpetra::Operator<Scalar_t, LocalId_t, GlobalId_t, Node_t>;
   using Matrix_t   = Tpetra::CrsMatrix<Scalar_t, LocalId_t, GlobalId_t, Node_t>;
   using Problem_t  = Tpetra::LinearProblem<Scalar_t, LocalId_t, GlobalId_t, Node_t>;
   using SolverMap_t= Tpetra::SolverMap_LinearProblem<Scalar_t, LocalId_t, GlobalId_t, Node_t>;
