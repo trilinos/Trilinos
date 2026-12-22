@@ -1336,14 +1336,15 @@ public:
     size_type need(0);
     for (ordinal_type lvl = 0; lvl < _nlevel; ++lvl) {
       size_type level_need(0);
-      for (ordinal_type p = _h_level_ptr(lvl); p < _h_level_ptr(lvl + 1); ++p) {
+      const ordinal_type pbeg = _h_level_ptr(lvl), pend = _h_level_ptr(lvl + 1);
+      for (ordinal_type p = pbeg; p < pend; ++p) {
         const auto &s = _h_supernodes(_h_level_sids(p));
         if (_h_factorize_mode(_h_level_sids(p)) == 0 && s.m > 0)
           level_need += deviceBlockSize<is_lu>(s.m, s.n);
       }
       need = std::max(need, level_need);
     }
-    if (_pivot_backup.span() < need) {
+    if (_pivot_backup.span() < size_t(need)) {
       track_free(_pivot_backup.span() * sizeof(value_type));
       _pivot_backup = value_type_array(do_not_initialize_tag("pivot_backup"), need);
       track_alloc(_pivot_backup.span() * sizeof(value_type));
