@@ -170,6 +170,14 @@ private:
   value_type_array _buf;
   value_type_array _work;
 
+  // device-path pivot tolerance support: one factorization info slot per supernode position in
+  // the level order, and the backup of the device-path diagonal blocks of one level (tol > 0)
+  rval_view _dev_info;
+  typename rval_view::host_mirror_type _h_dev_info;
+  value_type_array _pivot_backup;
+  rval_view _retry_rval; // team-retry failure count of a level
+  typename rval_view::host_mirror_type _h_retry_rval;
+
   // for using SpMV
   using SpMV_type = SpMV<supernode_info_type>;
   SpMV_type *_spmv;
@@ -734,6 +742,14 @@ public:
     Kokkos::resize(_buf, 0);
     Kokkos::resize(_work, 0);
 
+    track_free(_dev_info.span() * sizeof(int));
+    track_free(_pivot_backup.span() * sizeof(value_type));
+    _dev_info = rval_view();
+    _h_dev_info = typename rval_view::host_mirror_type();
+    _pivot_backup = value_type_array();
+    _retry_rval = rval_view();
+    _h_retry_rval = typename rval_view::host_mirror_type();
+
     if (verbose) {
       printf("Summary: LevelSetTools-Variant-%d (Release)\n", variant);
       printf("===========================================\n");
@@ -1279,16 +1295,125 @@ public:
   }
 
   ///
-  /// Cholesky
+  /// Device-path pivot tolerance and failure reporting (Cholesky and LU)
   ///
-  inline int factorizeCholeskyOnDeviceVar0(const ordinal_type pbeg, const ordinal_type pend,
-                                           const size_type_array_host &h_buf_factor_ptr,
-                                           const value_type_array &work) {
-    const value_type one(1), minus_one(-1), zero(0);
+
+  // one info slot per supernode position in the level order, zeroed at the start of a factorization
+  inline void prepareDeviceInfo() {
+    const size_t nslot = _h_level_ptr(_nlevel);
+    if (_dev_info.extent(0) < nslot) {
+      track_free(_dev_info.span() * sizeof(int));
+      _dev_info = rval_view("dev_info", nslot);
+      _h_dev_info = Kokkos::create_mirror_view(_dev_info);
+      track_alloc(_dev_info.span() * sizeof(int));
+    }
+    Kokkos::deep_copy(_dev_info, 0);
+    if (_retry_rval.extent(0) == 0) {
+      _retry_rval = rval_view("retry_rval", 1);
+      _h_retry_rval = Kokkos::create_mirror_view(_retry_rval);
+    }
+  }
+
+  // tol <= 0 on a device memory space: report a failed device-path factorization with one device
+  // reduction and one host read per factorize (host memory is checked right after each call)
+  inline void checkDeviceFactorInfo(const char *msg) {
+    if constexpr (!std::is_same<exec_memory_space, Kokkos::HostSpace>::value) {
+      int nfail(0);
+      Kokkos::parallel_reduce("device factor info", Kokkos::RangePolicy<exec_space>(0, _h_level_ptr(_nlevel)),
+                              PivotTolerance::NonzeroCount<rval_view>{_dev_info}, nfail);
+      TACHO_TEST_FOR_EXCEPTION(nfail != 0, std::runtime_error, msg);
+    }
+  }
+
+  // entries of the diagonal block (m*m for Cholesky, the m*n block row for LU) of a device-path supernode
+  template <bool is_lu> static inline size_type deviceBlockSize(const ordinal_type m, const ordinal_type n) {
+    return size_type(m) * size_type(is_lu ? n : m);
+  }
+
+  // backup storage for the device-path diagonal blocks of the largest level, grown only when a
+  // factorize needs more than is already allocated
+  template <bool is_lu> inline void reservePivotBackup() {
+    size_type need(0);
+    for (ordinal_type lvl = 0; lvl < _nlevel; ++lvl) {
+      size_type level_need(0);
+      const ordinal_type pbeg = _h_level_ptr(lvl), pend = _h_level_ptr(lvl + 1);
+      for (ordinal_type p = pbeg; p < pend; ++p) {
+        const auto &s = _h_supernodes(_h_level_sids(p));
+        if (_h_factorize_mode(_h_level_sids(p)) == 0 && s.m > 0)
+          level_need += deviceBlockSize<is_lu>(s.m, s.n);
+      }
+      need = std::max(need, level_need);
+    }
+    if (_pivot_backup.span() < size_t(need)) {
+      track_free(_pivot_backup.span() * sizeof(value_type));
+      _pivot_backup = value_type_array(do_not_initialize_tag("pivot_backup"), need);
+      track_alloc(_pivot_backup.span() * sizeof(value_type));
+    }
+  }
+
+  // tol > 0: restore the blocks the vendor factorization rejected (nonzero info or a pivot below tol)
+  // and rerun them with the team kernel. One host read per level; the retry syncs only if it runs.
+  template <bool is_lu> inline void retryRejectedDeviceBlocks(const ordinal_type pbeg, const ordinal_type pend,
+                                                             const mag_type pivot_tol, const char *msg) {
+    Kokkos::deep_copy(Kokkos::subview(_h_dev_info, range_type(pbeg, pend)),
+                      Kokkos::subview(_dev_info, range_type(pbeg, pend)));
+
+    exec_space exec_instance;
+    bool retried = false;
+    size_type boff(0);
+    for (ordinal_type p = pbeg; p < pend; ++p) {
+      const ordinal_type sid = _h_level_sids(p);
+      if (_h_factorize_mode(sid) != 0 || _h_supernodes(sid).m <= 0)
+        continue;
+      const auto &s = _h_supernodes(sid);
+      const ordinal_type m = s.m, n = s.n;
+      const size_type bsize = deviceBlockSize<is_lu>(m, n);
+      if (_h_dev_info(p) != 0) {
+        if (!retried) {
+          Kokkos::deep_copy(exec_instance, _retry_rval, 0);
+          retried = true;
+        }
+        const ordinal_type ncols = is_lu ? n : m;
+        UnmanagedViewType<value_type_matrix> A(s.u_buf, m, ncols);
+        UnmanagedViewType<value_type_matrix> B(_pivot_backup.data() + boff, m, ncols);
+        _status = Copy<Algo::OnDevice>::invoke(exec_instance, A, B);
+        checkDeviceBlasStatus("Copy");
+
+        Kokkos::TeamPolicy<exec_space> policy(exec_instance, 1, Kokkos::AUTO);
+        if constexpr (is_lu) {
+          ordinal_type *pivptr = _piv.data() + 4 * s.row_begin;
+          Kokkos::parallel_for("retry getrf", policy,
+                               PivotTolerance::GetrfTolTeam<value_type>{s.u_buf, m, n, m, pivptr, double(pivot_tol),
+                                                              _retry_rval.data()});
+        } else {
+          Kokkos::parallel_for("retry potrf", policy,
+                               PivotTolerance::PotrfTolTeam<value_type>{s.u_buf, m, m, double(pivot_tol), _retry_rval.data()});
+        }
+      }
+      boff += bsize;
+    }
+    if (retried) {
+      exec_instance.fence();
+      Kokkos::deep_copy(_h_retry_rval, _retry_rval);
+      TACHO_TEST_FOR_EXCEPTION(_h_retry_rval(0) != 0, std::runtime_error, msg);
+    }
+  }
+
+  // Diagonal-block factorization (Cholesky: m*m block; LU: the m*n block row that getrf works on) of the
+  // device-path supernodes of a level, shared by all variants. With tol > 0 each block is backed up
+  // first and checked after the vendor call; blocks the vendor rejected are restored and refactored
+  // with the team kernel (which rewrites the LU pivots) before the caller runs the updates.
+  template <bool is_lu>
+  inline void factorizeDiagOnDevice(const ordinal_type pbeg, const ordinal_type pend, const value_type_array &work,
+                                    const mag_type pivot_tol) {
+    constexpr bool is_host = std::is_same<exec_memory_space, Kokkos::HostSpace>::value;
+    const bool pivot_check = (pivot_tol > 0.0);
 #if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
     ordinal_type q(0);
 #endif
-    int num_device_calls = 0;
+    exec_space exec_instance;
+    size_type boff(0);
+    ordinal_type ndevice(0);
     for (ordinal_type p = pbeg; p < pend; ++p) {
       const ordinal_type sid = _h_level_sids(p);
       if (_h_factorize_mode(sid) == 0) {
@@ -1296,6 +1421,7 @@ public:
         const ordinal_type qid = q % _nstreams;
         lapack_handle_type handle_lapack = getLapackHandle(qid);
         setStreamOnHandle(qid);
+        exec_instance = _exec_instances[qid];
 
         const size_type worksize = work.extent(0) / _nstreams;
         value_type_array W(work.data() + worksize * qid, worksize);
@@ -1303,29 +1429,70 @@ public:
 #else
         lapack_handle_type handle_lapack = getLapackHandle();
         value_type_array W = work;
+        exec_instance = _exec_instances[0]; // on SYCL this wraps the queue the vendor call uses
 #endif
         const auto &s = _h_supernodes(sid);
-        {
-          const ordinal_type m = s.m;
-          if (m > 0) {
-            value_type *aptr = s.u_buf;
-            UnmanagedViewType<value_type_matrix> ATL(aptr, m, m);
-            aptr += m * m;
+        const ordinal_type m = s.m, n = s.n;
+        if (m > 0) {
+          const ordinal_type ncols = is_lu ? n : m;
+          UnmanagedViewType<value_type_matrix> A(s.u_buf, m, ncols);
+          int *info = _dev_info.data() + p;
 
-            // On NVIDIA/AMD, calling Chol<ArgUplo, Algo::OnDevice>::invoke with member = handle.
-            _status = Chol<Uplo::Upper, Algo::OnDevice>::invoke(handle_lapack, ATL, W);
-            checkDeviceLapackStatus("chol");
+          if (pivot_check) {
+            UnmanagedViewType<value_type_matrix> B(_pivot_backup.data() + boff, m, ncols);
+            boff += B.span();
+            _status = Copy<Algo::OnDevice>::invoke(exec_instance, B, A);
+            checkDeviceBlasStatus("Copy");
           }
+
+          // On NVIDIA/AMD, calling Chol/LU<Algo::OnDevice>::invoke with member = handle.
+          if constexpr (is_lu) {
+            UnmanagedViewType<ordinal_type_array> P(_piv.data() + 4 * s.row_begin, 4 * m);
+            _status = LU<Algo::OnDevice>::invoke(handle_lapack, A, P, W, info);
+          } else {
+            _status = Chol<Uplo::Upper, Algo::OnDevice>::invoke(handle_lapack, A, W, info);
+          }
+          checkDeviceLapackStatus(is_lu ? "lu::invoke" : "chol");
+
+          if (pivot_check) {
+            // on the same stream as the factorization: no host sync until the level's info is read
+            if constexpr (is_lu) {
+              Kokkos::parallel_for("pivot check", Kokkos::RangePolicy<exec_space>(exec_instance, 0, std::min(m, n)),
+                                   PivotTolerance::LuPivotCheck<value_type>{A.data(), m, double(pivot_tol), info});
+            } else {
+              Kokkos::parallel_for("pivot check", Kokkos::RangePolicy<exec_space>(exec_instance, 0, m),
+                                   PivotTolerance::CholPivotCheck<value_type>{A.data(), m, double(pivot_tol), info});
+            }
+          } else if constexpr (is_host) {
+            // the host call is synchronous and its slot is host memory: report right away
+            TACHO_TEST_FOR_EXCEPTION(*info != 0, std::runtime_error,
+                                     is_lu ? "GETRF (host LAPACK) returns non-zero info."
+                                           : "POTRF (host LAPACK) returns non-zero info.");
+          }
+          ++ndevice;
         }
       }
     }
-    #if defined(KOKKOS_ENABLE_HIP)
-    Kokkos::fence();
-    #endif
-
-#if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
-    q = 0;
+#if defined(KOKKOS_ENABLE_HIP)
+    if constexpr (!is_lu)
+      Kokkos::fence();
 #endif
+    if (pivot_check && ndevice > 0)
+      retryRejectedDeviceBlocks<is_lu>(pbeg, pend, pivot_tol,
+                                       is_lu ? "GETRF (device, team retry) returns non-zero error code."
+                                             : "POTRF (device, team retry) returns non-zero error code.");
+  }
+
+  ///
+  /// Cholesky
+  ///
+  inline int factorizeCholeskyOnDeviceVar0(const ordinal_type pbeg, const ordinal_type pend,
+                                           const size_type_array_host &h_buf_factor_ptr) {
+    const value_type one(1), minus_one(-1), zero(0);
+#if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
+    ordinal_type q(0);
+#endif
+    int num_device_calls = 0;
     for (ordinal_type p = pbeg; p < pend; ++p) {
       const ordinal_type sid = _h_level_sids(p);
       if (_h_factorize_mode(sid) == 0) {
@@ -1367,53 +1534,13 @@ public:
   }
 
   inline int factorizeCholeskyOnDeviceVar1(const ordinal_type pbeg, const ordinal_type pend,
-                                           const size_type_array_host &h_buf_factor_ptr,
-                                           const value_type_array &work) {
+                                           const size_type_array_host &h_buf_factor_ptr) {
     const value_type one(1), minus_one(-1), zero(0);
 #if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
     ordinal_type q(0);
 #endif
     int num_device_calls = 0;
     exec_space exec_instance;
-    for (ordinal_type p = pbeg; p < pend; ++p) {
-      const ordinal_type sid = _h_level_sids(p);
-      if (_h_factorize_mode(sid) == 0) {
-#if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
-        const ordinal_type qid = q % _nstreams;
-        lapack_handle_type handle_lapack = getLapackHandle(qid);
-        setStreamOnHandle(qid);
-
-        const size_type worksize = work.extent(0) / _nstreams;
-        value_type_array W(work.data() + worksize * qid, worksize);
-        ++q;
-#else
-        lapack_handle_type handle_lapack = getLapackHandle();
-        value_type_array W = work;
-#endif
-
-        const auto &s = _h_supernodes(sid);
-        {
-          const ordinal_type m = s.m;
-          if (m > 0) {
-            // Factor the diagonal block
-            value_type *aptr = s.u_buf;
-            UnmanagedViewType<value_type_matrix> ATL(aptr, m, m);
-            aptr += m * m;
-
-            // On NVIDIA/AMD, calling Chol<ArgUplo, Algo::OnDevice>::invoke with member = handle.
-            _status = Chol<Uplo::Upper, Algo::OnDevice>::invoke(handle_lapack, ATL, W);
-            checkDeviceLapackStatus("chol");
-          }
-        }
-      }
-    }
-    #if defined(KOKKOS_ENABLE_HIP)
-    Kokkos::fence();
-    #endif
-
-#if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
-    q = 0;
-#endif
     for (ordinal_type p = pbeg; p < pend; ++p) {
       const ordinal_type sid = _h_level_sids(p);
       if (_h_factorize_mode(sid) == 0) {
@@ -1475,52 +1602,13 @@ public:
   }
 
   inline int factorizeCholeskyOnDeviceVar2(const ordinal_type pbeg, const ordinal_type pend,
-                                           const size_type_array_host &h_buf_factor_ptr,
-                                           const value_type_array &work) {
+                                           const size_type_array_host &h_buf_factor_ptr) {
     const value_type one(1), minus_one(-1), zero(0);
 #if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
     ordinal_type q(0);
 #endif
     int num_device_calls = 0;
     exec_space exec_instance;
-    for (ordinal_type p = pbeg; p < pend; ++p) {
-      const ordinal_type sid = _h_level_sids(p);
-      if (_h_factorize_mode(sid) == 0) {
-#if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
-        const ordinal_type qid = q % _nstreams;
-        lapack_handle_type handle_lapack = getLapackHandle(qid);
-        setStreamOnHandle(qid);
-
-        const size_type worksize = work.extent(0) / _nstreams;
-        value_type_array W(work.data() + worksize * qid, worksize);
-        ++q;
-#else
-        lapack_handle_type handle_lapack = getLapackHandle();
-        value_type_array W = work;
-#endif
-
-        const auto &s = _h_supernodes(sid);
-        {
-          const ordinal_type m = s.m;
-          if (m > 0) {
-            value_type *aptr = s.u_buf;
-            UnmanagedViewType<value_type_matrix> ATL(aptr, m, m);
-            aptr += m * m;
-
-            // On NVIDIA/AMD, calling Chol<ArgUplo, Algo::OnDevice>::invoke with member = handle.
-            _status = Chol<Uplo::Upper, Algo::OnDevice>::invoke(handle_lapack, ATL, W);
-            checkDeviceLapackStatus("chol");
-          }
-        }
-      }
-    }
-    #if defined(KOKKOS_ENABLE_HIP)
-    Kokkos::fence();
-    #endif
-
-#if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
-    q = 0;
-#endif
     for (ordinal_type p = pbeg; p < pend; ++p) {
       const ordinal_type sid = _h_level_sids(p);
       if (_h_factorize_mode(sid) == 0) {
@@ -1591,13 +1679,15 @@ public:
   }
 
   inline int factorizeCholeskyOnDevice(const ordinal_type pbeg, const ordinal_type pend,
-                                       const size_type_array_host &h_buf_factor_ptr, const value_type_array &work) {
+                                       const size_type_array_host &h_buf_factor_ptr, const value_type_array &work,
+                                       const mag_type pivot_tol) {
+    factorizeDiagOnDevice<false>(pbeg, pend, work, pivot_tol);
     if (variant == 0)
-      return factorizeCholeskyOnDeviceVar0(pbeg, pend, h_buf_factor_ptr, work);
+      return factorizeCholeskyOnDeviceVar0(pbeg, pend, h_buf_factor_ptr);
     else if (variant == 1)
-      return factorizeCholeskyOnDeviceVar1(pbeg, pend, h_buf_factor_ptr, work);
+      return factorizeCholeskyOnDeviceVar1(pbeg, pend, h_buf_factor_ptr);
     else if (variant == 2 || variant == 3)
-      return factorizeCholeskyOnDeviceVar2(pbeg, pend, h_buf_factor_ptr, work);
+      return factorizeCholeskyOnDeviceVar2(pbeg, pend, h_buf_factor_ptr);
     else {
       std::string msg = "Error: LevelSetTools::factorizeCholeskyOnDevice, algorithm variant ("
                         + std::to_string(variant) + ") is not supported.\n";
@@ -1893,7 +1983,7 @@ public:
   /// LU
   ///
   inline int factorizeLU_OnDeviceVar0(const ordinal_type pbeg, const ordinal_type pend,
-                                      const size_type_array_host &h_buf_factor_ptr, const value_type_array &work) {
+                                      const size_type_array_host &h_buf_factor_ptr) {
     const value_type one(1), minus_one(-1), zero(0);
 #if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
     ordinal_type q(0);
@@ -1906,17 +1996,12 @@ public:
 #if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
         const ordinal_type qid = q % _nstreams;
         blas_handle_type   handle_blas   = getBlasHandle(qid);
-        lapack_handle_type handle_lapack = getLapackHandle(qid);
         setStreamOnHandle(qid);
         exec_instance = _exec_instances[qid];
 
-        const size_type worksize = work.extent(0) / _nstreams;
-        value_type_array W(work.data() + worksize * qid, worksize);
         ++q;
 #else
         blas_handle_type   handle_blas   = getBlasHandle();
-        lapack_handle_type handle_lapack = getLapackHandle();
-        value_type_array W = work;
 #endif
 
         const auto &s = _h_supernodes(sid);
@@ -1924,13 +2009,8 @@ public:
           const ordinal_type offs = s.row_begin, m = s.m, n = s.n, n_m = n - m;
           if (m > 0) {
             value_type *uptr = s.u_buf;
-            UnmanagedViewType<value_type_matrix> AT(uptr, m, n);
-
             ordinal_type *pivptr = _piv.data() + 4 * offs;
             UnmanagedViewType<ordinal_type_array> P(pivptr, 4 * m);
-            _status = LU<Algo::OnDevice>::invoke(handle_lapack, AT, P, W);
-            checkDeviceLapackStatus("lu::invoke");
-
             _status = LU<Algo::OnDevice>::modify(exec_instance, m, P);
             checkDeviceLapackStatus("lu::modify");
 
@@ -1960,7 +2040,7 @@ public:
   }
 
   inline int factorizeLU_OnDeviceVar1(const ordinal_type pbeg, const ordinal_type pend,
-                                      const size_type_array_host &h_buf_factor_ptr, const value_type_array &work) {
+                                      const size_type_array_host &h_buf_factor_ptr) {
     const value_type one(1), minus_one(-1), zero(0);
 #if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
     ordinal_type q(0);
@@ -1973,31 +2053,21 @@ public:
 #if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
         const ordinal_type qid = q % _nstreams;
         blas_handle_type   handle_blas   = getBlasHandle(qid);
-        lapack_handle_type handle_lapack = getLapackHandle(qid);
 
         setStreamOnHandle(qid);
         exec_instance = _exec_instances[qid];
 
-        const size_type worksize = work.extent(0) / _nstreams;
-        value_type_array W(work.data() + worksize * qid, worksize);
         ++q;
 #else
         blas_handle_type   handle_blas   = getBlasHandle();
-        lapack_handle_type handle_lapack = getLapackHandle();
-        value_type_array W = work;
 #endif
 
         const auto &s = _h_supernodes(sid);
         {
           const ordinal_type offs = s.row_begin, m = s.m, n = s.n, n_m = n - m;
           if (m > 0) {
-            UnmanagedViewType<value_type_matrix> AT(s.u_buf, m, n);
-
             ordinal_type *pivptr = _piv.data() + 4 * offs;
             UnmanagedViewType<ordinal_type_array> P(pivptr, 4 * m);
-            _status = LU<Algo::OnDevice>::invoke(handle_lapack, AT, P, W);
-            checkDeviceLapackStatus("lu::invoke");
-
             _status = LU<Algo::OnDevice>::modify(exec_instance, m, P);
             checkDeviceLapackStatus("lu::modify");
 
@@ -2057,7 +2127,7 @@ public:
   }
 
   inline int factorizeLU_OnDeviceVar2(const ordinal_type pbeg, const ordinal_type pend,
-                                      const size_type_array_host &h_buf_factor_ptr, const value_type_array &work) {
+                                      const size_type_array_host &h_buf_factor_ptr) {
     const value_type one(1), minus_one(-1), zero(0);
 #if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
     ordinal_type q(0);
@@ -2070,17 +2140,12 @@ public:
 #if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
         const ordinal_type qid = q % _nstreams;
         blas_handle_type   handle_blas   = getBlasHandle(qid);
-        lapack_handle_type handle_lapack = getLapackHandle(qid);
         setStreamOnHandle(qid);
         exec_instance = _exec_instances[qid];
 
-        const size_type worksize = work.extent(0) / _nstreams;
-        value_type_array W(work.data() + worksize * qid, worksize);
         ++q;
 #else
         blas_handle_type   handle_blas   = getBlasHandle();
-        lapack_handle_type handle_lapack = getLapackHandle();
-        value_type_array W = work;
 #endif
 
         const auto &s = _h_supernodes(sid);
@@ -2091,9 +2156,6 @@ public:
 
             ordinal_type *pivptr = _piv.data() + 4 * offs;
             UnmanagedViewType<ordinal_type_array> P(pivptr, 4 * m);
-            _status = LU<Algo::OnDevice>::invoke(handle_lapack, AT, P, W);
-            checkDeviceLapackStatus("lu::invoke");
-
             _status = LU<Algo::OnDevice>::modify(exec_instance, m, P);
             checkDeviceLapackStatus("lu::modify");
 
@@ -2157,13 +2219,15 @@ public:
   }
 
   inline int factorizeLU_OnDevice(const ordinal_type pbeg, const ordinal_type pend,
-                                  const size_type_array_host &h_buf_factor_ptr, const value_type_array &work) {
+                                  const size_type_array_host &h_buf_factor_ptr, const value_type_array &work,
+                                  const mag_type pivot_tol) {
+    factorizeDiagOnDevice<true>(pbeg, pend, work, pivot_tol);
     if (variant == 0)
-      return factorizeLU_OnDeviceVar0(pbeg, pend, h_buf_factor_ptr, work);
+      return factorizeLU_OnDeviceVar0(pbeg, pend, h_buf_factor_ptr);
     else if (variant == 1)
-      return factorizeLU_OnDeviceVar1(pbeg, pend, h_buf_factor_ptr, work);
+      return factorizeLU_OnDeviceVar1(pbeg, pend, h_buf_factor_ptr);
     else if (variant == 2 || variant == 3)
-      return factorizeLU_OnDeviceVar2(pbeg, pend, h_buf_factor_ptr, work);
+      return factorizeLU_OnDeviceVar2(pbeg, pend, h_buf_factor_ptr);
     else {
       std::string msg = "Error: LevelSetTools::factorizeLU_OnDevice, algorithm variant ("
                         + std::to_string(variant) + ") is not supported.\n";
@@ -3796,6 +3860,18 @@ public:
   /// 
   /// Cholesky
   ///
+  // largest diagonal block (m*m, or m*n block row for LU) that a team factors, for the pivot-retry backup
+  inline size_t maxTeamFactorBlockSize(const bool block_row) const {
+    size_t max_size = 0;
+    for (ordinal_type sid = 0; sid < _nsupernodes; ++sid) {
+      if (_h_factorize_mode(sid) == 1) {
+        const auto s = _h_supernodes(sid);
+        max_size = std::max(max_size, size_t(s.m) * size_t(block_row ? s.n : s.m));
+      }
+    }
+    return max_size;
+  }
+
   inline void factorizeCholesky(const value_type_array &ax, const bool store_transpose,
                                 const mag_type shift, const mag_type pivot_tol,
                                 const ordinal_type verbose) {
@@ -3845,6 +3921,11 @@ public:
       // returned value from team Chol
       rval_view t_rval("t_rval",1); // rval from team call
       rval_view d_rval("d_rval",1); // rval from device call
+      if (this->getSolutionMethod() != 0 && stat_level.n_device_factorize > 0) {
+        prepareDeviceInfo();
+        if (pivot_tol > 0.0)
+          reservePivotBackup<false>();
+      }
       auto h_rval = Kokkos::create_mirror_view(host_memory_space(), t_rval);
       {
         typedef TeamFunctor_FactorizeChol<supernode_info_type> functor_type;
@@ -3868,6 +3949,9 @@ public:
 #endif
         team_policy_factor policy_factor(1, 1, 1);
         team_policy_update policy_update(1, 1, 1);
+        const size_t max_team_block_chol = (is_host && pivot_tol > 0.0 && this->getSolutionMethod() != 0)
+                                                ? maxTeamFactorBlockSize(false) : 0;
+        functor.setPivotBackupSize(max_team_block_chol);
 
         // get max vector size
         const ordinal_type vmax = policy_factor.vector_length_max();
@@ -3882,6 +3966,8 @@ public:
             functor.setBufferPtr(buf_factor_ptr);
             if (is_host) {
               policy_factor = team_policy_factor(pcnt, 1, 1);
+              if (pivot_tol > 0.0 && this->getSolutionMethod() != 0) // backup for the LAPACK-first pivot retry
+                policy_factor.set_scratch_size(1, Kokkos::PerTeam(max_team_block_chol * sizeof(value_type)));
               policy_update = team_policy_update(pcnt, 1, 1);
             } else {
               const ordinal_type idx = lvl > half_level;
@@ -3914,7 +4000,7 @@ public:
             if (this->getSolutionMethod() == 0) {
               factorizeNoPivotLDLOnDevice(pivot_tol, pbeg, pend, h_buf_factor_ptr, _work, d_rval);
             } else {
-              factorizeCholeskyOnDevice(pbeg, pend, h_buf_factor_ptr, _work);
+              factorizeCholeskyOnDevice(pbeg, pend, h_buf_factor_ptr, _work, pivot_tol);
             }
             if (verbose) {
               Kokkos::fence(); time_device += tick.seconds();
@@ -3943,6 +4029,8 @@ public:
         }
       }
     } // end of Cholesky
+    if (this->getSolutionMethod() != 0 && !(pivot_tol > 0.0) && stat_level.n_device_factorize > 0)
+      checkDeviceFactorInfo("POTRF (device) returns non-zero info.");
     stat.t_factor = timer.seconds();
     timer.reset();
     if (variant == 3) {
@@ -4581,6 +4669,11 @@ public:
 
       // returned value from team LU
       rval_view d_rval("rval",1);
+      if (stat_level.n_device_factorize > 0) {
+        prepareDeviceInfo();
+        if (pivot_tol > 0.0)
+          reservePivotBackup<true>();
+      }
       auto h_rval = Kokkos::create_mirror_view(host_memory_space(), d_rval);
       {
         typedef TeamFunctor_FactorizeLU<supernode_info_type> functor_type;
@@ -4598,7 +4691,9 @@ public:
 #endif
         team_policy_factor policy_factor(1, 1, 1);
         team_policy_update policy_update(1, 1, 1);
+        const size_t max_team_block_lu = (is_host && pivot_tol > 0.0) ? maxTeamFactorBlockSize(true) : 0;
         functor_type functor(_info, _factorize_mode, _level_sids, _piv, _buf, d_rval.data());
+        functor.setPivotBackupSize(max_team_block_lu);
         if (pivot_tol > 0.0) {
           functor.setDiagPertubationTol(pivot_tol);
         }
@@ -4614,6 +4709,8 @@ public:
             functor.setBufferPtr(buf_factor_ptr);
             if (is_host) {
               policy_factor = team_policy_factor(pcnt, 1, 1);
+              if (pivot_tol > 0.0) // backup for the LAPACK-first pivot retry
+                policy_factor.set_scratch_size(1, Kokkos::PerTeam(max_team_block_lu * sizeof(value_type)));
               policy_update = team_policy_update(pcnt, 1, 1);
             } else {
               const ordinal_type idx = lvl > half_level;
@@ -4643,7 +4740,7 @@ public:
               Kokkos::fence(); tick.reset();
             }
             const auto h_buf_factor_ptr = Kokkos::subview(_h_buf_factor_ptr, range_buf_factor_ptr);
-            factorizeLU_OnDevice(pbeg, pend, h_buf_factor_ptr, _work);
+            factorizeLU_OnDevice(pbeg, pend, h_buf_factor_ptr, _work, pivot_tol);
             if (verbose) {
               Kokkos::fence(); time_device += tick.seconds();
               tick.reset();
@@ -4670,6 +4767,8 @@ public:
         }
       }
     } // end of LU
+    if (!(pivot_tol > 0.0) && stat_level.n_device_factorize > 0)
+      checkDeviceFactorInfo("GETRF (device) returns non-zero info.");
     stat.t_factor = timer.seconds();
     timer.reset();
     if (variant == 3) {
