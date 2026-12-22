@@ -600,10 +600,33 @@ template <typename VT, typename DT> int Driver<VT, DT>::factorize_small_host(con
 
     // factor A by Lapack on host
     int rval (0);
+
+    // tol > 0: LAPACK first, then the team kernel with the tolerance if a pivot is below it
+    auto reserve_backup = [&](const size_t n) {
+      if (_pivot_backup.extent(0) < n)
+        Kokkos::realloc(_pivot_backup, n);
+    };
+    auto run_on_host_team = [](auto &&func) {
+      using host_team_policy = Kokkos::TeamPolicy<Kokkos::DefaultHostExecutionSpace>;
+      Kokkos::parallel_for(host_team_policy(1, 1),
+                           [&](const typename host_team_policy::member_type &member) { func(member); });
+      Kokkos::fence();
+    };
     timer.reset();
     switch (_method) {
     case Cholesky : {
-      rval = Tacho::Chol<Uplo::Upper, Algo::External>::invoke(_A);
+      if (_pivot_tol > 0.0) {
+        reserve_backup(size_t(_m) * _m);
+        run_on_host_team([&](const auto &member) {
+          rval = Tacho::PivotTolerance::potrf_upper_with_retry<value_type>(member, _pivot_tol, _m, _A.data(), _A.stride(1),
+                                                                 _pivot_backup.data(), _pivot_backup.extent(0),
+                                                                 [&](int *info) {
+            Tacho::Lapack<value_type>::potrf('U', _m, _A.data(), _A.stride(1), info);
+          });
+        });
+      } else {
+        rval = Tacho::Chol<Uplo::Upper, Algo::External>::invoke(_A);
+      }
       break;
     }
     case LDL_nopiv: {
@@ -624,7 +647,17 @@ template <typename VT, typename DT> int Driver<VT, DT>::factorize_small_host(con
     }
     case SymLU: {
       _P = ordinal_type_array_host("P", 4 * _m);
-      rval = Tacho::LU<Algo::External>::invoke(_A, _P);
+      if (_pivot_tol > 0.0) {
+        reserve_backup(size_t(_m) * _m);
+        run_on_host_team([&](const auto &member) {
+          rval = Tacho::PivotTolerance::getrf_with_retry<value_type>(member, _pivot_tol, _m, _m, _A.data(), _A.stride(1), _P.data(),
+                                                           _pivot_backup.data(), _pivot_backup.extent(0), [&](int *info) {
+            Tacho::Lapack<value_type>::getrf(_m, _m, _A.data(), _A.stride(1), _P.data(), info);
+          });
+        });
+      } else {
+        rval = Tacho::LU<Algo::External>::invoke(_A, _P);
+      }
       if (rval == 0) {
         Tacho::LU<Algo::External>::modify(_m, _P);
       }
@@ -885,6 +918,7 @@ template <typename VT, typename DT> int Driver<VT, DT>::release() {
     //_small_problem_thres = 1024;
     _m = 0;
     _nnz = 0;
+    _pivot_backup = value_type_array_host();
 
     _ap = size_type_array();
     _h_ap = size_type_array_host();

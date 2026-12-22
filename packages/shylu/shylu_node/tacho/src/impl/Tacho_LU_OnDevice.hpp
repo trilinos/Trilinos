@@ -28,13 +28,12 @@ template <> struct LU<Algo::OnDevice> {
 #if defined(KOKKOS_ENABLE_CUDA)
   template <typename ViewTypeA, typename ViewTypeP, typename ViewTypeW>
   inline static int cusolver_invoke(cusolverDnHandle_t &handle, const ViewTypeA &A, const ViewTypeP &P,
-                                    const ViewTypeW &W) {
+                                    const ViewTypeW &W, int *devInfo) {
     typedef typename ViewTypeA::non_const_value_type value_type;
     const ordinal_type m = A.extent(0), n = A.extent(1);
 
     int r_val(0);
     if (m > 0 && n > 0) {
-      int *devInfo = (int *)W.data();
       value_type *workspace = W.data() + 1;
       // int lwork = (W.span()-1);
       r_val = Lapack<value_type>::getrf(handle, m, n, A.data(), A.stride(1), workspace, P.data(), devInfo);
@@ -57,13 +56,12 @@ template <> struct LU<Algo::OnDevice> {
 #if defined(KOKKOS_ENABLE_HIP)
   template <typename ViewTypeA, typename ViewTypeP, typename ViewTypeW>
   inline static int rocsolver_invoke(rocblas_handle &handle, const ViewTypeA &A, const ViewTypeP &P,
-                                     const ViewTypeW &W) {
+                                     const ViewTypeW &W, int *devInfo) {
     typedef typename ViewTypeA::non_const_value_type value_type;
     const ordinal_type m = A.extent(0), n = A.extent(1);
 
     int r_val(0);
     if (m > 0 && n > 0) {
-      int *devInfo = (int *)W.data();
       r_val = Lapack<value_type>::getrf(handle, m, n, A.data(), A.stride(1), P.data(), devInfo);
     }
     return r_val;
@@ -126,8 +124,28 @@ template <> struct LU<Algo::OnDevice> {
   }
 #endif
 
+  /// Workspace query (W empty) and factorization. The returned value is the library status (the
+  /// host call throws on failure), or the workspace size for a query. On CUDA/HIP the info goes to
+  /// the first entry of W, which stays reserved for it because the 4-argument overload and the sizing
+  /// of W use it.
   template <typename MemberType, typename ViewTypeA, typename ViewTypeP, typename ViewTypeW>
   inline static int invoke(MemberType &member, const ViewTypeA &A, const ViewTypeP &P, const ViewTypeW &W) {
+    return invoke_impl(member, A, P, W, static_cast<int *>(nullptr));
+  }
+
+  /// Factorization with the result (info: 0 ok, nonzero failure) written to *info, a slot in the
+  /// memory space of A, so concurrent calls can use separate slots and the host can read them later.
+  /// The returned value is the library status only; a failed factorization is not an error here.
+  template <typename MemberType, typename ViewTypeA, typename ViewTypeP, typename ViewTypeW>
+  inline static int invoke(MemberType &member, const ViewTypeA &A, const ViewTypeP &P, const ViewTypeW &W,
+                           int *info) {
+    return invoke_impl(member, A, P, W, info);
+  }
+
+private:
+  template <typename MemberType, typename ViewTypeA, typename ViewTypeP, typename ViewTypeW>
+  inline static int invoke_impl(MemberType &member, const ViewTypeA &A, const ViewTypeP &P, const ViewTypeW &W,
+                                int *info) {
     typedef typename ViewTypeA::non_const_value_type value_type;
     typedef typename ViewTypeW::non_const_value_type value_type_w;
 
@@ -145,7 +163,17 @@ template <> struct LU<Algo::OnDevice> {
     if (std::is_same<memory_space, Kokkos::HostSpace>::value) {
       TACHO_TEST_FOR_EXCEPTION(A.data() == NULL, std::logic_error, "Error: A has null data pointer");
       TACHO_TEST_FOR_EXCEPTION(P.data() == NULL, std::logic_error, "Error: P has null data pointer");
-      r_val = lapack_invoke(A, P);
+      if (info == nullptr) {
+        r_val = lapack_invoke(A, P);
+      } else {
+        // report the failure through the slot instead of throwing
+        TACHO_TEST_FOR_EXCEPTION(P.extent(0) < 4 * A.extent(0), std::runtime_error, "P should be 4*A.extent(0) .");
+        int getrf_info(0);
+        const ordinal_type m = A.extent(0), n = A.extent(1);
+        if (m > 0 && n > 0)
+          Lapack<value_type>::getrf(m, n, A.data(), A.stride(1), P.data(), &getrf_info);
+        r_val = PivotTolerance::report_info<memory_space>(getrf_info, info);
+      }
     }
 
 #if defined(KOKKOS_ENABLE_CUDA)
@@ -156,7 +184,7 @@ template <> struct LU<Algo::OnDevice> {
         r_val = cusolver_buffer_size(member, A, &lwork);
         r_val = lwork + 1;
       } else
-        r_val = cusolver_invoke(member, A, P, W);
+        r_val = cusolver_invoke(member, A, P, W, info != nullptr ? info : (int *)W.data());
     }
 #endif
 #if defined(KOKKOS_ENABLE_HIP)
@@ -164,7 +192,7 @@ template <> struct LU<Algo::OnDevice> {
       if (W.span() == 0) {
         r_val = 2;
       } else
-        r_val = rocsolver_invoke(member, A, P, W);
+        r_val = rocsolver_invoke(member, A, P, W, info != nullptr ? info : (int *)W.data());
     }
 #endif
 #if defined(KOKKOS_ENABLE_SYCL)
@@ -172,13 +200,16 @@ template <> struct LU<Algo::OnDevice> {
       if (W.span() == 0) {
         int lwork;
         r_val = oneapi_buffer_size(member, A, &lwork);
-      } else
+      } else {
         r_val = oneapi_invoke(member, A, P, W);
+        r_val = PivotTolerance::report_info<memory_space>(r_val, info);
+      }
     }
 #endif
     return r_val;
   }
 
+public:
   template <typename ViewTypeP> inline static int lapack_modify(const ordinal_type m, const ViewTypeP &P) {
     return LU<Algo::External>::modify(m, P);
   }
