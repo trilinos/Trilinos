@@ -21,17 +21,17 @@ namespace MueLu {
 namespace Autotune {
 
 struct EvaluationMetrics {
-  double setupTime = 0.0;
-  double solveTime = 0.0;
-  double totalTime = 0.0;
+  double setupTime   = 0.0;
+  double solveTime   = 0.0;
+  double totalTime   = 0.0;
   int iterationCount = -1;
-  bool converged = true;
+  bool converged     = true;
 };
 
 //! Statistics of the hierarchy built for one candidate (global values).
 struct HierarchyStats {
   bool available = false;
-  int levels = 0;
+  int levels     = 0;
   std::vector<double> rowsPerLevel;
   std::vector<double> nnzPerLevel;
   double operatorComplexity = 0.0;
@@ -50,7 +50,7 @@ struct EvaluationResult {
 
 struct CandidateRequest {
   bool hasCandidate = false;
-  bool stop = false;
+  bool stop         = false;
   Candidate candidate;
   std::string candidateId;
   //! Set when the proposal could not be turned into a valid candidate (open
@@ -65,13 +65,13 @@ struct CandidateRequest {
 struct ProblemFacts {
   bool available = false;
   std::string description;
-  double globalRows = 0.0;
-  double globalNnz = 0.0;
-  double nnzPerRowMean = 0.0;
-  double nnzPerRowMax = 0.0;
-  int blockSize = 1;
+  double globalRows        = 0.0;
+  double globalNnz         = 0.0;
+  double nnzPerRowMean     = 0.0;
+  double nnzPerRowMax      = 0.0;
+  int blockSize            = 1;
   bool hasSymmetryEstimate = false;
-  double symmetryEstimate = 0.0;
+  double symmetryEstimate  = 0.0;
   std::vector<std::string> userData;
   int numRanks = 1;
   std::string executionSpace;
@@ -83,28 +83,28 @@ struct CandidateEvaluationRecord {
   Candidate candidate;
   EvaluationResult result;
   bool retainedAsBest = false;
-  bool baseline = false;  // the unchanged base deck; uses no budget
+  bool baseline       = false;  // the unchanged base deck; uses no budget
 };
 
 struct TuningRunSummary {
   Candidate bestCandidate;
-  double bestObjective = 0.0;
+  double bestObjective     = 0.0;
   int evaluationsPerformed = 0;
-  std::string status = "disabled";
+  std::string status       = "disabled";
   std::string message;
   std::vector<CandidateEvaluationRecord> history;
   Teuchos::ParameterList bestParameterList;
-  bool hasBestCandidate = false;
-  bool hasRetainedHierarchy = false;
+  bool hasBestCandidate          = false;
+  bool hasRetainedHierarchy      = false;
   bool returnedRetainedHierarchy = false;
-  bool baselineWasBest = false;
+  bool baselineWasBest           = false;
 };
 
 struct BackendSummary {
   Candidate bestCandidate;
-  double bestObjective = 0.0;
+  double bestObjective     = 0.0;
   int evaluationsPerformed = 0;
-  std::string status = "disabled";
+  std::string status       = "disabled";
   std::string message;
 };
 

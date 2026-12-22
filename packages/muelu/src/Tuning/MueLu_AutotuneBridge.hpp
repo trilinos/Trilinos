@@ -76,19 +76,19 @@ ProblemFacts ComputeProblemFacts(const Teuchos::RCP<Xpetra::Matrix<Scalar, Local
   using Magnitude = typename STS::magnitudeType;
 
   ProblemFacts facts;
-  const auto comm = op->getDomainMap()->getComm();
-  facts.available = true;
-  facts.description = spec.problem_description;
-  facts.globalRows = static_cast<double>(op->getGlobalNumRows());
-  facts.globalNnz = static_cast<double>(op->getGlobalNumEntries());
+  const auto comm     = op->getDomainMap()->getComm();
+  facts.available     = true;
+  facts.description   = spec.problem_description;
+  facts.globalRows    = static_cast<double>(op->getGlobalNumRows());
+  facts.globalNnz     = static_cast<double>(op->getGlobalNumEntries());
   facts.nnzPerRowMean = facts.globalRows > 0.0 ? facts.globalNnz / facts.globalRows : 0.0;
 
   double localMax = static_cast<double>(op->getLocalMaxNumRowEntries());
   Teuchos::reduceAll<int, double>(*comm, Teuchos::REDUCE_MAX, localMax, Teuchos::outArg(facts.nnzPerRowMax));
 
-  facts.blockSize = baseParams.isType<int>("number of equations") ? baseParams.get<int>("number of equations")
-                                                                  : static_cast<int>(op->GetFixedBlockSize());
-  facts.numRanks = comm->getSize();
+  facts.blockSize      = baseParams.isType<int>("number of equations") ? baseParams.get<int>("number of equations")
+                                                                       : static_cast<int>(op->GetFixedBlockSize());
+  facts.numRanks       = comm->getSize();
   facts.executionSpace = Node::execution_space::name();
 
   if (fullParams.isSublist("user data")) {
@@ -97,11 +97,11 @@ ProblemFacts ComputeProblemFacts(const Teuchos::RCP<Xpetra::Matrix<Scalar, Local
   }
 
   if (op->getDomainMap()->isSameAs(*op->getRangeMap())) {
-    int ok = 1;
+    int ok           = 1;
     Magnitude normAx = 0, normDiff = 0;
     try {
-      auto x  = Xpetra::MultiVectorFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::Build(op->getDomainMap(), 1);
-      auto Ax = Xpetra::MultiVectorFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::Build(op->getRangeMap(), 1);
+      auto x   = Xpetra::MultiVectorFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::Build(op->getDomainMap(), 1);
+      auto Ax  = Xpetra::MultiVectorFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::Build(op->getRangeMap(), 1);
       auto ATx = Xpetra::MultiVectorFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::Build(op->getDomainMap(), 1);
       x->randomize();
       op->apply(*x, *Ax, Teuchos::NO_TRANS, STS::one(), STS::zero());
@@ -119,7 +119,7 @@ ProblemFacts ComputeProblemFacts(const Teuchos::RCP<Xpetra::Matrix<Scalar, Local
     Teuchos::reduceAll<int, int>(*comm, Teuchos::REDUCE_MIN, ok, Teuchos::outArg(allOk));
     if (allOk && normAx > 0) {
       facts.hasSymmetryEstimate = true;
-      facts.symmetryEstimate = static_cast<double>(normDiff / normAx);
+      facts.symmetryEstimate    = static_cast<double>(normDiff / normAx);
     }
   }
   return facts;
@@ -146,7 +146,7 @@ RunStartupTuning(const Teuchos::RCP<Xpetra::Matrix<Scalar, LocalOrdinal, GlobalO
   const auto summary = RunTuningLoop(spec, *backend, evaluator, baseParams);
 
   result.history = evaluator.history();
-  int evaluated = 0;
+  int evaluated  = 0;
   for (const auto& record : result.history) {
     if (record.result.status != "invalid" && !record.baseline) ++evaluated;
     if (record.baseline && record.retainedAsBest) result.baselineWasBest = true;
@@ -156,15 +156,15 @@ RunStartupTuning(const Teuchos::RCP<Xpetra::Matrix<Scalar, LocalOrdinal, GlobalO
     if (!record.baseline && record.retainedAsBest) result.baselineWasBest = false;
   }
   result.evaluationsPerformed = summary.evaluationsPerformed == 0 ? evaluated : summary.evaluationsPerformed;
-  result.status = summary.status;
-  result.message = summary.message;
+  result.status               = summary.status;
+  result.message              = summary.message;
 
   if (evaluator.hasBest()) {
-    result.hasBestCandidate = true;
-    result.bestCandidate = evaluator.bestCandidate();
-    result.bestObjective = evaluator.bestObjective();
-    result.bestParameterList = evaluator.bestParameterList();
-    result.bestHierarchy = evaluator.bestHierarchy();
+    result.hasBestCandidate     = true;
+    result.bestCandidate        = evaluator.bestCandidate();
+    result.bestObjective        = evaluator.bestObjective();
+    result.bestParameterList    = evaluator.bestParameterList();
+    result.bestHierarchy        = evaluator.bestHierarchy();
     result.hasRetainedHierarchy = !result.bestHierarchy.is_null();
     if (result.status != "success") {
       result.status = "success";
@@ -185,8 +185,8 @@ RunStartupTuning(const Teuchos::RCP<Xpetra::Matrix<Scalar, LocalOrdinal, GlobalO
       }
     }
   } else {
-    result.bestCandidate = summary.bestCandidate;
-    result.bestObjective = summary.bestObjective;
+    result.bestCandidate    = summary.bestCandidate;
+    result.bestObjective    = summary.bestObjective;
     result.hasBestCandidate = !summary.bestCandidate.empty();
     if (result.hasBestCandidate) {
       result.bestParameterList = baseParams;

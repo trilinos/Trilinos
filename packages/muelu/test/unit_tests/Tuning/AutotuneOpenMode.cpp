@@ -97,17 +97,17 @@ class ScriptedBackend : public AT::TuningBackend {
 
 AT::CandidateRequest ValidRequest(int value) {
   AT::CandidateRequest r;
-  r.hasCandidate = true;
-  r.candidateId = std::to_string(value);
+  r.hasCandidate            = true;
+  r.candidateId             = std::to_string(value);
   r.candidate["max levels"] = value;
   return r;
 }
 
 AT::CandidateRequest InvalidRequest() {
   AT::CandidateRequest r;
-  r.hasCandidate = true;
-  r.candidateId = "bad";
-  r.invalid = true;
+  r.hasCandidate  = true;
+  r.candidateId   = "bad";
+  r.invalid       = true;
   r.invalidReason = "Unknown MueLu parameter 'foo'";
   return r;
 }
@@ -117,7 +117,7 @@ class RecordingEvaluator : public AT::CandidateEvaluator {
   AT::EvaluationResult evaluate(const AT::Candidate& candidate) override {
     ++evaluated;
     AT::EvaluationResult result;
-    auto it = candidate.find("max levels");
+    auto it          = candidate.find("max levels");
     result.objective = it == candidate.end() ? 0.0 : static_cast<double>(Teuchos::any_cast<int>(it->second));
     return result;
   }
@@ -137,7 +137,7 @@ class RecordingEvaluator : public AT::CandidateEvaluator {
 
 TEUCHOS_UNIT_TEST(AutotuneOpenMode, NoSearchSpaceSelectsOpenMode) {
   auto params = OpenDeck();
-  auto& gt = params.sublist("autotune");
+  auto& gt    = params.sublist("autotune");
   gt.set("problem description", "2D Poisson");
   gt.set("allowed parameters", Teuchos::Array<std::string>{"smoother: *", "max levels"});
   gt.set("frozen parameters", Teuchos::Array<std::string>{"problem: type"});
@@ -191,9 +191,9 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, InitMessageCarriesBaseline) {
   const auto deck = OpenDeck();
   const auto spec = AT::ParseAndValidateAutotuneList(deck);
   AT::EvaluationResult baseline;
-  baseline.objective = 1.5;
+  baseline.objective              = 1.5;
   baseline.metrics.iterationCount = 12;
-  const auto init = AT::BuildWorkerInitMessage(spec, AT::StripAutotuneSublist(deck), AT::ProblemFacts(), &baseline);
+  const auto init                 = AT::BuildWorkerInitMessage(spec, AT::StripAutotuneSublist(deck), AT::ProblemFacts(), &baseline);
   TEST_ASSERT(Contains(init, "\"baseline\":{\"status\":\"success\",\"objective\":1.5"));
   TEST_ASSERT(Contains(init, "\"iteration_count\":12"));
   TEST_ASSERT(!Contains(AT::BuildWorkerInitMessage(spec, AT::StripAutotuneSublist(deck), AT::ProblemFacts()), "\"baseline\""));
@@ -201,8 +201,8 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, InitMessageCarriesBaseline) {
 
 TEUCHOS_UNIT_TEST(AutotuneOpenMode, SearchSpaceWithAllowedOrFrozenThrows) {
   for (const std::string key : {"allowed parameters", "frozen parameters"}) {
-    auto params = OpenDeck();
-    auto& gt = params.sublist("autotune");
+    auto params  = OpenDeck();
+    auto& gt     = params.sublist("autotune");
     auto& sweeps = gt.sublist("search space").sublist("relaxation: sweeps");
     sweeps.set("type", "integer");
     sweeps.set("min", 1);
@@ -213,7 +213,7 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, SearchSpaceWithAllowedOrFrozenThrows) {
 }
 
 TEUCHOS_UNIT_TEST(AutotuneOpenMode, DeclaredModeStillParses) {
-  auto params = OpenDeck();
+  auto params  = OpenDeck();
   auto& sweeps = params.sublist("autotune").sublist("search space").sublist("relaxation: sweeps");
   sweeps.set("type", "integer");
   sweeps.set("min", 1);
@@ -244,8 +244,7 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, UnknownPatternNameThrows) {
   TEST_THROW(AT::ParseAndValidateAutotuneList(params), std::runtime_error);
 
   // Ifpack2 leaf names, paths and wildcards are accepted.
-  params.sublist("autotune").set("allowed parameters",
-                                 Teuchos::Array<std::string>{"relaxation: sweeps", "smoother: params||foo", "aggregation: *"});
+  params.sublist("autotune").set("allowed parameters", Teuchos::Array<std::string>{"relaxation: sweeps", "smoother: params||foo", "aggregation: *"});
   TEST_NOTHROW(AT::ParseAndValidateAutotuneList(params));
 }
 
@@ -277,9 +276,9 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, PatternMatching) {
 }
 
 TEUCHOS_UNIT_TEST(AutotuneOpenMode, FrozenWinsOverAllowed) {
-  auto spec = OpenSpec();
+  auto spec               = OpenSpec();
   spec.allowed_parameters = {"smoother: *"};
-  spec.frozen_parameters = {"smoother: type"};
+  spec.frozen_parameters  = {"smoother: type"};
 
   AT::Candidate c;
   c["smoother: params||relaxation: sweeps"] = 2;
@@ -355,7 +354,7 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, MasterListArrayType) {
 
 TEUCHOS_UNIT_TEST(AutotuneOpenMode, InvalidCandidates) {
   const auto deck = OpenDeck();
-  auto spec = AT::ParseAndValidateAutotuneList(deck);
+  auto spec       = AT::ParseAndValidateAutotuneList(deck);
   const auto base = AT::StripAutotuneSublist(deck);
 
   struct Case {
@@ -390,7 +389,7 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, InvalidCandidates) {
   TEST_ASSERT(missing.candidateInvalid);
 
   // User-frozen and not-allowed keys.
-  spec.frozen_parameters = {"problem: type"};
+  spec.frozen_parameters  = {"problem: type"};
   spec.allowed_parameters = {"smoother: *"};
   TEST_ASSERT(Contains(ParseCandidate("{\"problem: type\":\"Poisson-2D\"}", spec, base).invalidReason, "frozen"));
   TEST_ASSERT(Contains(ParseCandidate("{\"max levels\":3}", spec, base).invalidReason, "allowed parameters"));
@@ -399,7 +398,7 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, InvalidCandidates) {
 
 TEUCHOS_UNIT_TEST(AutotuneOpenMode, NullRemovesAndTypeChangeDropsStaleParams) {
   const auto deck = OpenDeck();
-  auto spec = AT::ParseAndValidateAutotuneList(deck);
+  auto spec       = AT::ParseAndValidateAutotuneList(deck);
   const auto base = AT::StripAutotuneSublist(deck);
 
   // Explicit null.
@@ -430,7 +429,7 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, NullRemovesAndTypeChangeDropsStaleParams) {
 
   // The implied removal respects frozen keys and says why.
   spec.frozen_parameters = {"smoother: params"};
-  m = ParseCandidate("{\"smoother: type\":\"CHEBYSHEV\"}", spec, base);
+  m                      = ParseCandidate("{\"smoother: type\":\"CHEBYSHEV\"}", spec, base);
   TEST_ASSERT(m.candidateInvalid);
   TEST_ASSERT(Contains(m.invalidReason, "discards"));
 }
@@ -439,7 +438,7 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, UnicodeEscapesInStrings) {
   const auto deck = OpenDeck();
   const auto spec = AT::ParseAndValidateAutotuneList(deck);
   const auto base = AT::StripAutotuneSublist(deck);
-  const auto m = ParseCandidate("{\"aggregation: type\":\"uncoupled\\u00e9\"}", spec, base);
+  const auto m    = ParseCandidate("{\"aggregation: type\":\"uncoupled\\u00e9\"}", spec, base);
   TEST_ASSERT(!m.candidateInvalid);
   TEST_EQUALITY(Teuchos::any_cast<std::string>(m.candidate.at("aggregation: type")), "uncoupled\xc3\xa9");
 }
@@ -451,20 +450,20 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, InitMessageContents) {
   auto deck = OpenDeck();
   deck.sublist("autotune").set("problem description", "2D \"Poisson\"");
   const auto spec = AT::ParseAndValidateAutotuneList(deck);
-  auto base = AT::StripAutotuneSublist(deck);
+  auto base       = AT::StripAutotuneSublist(deck);
   base.sublist("user data").set("Coordinates", Teuchos::rcp(new int(0)));
 
   AT::ProblemFacts facts;
-  facts.available = true;
+  facts.available  = true;
   facts.globalRows = 3600;
-  facts.userData = {"Coordinates"};
+  facts.userData   = {"Coordinates"};
 
   const auto init = AT::BuildWorkerInitMessage(spec, base, facts);
   out << init << std::endl;
   TEST_ASSERT(Contains(init, "\"version\":2"));
   TEST_ASSERT(Contains(init, "\"mode\":\"open\""));
   const auto begin = init.find("\"base_parameters\":");
-  const auto end = init.find(",\"allowed\":");
+  const auto end   = init.find(",\"allowed\":");
   TEST_ASSERT(begin != std::string::npos && end != std::string::npos && begin < end);
   const auto baseJson = init.substr(begin, end - begin);
   TEST_ASSERT(Contains(baseJson, "\"relaxation: damping factor\":0.69999999999999996"));
@@ -479,7 +478,7 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, InitMessageContents) {
 }
 
 TEUCHOS_UNIT_TEST(AutotuneOpenMode, DeclaredInitKeepsSearchSpace) {
-  auto deck = OpenDeck();
+  auto deck    = OpenDeck();
   auto& sweeps = deck.sublist("autotune").sublist("search space").sublist("relaxation: sweeps");
   sweeps.set("type", "integer");
   sweeps.set("min", 1);
@@ -493,18 +492,18 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, DeclaredInitKeepsSearchSpace) {
 
 TEUCHOS_UNIT_TEST(AutotuneOpenMode, TellMessageContents) {
   AT::Candidate c;
-  c["smoother: params"] = AT::RemoveParameter();
+  c["smoother: params"]                    = AT::RemoveParameter();
   c["smoother: params||chebyshev: degree"] = 3;
-  c["smoother: type"] = std::string("CHEBYSHEV");
+  c["smoother: type"]                      = std::string("CHEBYSHEV");
 
   AT::EvaluationResult r;
-  r.objective = 0.5;
-  r.hierarchy.available = true;
-  r.hierarchy.levels = 2;
-  r.hierarchy.rowsPerLevel = {100, 10};
-  r.hierarchy.nnzPerLevel = {300, 30};
+  r.objective                    = 0.5;
+  r.hierarchy.available          = true;
+  r.hierarchy.levels             = 2;
+  r.hierarchy.rowsPerLevel       = {100, 10};
+  r.hierarchy.nnzPerLevel        = {300, 30};
   r.hierarchy.operatorComplexity = 1.1;
-  r.hierarchy.coarseSolver = "KLU";
+  r.hierarchy.coarseSolver       = "KLU";
 
   const auto open = AT::BuildWorkerTellMessage("7", c, r, AT::SearchMode::Open);
   out << open << std::endl;
@@ -514,9 +513,9 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, TellMessageContents) {
   TEST_ASSERT(Contains(open, "\"coarse_solver\":\"KLU\""));
   TEST_ASSERT(!Contains(open, "\"candidate\":"));
 
-  r.status = "invalid";
-  r.message = "Unknown MueLu parameter 'x'";
-  r.hierarchy = AT::HierarchyStats();
+  r.status           = "invalid";
+  r.message          = "Unknown MueLu parameter 'x'";
+  r.hierarchy        = AT::HierarchyStats();
   const auto invalid = AT::BuildWorkerTellMessage("8", c, r, AT::SearchMode::Open);
   TEST_ASSERT(Contains(invalid, "\"status\":\"invalid\""));
   TEST_ASSERT(Contains(invalid, "\"message\":\"Unknown MueLu parameter 'x'\""));
@@ -525,13 +524,13 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, TellMessageContents) {
 
   AT::Candidate flat;
   flat["relaxation: sweeps"] = 2;
-  const auto declared = AT::BuildWorkerTellMessage("9", flat, AT::EvaluationResult());
+  const auto declared        = AT::BuildWorkerTellMessage("9", flat, AT::EvaluationResult());
   TEST_ASSERT(Contains(declared, "\"candidate\":{\"relaxation: sweeps\":2}"));
 }
 
 TEUCHOS_UNIT_TEST(AutotuneOpenMode, ReadyModesParse) {
   const auto spec = OpenSpec();
-  const auto v2 = AT::ParseWorkerMessage("{\"type\":\"ready\",\"version\":2,\"modes\":[\"declared\",\"open\"]}", spec);
+  const auto v2   = AT::ParseWorkerMessage("{\"type\":\"ready\",\"version\":2,\"modes\":[\"declared\",\"open\"]}", spec);
   TEST_ASSERT(v2.hasModes);
   TEST_EQUALITY(v2.version, 2);
   TEST_EQUALITY(v2.modes.size(), 2);
@@ -543,7 +542,7 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, ReadyModesParse) {
 // Loop accounting
 
 TEUCHOS_UNIT_TEST(AutotuneOpenMode, InvalidProposalsDoNotUseBudget) {
-  auto spec = OpenSpec();
+  auto spec            = OpenSpec();
   spec.max_evaluations = 2;
   ScriptedBackend backend({ValidRequest(3), InvalidRequest(), InvalidRequest(), ValidRequest(2), ValidRequest(5)});
   RecordingEvaluator evaluator;
@@ -558,7 +557,7 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, InvalidProposalsDoNotUseBudget) {
 }
 
 TEUCHOS_UNIT_TEST(AutotuneOpenMode, StopsAfterThreeConsecutiveInvalid) {
-  auto spec = OpenSpec();
+  auto spec            = OpenSpec();
   spec.max_evaluations = 10;
   ScriptedBackend backend({ValidRequest(3), InvalidRequest(), InvalidRequest(), InvalidRequest(), ValidRequest(2)});
   RecordingEvaluator evaluator;
@@ -571,7 +570,7 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, StopsAfterThreeConsecutiveInvalid) {
 }
 
 TEUCHOS_UNIT_TEST(AutotuneOpenMode, ValidProposalResetsInvalidStreak) {
-  auto spec = OpenSpec();
+  auto spec            = OpenSpec();
   spec.max_evaluations = 10;
   ScriptedBackend backend({InvalidRequest(), InvalidRequest(), ValidRequest(3), InvalidRequest(), InvalidRequest(), ValidRequest(2)});
   RecordingEvaluator evaluator;
@@ -589,8 +588,7 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, FakeWorkerOpenScript) {
   auto comm = Tpetra::getDefaultComm();
   auto deck = OpenDeck();
   deck.sublist("autotune").set("max evaluations", 2);
-  deck.sublist("autotune").sublist("worker").set("argv",
-                                                 Teuchos::Array<std::string>{"python3", MUELU_AUTOTUNE_FAKE_WORKER, "--script", "basic"});
+  deck.sublist("autotune").sublist("worker").set("argv", Teuchos::Array<std::string>{"python3", MUELU_AUTOTUNE_FAKE_WORKER, "--script", "basic"});
   const auto spec = AT::ParseAndValidateAutotuneList(deck);
 
   AT::WorkerTuningBackend backend(comm);
@@ -608,8 +606,7 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, FakeWorkerInvalidStreakStops) {
   auto comm = Tpetra::getDefaultComm();
   auto deck = OpenDeck();
   deck.sublist("autotune").set("max evaluations", 5);
-  deck.sublist("autotune").sublist("worker").set("argv",
-                                                 Teuchos::Array<std::string>{"python3", MUELU_AUTOTUNE_FAKE_WORKER, "--script", "invalid-streak"});
+  deck.sublist("autotune").sublist("worker").set("argv", Teuchos::Array<std::string>{"python3", MUELU_AUTOTUNE_FAKE_WORKER, "--script", "invalid-streak"});
   deck.sublist("autotune").set("frozen parameters", Teuchos::Array<std::string>{"problem: type"});
   const auto spec = AT::ParseAndValidateAutotuneList(deck);
 
@@ -625,8 +622,7 @@ TEUCHOS_UNIT_TEST(AutotuneOpenMode, FakeWorkerInvalidStreakStops) {
 TEUCHOS_UNIT_TEST(AutotuneOpenMode, Version1WorkerRejectedInOpenMode) {
   auto comm = Tpetra::getDefaultComm();
   auto deck = OpenDeck();
-  deck.sublist("autotune").sublist("worker").set("argv",
-                                                 Teuchos::Array<std::string>{"python3", MUELU_AUTOTUNE_FAKE_WORKER, "--v1"});
+  deck.sublist("autotune").sublist("worker").set("argv", Teuchos::Array<std::string>{"python3", MUELU_AUTOTUNE_FAKE_WORKER, "--v1"});
   const auto spec = AT::ParseAndValidateAutotuneList(deck);
 
   AT::WorkerTuningBackend backend(comm);

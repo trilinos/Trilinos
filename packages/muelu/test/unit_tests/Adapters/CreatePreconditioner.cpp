@@ -399,8 +399,8 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, CreatePreconditioner_AutotuneLi
 
   typedef Tpetra::Operator<SC, LO, GO, NO> tpetra_operator_type;
 
-  GO nx = 125;
-  RCP<Matrix> Op = TestHelpers::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx, lib);
+  GO nx                                       = 125;
+  RCP<Matrix> Op                              = TestHelpers::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx, lib);
   RCP<Tpetra::CrsMatrix<SC, LO, GO, NO> > tpA = toTpetra(Op);
 
   Teuchos::ParameterList params;
@@ -415,7 +415,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, CreatePreconditioner_AutotuneLi
   gt.set("backend", "fixed");
   gt.set("objective", "setup time");
   gt.sublist("evaluation").set("measure solve", false);
-  auto& search = gt.sublist("search space");
+  auto& search    = gt.sublist("search space");
   auto& maxLevels = search.sublist("max levels");
   maxLevels.set("type", "integer");
   maxLevels.set("min", 2);
@@ -444,7 +444,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneTuneOnlyR
   if (Teuchos::ScalarTraits<SC>::isComplex)
     return;
 
-  GO nx = 125;
+  GO nx          = 125;
   RCP<Matrix> Op = TestHelpers::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx, lib);
 
   Teuchos::ParameterList params;
@@ -461,16 +461,16 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneTuneOnlyR
   gt.set("objective", "setup time");
   gt.set("max evaluations", 1);
   gt.sublist("evaluation").set("measure solve", false);
-  auto& search = gt.sublist("search space");
+  auto& search    = gt.sublist("search space");
   auto& maxLevels = search.sublist("max levels");
   maxLevels.set("type", "integer");
   maxLevels.set("min", 2);
   maxLevels.set("max", 3);
   maxLevels.set("initial value", 2);
 
-  const auto spec = MueLu::Autotune::ParseAndValidateAutotuneList(params);
+  const auto spec       = MueLu::Autotune::ParseAndValidateAutotuneList(params);
   const auto baseParams = MueLu::Autotune::StripAutotuneSublist(params);
-  const auto result = MueLu::Autotune::RunStartupTuning<SC, LO, GO, NO>(Op, baseParams, params, spec);
+  const auto result     = MueLu::Autotune::RunStartupTuning<SC, LO, GO, NO>(Op, baseParams, params, spec);
 
   TEST_EQUALITY(result.status, "success");
   TEST_EQUALITY(result.evaluationsPerformed, 1);
@@ -499,10 +499,10 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneWriteTune
 
   typedef Tpetra::Operator<SC, LO, GO, NO> tpetra_operator_type;
 
-  GO nx = 125;
-  RCP<Matrix> Op = TestHelpers::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx, lib);
+  GO nx                                       = 125;
+  RCP<Matrix> Op                              = TestHelpers::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx, lib);
   RCP<Tpetra::CrsMatrix<SC, LO, GO, NO> > tpA = toTpetra(Op);
-  auto comm = Op->getDomainMap()->getComm();
+  auto comm                                   = Op->getDomainMap()->getComm();
 
   const std::string deckFile = "autotune_tuned_deck_" + Teuchos::ScalarTraits<SC>::name() + ".xml";
   if (comm->getRank() == 0) std::remove(deckFile.c_str());
@@ -529,9 +529,9 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneWriteTune
   sweeps.set("max", 4);
   sweeps.set("initial value", 3);
 
-  const auto spec = MueLu::Autotune::ParseAndValidateAutotuneList(params);
+  const auto spec       = MueLu::Autotune::ParseAndValidateAutotuneList(params);
   const auto baseParams = MueLu::Autotune::StripAutotuneSublist(params);
-  const auto result = MueLu::Autotune::RunStartupTuning<SC, LO, GO, NO>(Op, baseParams, params, spec);
+  const auto result     = MueLu::Autotune::RunStartupTuning<SC, LO, GO, NO>(Op, baseParams, params, spec);
   TEST_EQUALITY(result.status, "success");
   comm->barrier();
 
@@ -566,8 +566,8 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, CreatePreconditioner_AutotuneSo
 
   typedef Tpetra::Operator<SC, LO, GO, NO> tpetra_operator_type;
 
-  GO nx = 125;
-  RCP<Matrix> Op = TestHelpers::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx, lib);
+  GO nx                                       = 125;
+  RCP<Matrix> Op                              = TestHelpers::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx, lib);
   RCP<Tpetra::CrsMatrix<SC, LO, GO, NO> > tpA = toTpetra(Op);
 
   Teuchos::ParameterList params;
@@ -617,7 +617,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneOpenModeE
   if (Teuchos::ScalarTraits<SC>::isComplex)
     return;
 
-  GO nx = 125;
+  GO nx          = 125;
   RCP<Matrix> Op = TestHelpers::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx, lib);
 
   Teuchos::ParameterList params;
@@ -628,9 +628,9 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneOpenModeE
   params.sublist("smoother: params").set("relaxation: sweeps", 1);
 
   MueLu::Autotune::ParsedSpec spec;
-  spec.enabled = true;
-  spec.search_mode = MueLu::Autotune::SearchMode::Open;
-  spec.objective = MueLu::Autotune::Objective::SetupTime;
+  spec.enabled                  = true;
+  spec.search_mode              = MueLu::Autotune::SearchMode::Open;
+  spec.objective                = MueLu::Autotune::Objective::SetupTime;
   spec.evaluation.measure_solve = false;
 
   using Evaluator = MueLu::Autotune::MueLuHierarchyEvaluator<SC, LO, GO, NO>;
@@ -639,7 +639,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneOpenModeE
     Evaluator evaluator(Op, params, params, spec);
     MueLu::Autotune::Candidate c;
     c["smoother: params||relaxation: sweeps"] = 2;
-    const auto r = evaluator.evaluate(c);
+    const auto r                              = evaluator.evaluate(c);
     TEST_EQUALITY(r.status, "success");
     TEST_ASSERT(r.hierarchy.available);
     TEST_ASSERT(r.hierarchy.levels >= 2);
@@ -655,7 +655,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneOpenModeE
     Evaluator evaluator(Op, params, params, spec);
     MueLu::Autotune::Candidate c;
     c["multigrid algorithm"] = std::string("bogus");
-    const auto r = evaluator.evaluate(c);
+    const auto r             = evaluator.evaluate(c);
     out << r.message << std::endl;
     TEST_EQUALITY(r.status, "invalid");
     TEST_ASSERT(r.message.find("multigrid algorithm") != std::string::npos);
@@ -666,7 +666,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneOpenModeE
   }
   {
     // In declared mode the same error stays a plain failure.
-    auto declared = spec;
+    auto declared        = spec;
     declared.search_mode = MueLu::Autotune::SearchMode::Declared;
     Evaluator evaluator(Op, params, params, declared);
     MueLu::Autotune::Candidate c;
@@ -675,7 +675,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneOpenModeE
   }
   {
     // Soft time limit: setup over the limit skips the solve and fails.
-    auto limited = spec;
+    auto limited                      = spec;
     limited.max_seconds_per_candidate = 1.0e-12;
     Evaluator evaluator(Op, params, params, limited);
     const auto r = evaluator.evaluate(MueLu::Autotune::Candidate());
@@ -702,7 +702,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneVerifyBes
   if (Teuchos::ScalarTraits<SC>::isComplex)
     return;
 
-  GO nx = 125;
+  GO nx          = 125;
   RCP<Matrix> Op = TestHelpers::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx, lib);
 
   Teuchos::ParameterList params;
@@ -719,10 +719,10 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneVerifyBes
   // Setup-time objective: without the check, a fast but useless
   // preconditioner would be kept.
   MueLu::Autotune::ParsedSpec spec;
-  spec.enabled = true;
-  spec.search_mode = MueLu::Autotune::SearchMode::Open;
-  spec.objective = MueLu::Autotune::Objective::SetupTime;
-  spec.evaluation.measure_solve = false;
+  spec.enabled                   = true;
+  spec.search_mode               = MueLu::Autotune::SearchMode::Open;
+  spec.objective                 = MueLu::Autotune::Objective::SetupTime;
+  spec.evaluation.measure_solve  = false;
   spec.evaluation.max_iterations = 50;
 
   // Jacobi damped by 3 amplifies high-frequency error: the V-cycle diverges.
@@ -746,7 +746,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneVerifyBes
     TEST_ASSERT(evaluator.history().back().retainedAsBest);
   }
   {
-    auto unchecked = spec;
+    auto unchecked                  = spec;
     unchecked.verify_best_candidate = false;
     Evaluator evaluator(Op, params, params, unchecked);
     TEST_EQUALITY(evaluator.evaluate(bad).status, "success");
@@ -774,9 +774,9 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneProblemFa
   if (Teuchos::ScalarTraits<SC>::isComplex)
     return;
 
-  GO nx = 125;
+  GO nx          = 125;
   RCP<Matrix> Op = TestHelpers::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx, lib);
-  auto comm = Op->getDomainMap()->getComm();
+  auto comm      = Op->getDomainMap()->getComm();
 
   Teuchos::ParameterList params;
   params.sublist("user data").set("Coordinates", Teuchos::rcp(new int(0)));
@@ -813,7 +813,7 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneOpenModeF
   if (Teuchos::ScalarTraits<SC>::isComplex)
     return;
 
-  GO nx = 125;
+  GO nx          = 125;
   RCP<Matrix> Op = TestHelpers::TestFactory<SC, LO, GO, NO>::Build1DPoisson(nx, lib);
 
   Teuchos::ParameterList params;
@@ -833,9 +833,9 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneOpenModeF
   gt.sublist("worker").set("argv", Teuchos::Array<std::string>{"python3", MUELU_AUTOTUNE_FAKE_WORKER, "--script", "basic"});
   gt.sublist("worker").set("request timeout seconds", 30);
 
-  const auto spec = MueLu::Autotune::ParseAndValidateAutotuneList(params);
+  const auto spec       = MueLu::Autotune::ParseAndValidateAutotuneList(params);
   const auto baseParams = MueLu::Autotune::StripAutotuneSublist(params);
-  const auto result = MueLu::Autotune::RunStartupTuning<SC, LO, GO, NO>(Op, baseParams, params, spec);
+  const auto result     = MueLu::Autotune::RunStartupTuning<SC, LO, GO, NO>(Op, baseParams, params, spec);
 
   TEST_EQUALITY(result.status, "success");
   TEST_EQUALITY(result.evaluationsPerformed, 2);
@@ -867,19 +867,19 @@ TEUCHOS_UNIT_TEST_TEMPLATE_4_DECL(PetraOperator, StartupTuning_AutotuneOpenModeF
 #define MUELU_AUTOTUNE_SOLVE_ETI(Scalar, LO, GO, Node)
 #endif
 
-#define MUELU_ETI_GROUP(Scalar, LO, GO, Node)                                                                    \
-  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, CreatePreconditioner, Scalar, LO, GO, Node)                \
-  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, CreatePreconditioner_XMLOnList, Scalar, LO, GO, Node)      \
-  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, CreatePreconditioner_PDESystem, Scalar, LO, GO, Node)      \
-  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, ReusePreconditioner, Scalar, LO, GO, Node)                 \
-  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, ReusePreconditioner2, Scalar, LO, GO, Node)                \
-  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, CreatePreconditioner_AutotuneList, Scalar, LO, GO, Node)     \
-  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, StartupTuning_AutotuneTuneOnlyResult, Scalar, LO, GO, Node)  \
-  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, StartupTuning_AutotuneWriteTunedDeck, Scalar, LO, GO, Node) \
+#define MUELU_ETI_GROUP(Scalar, LO, GO, Node)                                                                        \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, CreatePreconditioner, Scalar, LO, GO, Node)                    \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, CreatePreconditioner_XMLOnList, Scalar, LO, GO, Node)          \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, CreatePreconditioner_PDESystem, Scalar, LO, GO, Node)          \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, ReusePreconditioner, Scalar, LO, GO, Node)                     \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, ReusePreconditioner2, Scalar, LO, GO, Node)                    \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, CreatePreconditioner_AutotuneList, Scalar, LO, GO, Node)       \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, StartupTuning_AutotuneTuneOnlyResult, Scalar, LO, GO, Node)    \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, StartupTuning_AutotuneWriteTunedDeck, Scalar, LO, GO, Node)    \
   TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, StartupTuning_AutotuneOpenModeEvaluator, Scalar, LO, GO, Node) \
-  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, StartupTuning_AutotuneProblemFacts, Scalar, LO, GO, Node) \
-  MUELU_AUTOTUNE_WORKER_ETI(Scalar, LO, GO, Node)                                                                 \
-  MUELU_AUTOTUNE_VERIFY_ETI(Scalar, LO, GO, Node)                                                                 \
+  TEUCHOS_UNIT_TEST_TEMPLATE_4_INSTANT(PetraOperator, StartupTuning_AutotuneProblemFacts, Scalar, LO, GO, Node)      \
+  MUELU_AUTOTUNE_WORKER_ETI(Scalar, LO, GO, Node)                                                                    \
+  MUELU_AUTOTUNE_VERIFY_ETI(Scalar, LO, GO, Node)                                                                    \
   MUELU_AUTOTUNE_SOLVE_ETI(Scalar, LO, GO, Node)
 
 #include <MueLu_ETI_4arg.hpp>

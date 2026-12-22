@@ -21,7 +21,7 @@ class Process {
   Process() = default;
   ~Process();
 
-  Process(const Process&) = delete;
+  Process(const Process&)            = delete;
   Process& operator=(const Process&) = delete;
 
   void start(const std::vector<std::string>& argv);
@@ -30,9 +30,9 @@ class Process {
   void shutdown();
 
  private:
-  int stdinFd_ = -1;
+  int stdinFd_  = -1;
   int stdoutFd_ = -1;
-  int pid_ = -1;
+  int pid_      = -1;
 };
 
 }  // namespace Autotune

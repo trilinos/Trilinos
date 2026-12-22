@@ -51,7 +51,7 @@ void Process::start(const std::vector<std::string>& argv) {
     throw std::runtime_error("tuning worker process is already running");
   }
 
-  int childStdin[2] = {-1, -1};
+  int childStdin[2]  = {-1, -1};
   int childStdout[2] = {-1, -1};
 
   if (::pipe(childStdin) != 0) {
@@ -92,8 +92,8 @@ void Process::start(const std::vector<std::string>& argv) {
     _exit(127);
   }
 
-  pid_ = static_cast<int>(pid);
-  stdinFd_ = childStdin[1];
+  pid_      = static_cast<int>(pid);
+  stdinFd_  = childStdin[1];
   stdoutFd_ = childStdout[0];
 
   closeIfOpen(childStdin[0]);
@@ -108,7 +108,7 @@ void Process::writeLine(const std::string& line) {
   std::string data = line;
   data.push_back('\n');
 
-  const char* ptr = data.data();
+  const char* ptr       = data.data();
   std::size_t remaining = data.size();
   while (remaining > 0) {
     const ssize_t written = ::write(stdinFd_, ptr, remaining);
@@ -131,8 +131,8 @@ std::string Process::readLine(int timeoutSeconds) {
 
   while (true) {
     pollfd fd;
-    fd.fd = stdoutFd_;
-    fd.events = POLLIN;
+    fd.fd      = stdoutFd_;
+    fd.events  = POLLIN;
     fd.revents = 0;
 
     const int rc = ::poll(&fd, 1, timeoutMs);
@@ -144,7 +144,7 @@ std::string Process::readLine(int timeoutSeconds) {
       throw std::runtime_error("Timed out waiting for tuning worker output");
     }
 
-    char c = '\0';
+    char c              = '\0';
     const ssize_t nread = ::read(stdoutFd_, &c, 1);
     if (nread < 0) {
       if (errno == EINTR) continue;

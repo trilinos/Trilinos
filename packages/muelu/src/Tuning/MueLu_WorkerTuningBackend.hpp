@@ -33,7 +33,7 @@ class WorkerTuningBackend : public TuningBackend {
   void setProblemFacts(const ProblemFacts& facts) override { facts_ = facts; }
 
   void setBaseline(const EvaluationResult& result) override {
-    baseline_ = result;
+    baseline_    = result;
     hasBaseline_ = true;
   }
 
@@ -65,7 +65,7 @@ class WorkerTuningBackend : public TuningBackend {
   EvaluationResult baseline_;
   bool hasBaseline_ = false;
   Process worker_;
-  bool running_ = false;
+  bool running_     = false;
   bool haveSummary_ = false;
   BackendSummary summary_;
 };

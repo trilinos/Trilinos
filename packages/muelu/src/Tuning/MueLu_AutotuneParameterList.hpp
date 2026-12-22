@@ -105,23 +105,23 @@ struct TaskParameterValue {
 };
 
 struct EvaluationSpec {
-  std::string driver    = "belos";
-  std::string solver    = "cg";
-  double tolerance      = 1e-10;
-  int max_iterations    = 200;
+  std::string driver = "belos";
+  std::string solver = "cg";
+  double tolerance   = 1e-10;
+  int max_iterations = 200;
 
-  bool measure_setup = true;
-  bool measure_solve = true;
+  bool measure_setup                                = true;
+  bool measure_solve                                = true;
   bool enforce_boundary_conditions_on_initial_guess = true;
-  bool scaled_residual_history = true;
-  bool solve_preconditioned = true;
+  bool scaled_residual_history                      = true;
+  bool solve_preconditioned                         = true;
 
   bool warmup_setup = false;
   bool warmup_solve = false;
 
-  int reruns = 1;
+  int reruns                        = 1;
   std::string objective_aggregation = "mean";
-  bool fail_on_nonconvergence = true;
+  bool fail_on_nonconvergence       = true;
 };
 
 struct WorkerSpec {
@@ -133,16 +133,16 @@ struct WorkerSpec {
 struct ParsedSpec {
   bool enabled = false;
 
-  Mode mode = Mode::TuneAndBuild;
+  Mode mode              = Mode::TuneAndBuild;
   SearchMode search_mode = SearchMode::Declared;
-  Backend backend = Backend::Fixed;
-  Objective objective = Objective::TotalTime;
+  Backend backend        = Backend::Fixed;
+  Objective objective    = Objective::TotalTime;
 
-  int max_evaluations = 20;
-  bool reuse_history = true;
-  int seed = 0;
-  bool verbose = false;
-  bool set_best_parameters_on_output = false;
+  int max_evaluations                 = 20;
+  bool reuse_history                  = true;
+  int seed                            = 0;
+  bool verbose                        = false;
+  bool set_best_parameters_on_output  = false;
   bool allow_override_of_fixed_params = false;
   std::string write_tuned_deck;
 
@@ -166,8 +166,8 @@ struct ParsedSpec {
   // random right-hand side; a breakdown or non-convergence rejects it.
   bool verify_best_candidate = true;
 
-  int reuse_count = 1;
-  double failure_penalty = 1.0e100;
+  int reuse_count         = 1;
+  double failure_penalty  = 1.0e100;
   std::string time_metric = "teuchos timer";
   std::string history_db_path;
   std::string history_key_policy = "auto";

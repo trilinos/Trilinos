@@ -28,13 +28,13 @@ struct WorkerMessage {
   std::string candidateId;
   Candidate candidate;
   Candidate bestCandidate;
-  double bestObjective = 0.0;
+  double bestObjective     = 0.0;
   int evaluationsPerformed = 0;
   std::string status;
   std::string message;
 
   // 'ready'
-  int version = 0;
+  int version   = 0;
   bool hasModes = false;
   std::vector<std::string> modes;
 

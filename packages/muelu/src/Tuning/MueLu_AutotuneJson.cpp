@@ -32,11 +32,16 @@ namespace Autotune {
 namespace {
 
 struct JsonValue {
-  enum class Kind { Null, Bool, Number, String, Array, Object };
+  enum class Kind { Null,
+                    Bool,
+                    Number,
+                    String,
+                    Array,
+                    Object };
 
-  Kind kind = Kind::Null;
-  bool boolValue = false;
-  double numberValue = 0.0;
+  Kind kind             = Kind::Null;
+  bool boolValue        = false;
+  double numberValue    = 0.0;
   bool isIntegerLiteral = false;  // number written without '.' or exponent
   std::string stringValue;
   std::vector<JsonValue> arrayValue;
@@ -45,7 +50,8 @@ struct JsonValue {
 
 class JsonParser {
  public:
-  explicit JsonParser(const std::string& text) : text_(text) {}
+  explicit JsonParser(const std::string& text)
+    : text_(text) {}
 
   JsonValue parse() {
     auto value = parseValue();
@@ -209,7 +215,7 @@ class JsonParser {
 
   JsonValue parseStringValue() {
     JsonValue value;
-    value.kind = JsonValue::Kind::String;
+    value.kind        = JsonValue::Kind::String;
     value.stringValue = parseString();
     return value;
   }
@@ -242,7 +248,7 @@ class JsonParser {
   JsonValue parseNumber() {
     skipWhitespace();
     const std::size_t start = pos_;
-    bool integer = true;
+    bool integer            = true;
     if (pos_ < text_.size() && text_[pos_] == '-') ++pos_;
     while (pos_ < text_.size() && std::isdigit(static_cast<unsigned char>(text_[pos_]))) ++pos_;
     if (pos_ < text_.size() && (text_[pos_] == '.' || text_[pos_] == 'e' || text_[pos_] == 'E')) integer = false;
@@ -258,8 +264,8 @@ class JsonParser {
     if (start == pos_) throw std::runtime_error("Malformed number in tuning worker JSON message");
 
     JsonValue value;
-    value.kind = JsonValue::Kind::Number;
-    value.numberValue = std::strtod(text_.substr(start, pos_ - start).c_str(), nullptr);
+    value.kind             = JsonValue::Kind::Number;
+    value.numberValue      = std::strtod(text_.substr(start, pos_ - start).c_str(), nullptr);
     value.isIntegerLiteral = integer;
     return value;
   }
@@ -519,7 +525,7 @@ Teuchos::any convertOpenValue(const JsonValue& v, OpenValueType type, const std:
   auto mismatch = [&]() {
     return std::runtime_error("Parameter '" + path + "' expects type " + openTypeName(type) + " but the proposal gives " + jsonKindName(v));
   };
-  auto toInt = [](const JsonValue& e, int& out) { if (!isIntegral(e)) return false; out = static_cast<int>(e.numberValue); return true; };
+  auto toInt    = [](const JsonValue& e, int& out) { if (!isIntegral(e)) return false; out = static_cast<int>(e.numberValue); return true; };
   auto toDouble = [](const JsonValue& e, double& out) { if (e.kind != JsonValue::Kind::Number) return false; out = e.numberValue; return true; };
   auto toString = [](const JsonValue& e, std::string& out) { if (e.kind != JsonValue::Kind::String) return false; out = e.stringValue; return true; };
 
@@ -577,7 +583,7 @@ void flattenOpenCandidate(const JsonValue& object, const std::string& prefix,
     if (kv.first.empty()) throw std::runtime_error("Empty parameter name in proposal");
     const std::string path = prefix.empty() ? kv.first : prefix + "||" + kv.first;
 
-    bool found = false;
+    bool found      = false;
     const auto type = ResolveOpenParameterType(path, baseParams, found);
     if (!found) {
       const auto top        = SplitParameterPath(path).front();
@@ -657,14 +663,22 @@ void appendParameterListJson(std::ostringstream& os, const Teuchos::ParameterLis
       valueJson = sub.str();
     } else {
       Teuchos::any value;
-      if (entry.isType<std::string>()) value = Teuchos::getValue<std::string>(entry);
-      else if (entry.isType<int>()) value = Teuchos::getValue<int>(entry);
-      else if (entry.isType<double>()) value = Teuchos::getValue<double>(entry);
-      else if (entry.isType<bool>()) value = Teuchos::getValue<bool>(entry);
-      else if (entry.isType<Teuchos::Array<int>>()) value = Teuchos::getValue<Teuchos::Array<int>>(entry);
-      else if (entry.isType<Teuchos::Array<double>>()) value = Teuchos::getValue<Teuchos::Array<double>>(entry);
-      else if (entry.isType<Teuchos::Array<std::string>>()) value = Teuchos::getValue<Teuchos::Array<std::string>>(entry);
-      else continue;  // non-serializable (RCPs etc.)
+      if (entry.isType<std::string>())
+        value = Teuchos::getValue<std::string>(entry);
+      else if (entry.isType<int>())
+        value = Teuchos::getValue<int>(entry);
+      else if (entry.isType<double>())
+        value = Teuchos::getValue<double>(entry);
+      else if (entry.isType<bool>())
+        value = Teuchos::getValue<bool>(entry);
+      else if (entry.isType<Teuchos::Array<int>>())
+        value = Teuchos::getValue<Teuchos::Array<int>>(entry);
+      else if (entry.isType<Teuchos::Array<double>>())
+        value = Teuchos::getValue<Teuchos::Array<double>>(entry);
+      else if (entry.isType<Teuchos::Array<std::string>>())
+        value = Teuchos::getValue<Teuchos::Array<std::string>>(entry);
+      else
+        continue;  // non-serializable (RCPs etc.)
       valueJson = anyToJson(value);
     }
     if (!first) os << ',';
@@ -834,13 +848,13 @@ WorkerMessage ParseWorkerMessage(const std::string& line,
   }
 
   WorkerMessage message;
-  message.type = getStringMember(root, "type");
-  message.candidateId = getStringMember(root, "candidate_id");
-  message.status = getStringMember(root, "status");
-  message.message = getStringMember(root, "message");
-  message.bestObjective = getNumberMember(root, "best_objective", 0.0);
+  message.type                 = getStringMember(root, "type");
+  message.candidateId          = getStringMember(root, "candidate_id");
+  message.status               = getStringMember(root, "status");
+  message.message              = getStringMember(root, "message");
+  message.bestObjective        = getNumberMember(root, "best_objective", 0.0);
   message.evaluationsPerformed = getIntMember(root, "evaluations_performed", 0);
-  message.version = getIntMember(root, "version", 0);
+  message.version              = getIntMember(root, "version", 0);
 
   if (const auto* modes = findMember(root, "modes")) {
     if (modes->kind != JsonValue::Kind::Array) throw std::runtime_error("Expected array field 'modes' in tuning worker message");

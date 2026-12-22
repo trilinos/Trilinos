@@ -95,25 +95,28 @@ inline double ObjectiveFromMetrics(const ParsedSpec& spec,
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 class MueLuHierarchyEvaluator final : public CandidateEvaluator {
  public:
-  using SC = Scalar;
-  using LO = LocalOrdinal;
-  using GO = GlobalOrdinal;
-  using NO = Node;
-  using Matrix = Xpetra::Matrix<SC, LO, GO, NO>;
-  using MultiVector = Xpetra::MultiVector<SC, LO, GO, NO>;
-  using Hierarchy = MueLu::Hierarchy<SC, LO, GO, NO>;
-  using HierarchyManager = MueLu::HierarchyManager<SC, LO, GO, NO>;
-  using HierarchyUtils = MueLu::HierarchyUtils<SC, LO, GO, NO>;
+  using SC                       = Scalar;
+  using LO                       = LocalOrdinal;
+  using GO                       = GlobalOrdinal;
+  using NO                       = Node;
+  using Matrix                   = Xpetra::Matrix<SC, LO, GO, NO>;
+  using MultiVector              = Xpetra::MultiVector<SC, LO, GO, NO>;
+  using Hierarchy                = MueLu::Hierarchy<SC, LO, GO, NO>;
+  using HierarchyManager         = MueLu::HierarchyManager<SC, LO, GO, NO>;
+  using HierarchyUtils           = MueLu::HierarchyUtils<SC, LO, GO, NO>;
   using ParameterListInterpreter = MueLu::ParameterListInterpreter<SC, LO, GO, NO>;
 
   MueLuHierarchyEvaluator(const Teuchos::RCP<Matrix>& op,
                           const Teuchos::ParameterList& baseParams,
                           const Teuchos::ParameterList& fullParams,
                           const ParsedSpec& spec)
-    : op_(op), baseParams_(baseParams), fullParams_(fullParams), spec_(spec) {}
+    : op_(op)
+    , baseParams_(baseParams)
+    , fullParams_(fullParams)
+    , spec_(spec) {}
 
   void beginEvaluation(const std::string& candidateId, int evaluationIndex) override {
-    pendingCandidateId_ = candidateId;
+    pendingCandidateId_     = candidateId;
     pendingEvaluationIndex_ = evaluationIndex;
   }
 
@@ -121,9 +124,9 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
     EvaluationResult result;
     Teuchos::RCP<Hierarchy> H;
     Teuchos::ParameterList params(baseParams_);
-    const auto comm = op_->getDomainMap()->getComm();
+    const auto comm     = op_->getDomainMap()->getComm();
     const bool openMode = spec_.search_mode == SearchMode::Open;
-    const double limit = spec_.max_seconds_per_candidate;
+    const double limit  = spec_.max_seconds_per_candidate;
 
     // Phase 1 (local): build the parameter list and run MueLu's validation.
     // In open mode a validation error makes the candidate "invalid": it is
@@ -154,7 +157,7 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
       mueLuFactory = Teuchos::rcp(new ParameterListInterpreter(params, comm));
     } catch (const std::exception& exc) {
       (openMode ? invalid : failed) = true;
-      result.message = exc.what();
+      result.message                = exc.what();
     }
 
     // Phase 2 (collective): hierarchy setup.
@@ -167,7 +170,7 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
         HierarchyUtils::AddNonSerializableDataToHierarchy(*mueLuFactory, *H, nonSerialList);
         mueLuFactory->SetupHierarchy(*H);
       } catch (const std::exception& exc) {
-        failed = true;
+        failed         = true;
         result.message = exc.what();
       }
     }
@@ -180,8 +183,8 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
       double local[3] = {invalid ? 1.0 : 0.0, failed ? 1.0 : 0.0, result.metrics.setupTime};
       double global[3];
       Teuchos::reduceAll<int, double>(*comm, Teuchos::REDUCE_MAX, 3, local, global);
-      invalid = global[0] > 0.0;
-      failed = !invalid && global[1] > 0.0;
+      invalid                  = global[0] > 0.0;
+      failed                   = !invalid && global[1] > 0.0;
       result.metrics.setupTime = global[2];
     }
     if (failed && result.message.empty()) {
@@ -189,8 +192,8 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
     }
 
     if (invalid) {
-      result.status = "invalid";
-      result.objective = spec_.failure_penalty;
+      result.status            = "invalid";
+      result.objective         = spec_.failure_penalty;
       result.metrics.converged = false;
       if (result.message.empty()) result.message = "MueLu rejected the candidate on another rank";
       H = Teuchos::null;
@@ -214,14 +217,14 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
       try {
         if (spec_.evaluation.measure_solve) {
           const double remaining = limit > 0.0 ? limit - result.metrics.setupTime : 0.0;
-          overLimit = RunSolve(*H, result, remaining);
+          overLimit              = RunSolve(*H, result, remaining);
         } else if (IsSolveDependentObjective(spec_.objective)) {
           TEUCHOS_TEST_FOR_EXCEPTION(true, std::runtime_error,
                                      "Selected MueLu autotune objective requires solve measurement");
         }
       } catch (const std::exception& exc) {
-        failed = true;
-        result.message = exc.what();
+        failed                   = true;
+        result.message           = exc.what();
         result.metrics.converged = false;
       }
     }
@@ -242,18 +245,18 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
     }
 
     if (global[0] > 0.0 || overLimit) {
-      result.objective = spec_.failure_penalty;
-      result.status = "failed";
+      result.objective         = spec_.failure_penalty;
+      result.status            = "failed";
       result.metrics.converged = false;
       if (result.message.empty()) {
         result.message = "MueLu autotune candidate evaluation failed on another rank";
       }
     } else if (!result.metrics.converged && spec_.evaluation.fail_on_nonconvergence) {
       result.objective = spec_.failure_penalty;
-      result.status = "failed";
+      result.status    = "failed";
     } else {
       result.objective = ObjectiveFromMetrics(spec_, result.metrics);
-      result.status = "success";
+      result.status    = "success";
     }
 
     bool retainedAsBest = result.status == "success" &&
@@ -262,19 +265,19 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
     if (retainedAsBest && spec_.verify_best_candidate) {
       std::string why;
       if (!VerifyOnRandomRhs(*H, why)) {
-        retainedAsBest = false;
-        result.status = "failed";
-        result.objective = spec_.failure_penalty;
+        retainedAsBest           = false;
+        result.status            = "failed";
+        result.objective         = spec_.failure_penalty;
         result.metrics.converged = false;
-        result.message = "Rejected although it was the fastest so far: " + why +
+        result.message           = "Rejected although it was the fastest so far: " + why +
                          ". The preconditioner is not robust (for a Chebyshev smoother, check the eigenvalue estimate).";
       }
     }
     if (retainedAsBest) {
-      hasBest_ = true;
+      hasBest_       = true;
       bestObjective_ = result.objective;
       bestCandidate_ = candidate;
-      bestParams_ = params;
+      bestParams_    = params;
       bestHierarchy_ = H;
     }
 
@@ -286,9 +289,9 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
   //! Evaluate the unchanged base deck.  Recorded as a baseline (evaluation
   //! index -1): it uses no budget, and it is kept if nothing beats it.
   EvaluationResult evaluateBaseline() {
-    pendingCandidateId_ = "baseline";
+    pendingCandidateId_     = "baseline";
     pendingEvaluationIndex_ = -1;
-    baselineNext_ = true;
+    baselineNext_           = true;
     return evaluate(Candidate());
   }
 
@@ -335,11 +338,11 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
                         bool retainedAsBest, int evaluationIndex) {
     CandidateEvaluationRecord record;
     record.evaluationIndex = evaluationIndex;
-    record.candidateId = pendingCandidateId_;
-    record.candidate = candidate;
-    record.result = result;
-    record.retainedAsBest = retainedAsBest;
-    record.baseline = baselineNext_;
+    record.candidateId     = pendingCandidateId_;
+    record.candidate       = candidate;
+    record.result          = result;
+    record.retainedAsBest  = retainedAsBest;
+    record.baseline        = baselineNext_;
     if (record.baseline) record.evaluationIndex = -1;
     history_.push_back(record);
     baselineNext_ = false;
@@ -355,7 +358,7 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
     const auto comm = op_->getDomainMap()->getComm();
 
     const int localLevels = H.GetNumLevels();
-    int levels = 0;
+    int levels            = 0;
     Teuchos::reduceAll<int, int>(*comm, Teuchos::REDUCE_MAX, localLevels, Teuchos::outArg(levels));
 
     std::vector<double> local(2 * levels, 0.0), global(2 * levels, 0.0);
@@ -363,11 +366,11 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
       try {
         auto level = H.GetLevel(i);
         if (!level->IsAvailable("A")) continue;
-        auto A = level->template Get<Teuchos::RCP<Xpetra::Operator<SC, LO, GO, NO>>>("A");
+        auto A  = level->template Get<Teuchos::RCP<Xpetra::Operator<SC, LO, GO, NO>>>("A");
         auto Am = Teuchos::rcp_dynamic_cast<Matrix>(A);
         if (Am.is_null()) continue;
         const double block = static_cast<double>(Am->GetStorageBlockSize());
-        local[2 * i] = static_cast<double>(Am->getGlobalNumRows()) * block;
+        local[2 * i]       = static_cast<double>(Am->getGlobalNumRows()) * block;
         if (Am->haveGlobalConstants())
           local[2 * i + 1] = static_cast<double>(Am->getGlobalNumEntries()) * block * block;
       } catch (...) {
@@ -377,7 +380,7 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
       Teuchos::reduceAll<int, double>(*comm, Teuchos::REDUCE_MAX, 2 * levels, local.data(), global.data());
 
     stats.available = true;
-    stats.levels = levels;
+    stats.levels    = levels;
     double totalNnz = 0.0;
     for (int i = 0; i < levels; ++i) {
       stats.rowsPerLevel.push_back(global[2 * i]);
@@ -385,17 +388,17 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
       totalNnz += global[2 * i + 1];
     }
     stats.operatorComplexity = (levels > 0 && global[1] > 0.0) ? totalNnz / global[1] : 0.0;
-    stats.coarseSolver = params.isType<std::string>("coarse: type")
-                             ? params.get<std::string>("coarse: type")
-                             : MueLu::MasterList::getDefault<std::string>("coarse: type");
+    stats.coarseSolver       = params.isType<std::string>("coarse: type")
+                                   ? params.get<std::string>("coarse: type")
+                                   : MueLu::MasterList::getDefault<std::string>("coarse: type");
     return stats;
   }
 
 #ifdef HAVE_MUELU_BELOS
   struct SolveOutcome {
     Belos::ReturnType ret = Belos::Unconverged;
-    double seconds = 0.0;
-    int iterations = 0;
+    double seconds        = 0.0;
+    int iterations        = 0;
   };
 
   //! One preconditioned Belos solve from a zero initial guess, with the
@@ -403,7 +406,7 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
   SolveOutcome SolveWith(Hierarchy& H, const Teuchos::RCP<MultiVector>& rhs) const {
     using BelosOperator = Belos::OperatorT<MultiVector>;
     H.IsPreconditioner(true);
-    Teuchos::RCP<BelosOperator> belosOp = Teuchos::rcp(new Belos::XpetraOp<SC, LO, GO, NO>(op_));
+    Teuchos::RCP<BelosOperator> belosOp   = Teuchos::rcp(new Belos::XpetraOp<SC, LO, GO, NO>(op_));
     Teuchos::RCP<BelosOperator> belosPrec = Teuchos::rcp(new HierarchyBelosOperator(Teuchos::rcpFromRef(H)));
 
     Teuchos::RCP<MultiVector> x = Xpetra::MultiVectorFactory<SC, LO, GO, NO>::Build(op_->getDomainMap(), 1);
@@ -429,7 +432,7 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
     timer.start();
     outcome.ret = solver->solve();
     timer.stop();
-    outcome.seconds = timer.totalElapsedTime();
+    outcome.seconds    = timer.totalElapsedTime();
     outcome.iterations = solver->getNumIters();
     return outcome;
   }
@@ -443,7 +446,7 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
   bool VerifyOnRandomRhs(Hierarchy& H, std::string& why) const {
 #ifdef HAVE_MUELU_BELOS
     const auto comm = op_->getDomainMap()->getComm();
-    int ok = 1;
+    int ok          = 1;
     std::ostringstream os;
     try {
       Teuchos::RCP<MultiVector> rhs = Xpetra::MultiVectorFactory<SC, LO, GO, NO>::Build(op_->getRangeMap(), 1);
@@ -480,8 +483,8 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
                                std::runtime_error,
                                "MueLu autotune C++ evaluator currently supports only mean objective aggregation");
 
-    const auto one      = Teuchos::ScalarTraits<SC>::one();
-    const auto zero     = Teuchos::ScalarTraits<SC>::zero();
+    const auto one  = Teuchos::ScalarTraits<SC>::one();
+    const auto zero = Teuchos::ScalarTraits<SC>::zero();
 
     Teuchos::RCP<MultiVector> xExact =
         Xpetra::MultiVectorFactory<SC, LO, GO, NO>::Build(op_->getDomainMap(), 1);
@@ -491,10 +494,10 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
     rhs->putScalar(zero);
     op_->apply(*xExact, *rhs, Teuchos::NO_TRANS, one, zero);
 
-    const int reruns = std::max(1, spec_.evaluation.reruns);
-    double solveTime = 0.0;
+    const int reruns   = std::max(1, spec_.evaluation.reruns);
+    double solveTime   = 0.0;
     int iterationCount = 0;
-    bool converged = true;
+    bool converged     = true;
 
     auto runOneSolve = [&]() {
       const auto outcome = SolveWith(H, rhs);
@@ -502,8 +505,8 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
     };
 
     const auto comm = op_->getDomainMap()->getComm();
-    double elapsed = 0.0;
-    auto overLimit = [&](double seconds) {
+    double elapsed  = 0.0;
+    auto overLimit  = [&](double seconds) {
       if (remaining <= 0.0) return false;
       double slowest = 0.0;
       Teuchos::reduceAll<int, double>(*comm, Teuchos::REDUCE_MAX, seconds, Teuchos::outArg(slowest));
@@ -533,17 +536,17 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
       converged = converged && (solve.first == Belos::Converged);
       ++completed;
       if (overLimit(solve.second.first)) {
-        result.metrics.solveTime = solveTime / static_cast<double>(completed);
+        result.metrics.solveTime      = solveTime / static_cast<double>(completed);
         result.metrics.iterationCount = iterationCount / completed;
-        result.metrics.converged = converged;
-        result.message = limitMessage();
+        result.metrics.converged      = converged;
+        result.message                = limitMessage();
         return true;
       }
     }
 
-    result.metrics.solveTime = solveTime / static_cast<double>(reruns);
+    result.metrics.solveTime      = solveTime / static_cast<double>(reruns);
     result.metrics.iterationCount = iterationCount / reruns;
-    result.metrics.converged = converged;
+    result.metrics.converged      = converged;
     if (!converged) {
       result.message = "Belos solve did not converge for MueLu autotune candidate evaluation";
     }
@@ -561,14 +564,14 @@ class MueLuHierarchyEvaluator final : public CandidateEvaluator {
   ParsedSpec spec_;
 
   std::vector<CandidateEvaluationRecord> history_;
-  bool hasBest_ = false;
+  bool hasBest_         = false;
   double bestObjective_ = std::numeric_limits<double>::max();
   Candidate bestCandidate_;
   Teuchos::ParameterList bestParams_;
   Teuchos::RCP<Hierarchy> bestHierarchy_;
   std::string pendingCandidateId_;
   int pendingEvaluationIndex_ = -1;
-  bool baselineNext_ = false;
+  bool baselineNext_          = false;
 };
 
 }  // namespace Autotune

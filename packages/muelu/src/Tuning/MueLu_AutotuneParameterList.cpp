@@ -70,17 +70,17 @@ TaskParameterValue parseTaskValue(const Teuchos::ParameterEntry& entry) {
   if (entry.isType<std::string>()) {
     const std::string s = Teuchos::getValue<std::string>(entry);
     if (s == "auto" || s == "operator" || s == "comm" || s == "parameterlist") {
-      out.kind = TaskParameterValue::Kind::Auto;
+      out.kind         = TaskParameterValue::Kind::Auto;
       out.string_value = s;
     } else {
-      out.kind = TaskParameterValue::Kind::String;
+      out.kind         = TaskParameterValue::Kind::String;
       out.string_value = s;
     }
   } else if (entry.isType<int>()) {
-    out.kind = TaskParameterValue::Kind::Int;
+    out.kind      = TaskParameterValue::Kind::Int;
     out.int_value = Teuchos::getValue<int>(entry);
   } else if (entry.isType<double>()) {
-    out.kind = TaskParameterValue::Kind::Double;
+    out.kind         = TaskParameterValue::Kind::Double;
     out.double_value = Teuchos::getValue<double>(entry);
   } else {
     throw std::runtime_error("Unsupported autotune task-parameter value type");
@@ -93,7 +93,7 @@ SearchParameter parseSearchParameter(const std::string& key,
                                      const Teuchos::ParameterList& pl) {
   SearchParameter p;
   p.muelu_key = key;
-  p.type = parseParamType(pl.get<std::string>("type"));
+  p.type      = parseParamType(pl.get<std::string>("type"));
 
   if (pl.isParameter("transform")) {
     p.transform = parseTransform(pl.get<std::string>("transform"));
@@ -141,9 +141,9 @@ SearchParameter parseSearchParameter(const std::string& key,
                                "Categorical parameter '" + key + "' has empty 'values'");
   } else if (p.type == ParamType::Integer) {
     p.has_int_bounds = true;
-    p.int_min = pl.get<int>("min");
-    p.int_max = pl.get<int>("max");
-    p.int_step = getIntOrDefault("step", 1);
+    p.int_min        = pl.get<int>("min");
+    p.int_max        = pl.get<int>("max");
+    p.int_step       = getIntOrDefault("step", 1);
 
     TEUCHOS_TEST_FOR_EXCEPTION(p.int_min > p.int_max, std::runtime_error,
                                "Integer parameter '" + key + "' has min > max");
@@ -151,9 +151,9 @@ SearchParameter parseSearchParameter(const std::string& key,
                                "Integer parameter '" + key + "' must have step >= 1");
   } else {
     p.has_real_bounds = true;
-    p.real_min = pl.get<double>("min");
-    p.real_max = pl.get<double>("max");
-    p.real_step = getDoubleOrDefault("step", 0.0);
+    p.real_min        = pl.get<double>("min");
+    p.real_max        = pl.get<double>("max");
+    p.real_step       = getDoubleOrDefault("step", 0.0);
 
     TEUCHOS_TEST_FOR_EXCEPTION(p.real_min > p.real_max, std::runtime_error,
                                "Real parameter '" + key + "' has min > max");
@@ -193,12 +193,12 @@ SearchParameter parseSearchParameter(const std::string& key,
     p.depends_on.assign(deps.begin(), deps.end());
   }
 
-  p.required = getBoolOrDefault("required", false);
+  p.required    = getBoolOrDefault("required", false);
   p.description = getStringOrDefault("description", std::string(""));
 
   if (pl.isParameter("initial value")) {
     p.has_initial_value = true;
-    const auto& entry = pl.getEntry("initial value");
+    const auto& entry   = pl.getEntry("initial value");
     if (entry.isType<std::string>()) {
       p.initial_value = pl.get<std::string>("initial value");
     } else if (entry.isType<int>()) {
@@ -232,7 +232,7 @@ std::string anyToString(const Teuchos::any& value) {
 
 std::string leafParameterName(const std::string& key) {
   const std::string delimiter = "||";
-  const auto pos = key.rfind(delimiter);
+  const auto pos              = key.rfind(delimiter);
   if (pos == std::string::npos) return key;
   return key.substr(pos + delimiter.size());
 }
@@ -411,22 +411,22 @@ ParsedSpec ParseAndValidateAutotuneList(const Teuchos::ParameterList& fullList) 
   spec.enabled = getBoolOrDefault("enabled", false);
   if (!spec.enabled) return spec;
 
-  spec.mode = parseMode(getStringOrDefault("mode", std::string("tune-and-build")));
+  spec.mode      = parseMode(getStringOrDefault("mode", std::string("tune-and-build")));
   spec.objective = parseObjective(getStringOrDefault("objective", std::string("total time")));
 
-  spec.max_evaluations = getIntOrDefault("max evaluations", 20);
-  spec.reuse_history = getBoolOrDefault("reuse history", true);
-  spec.seed = getIntOrDefault("seed", 0);
-  spec.verbose = getBoolOrDefault("verbose", false);
-  spec.set_best_parameters_on_output = getBoolOrDefault("set best parameters on output", false);
+  spec.max_evaluations                = getIntOrDefault("max evaluations", 20);
+  spec.reuse_history                  = getBoolOrDefault("reuse history", true);
+  spec.seed                           = getIntOrDefault("seed", 0);
+  spec.verbose                        = getBoolOrDefault("verbose", false);
+  spec.set_best_parameters_on_output  = getBoolOrDefault("set best parameters on output", false);
   spec.allow_override_of_fixed_params = getBoolOrDefault("allow override of fixed params", false);
 
-  spec.reuse_count = getIntOrDefault("reuse count", 1);
-  spec.failure_penalty = getDoubleOrDefault("failure penalty", 1.0e100);
-  spec.time_metric = getStringOrDefault("time metric", std::string("teuchos timer"));
-  spec.history_db_path = getStringOrDefault("history db path", std::string(""));
+  spec.reuse_count        = getIntOrDefault("reuse count", 1);
+  spec.failure_penalty    = getDoubleOrDefault("failure penalty", 1.0e100);
+  spec.time_metric        = getStringOrDefault("time metric", std::string("teuchos timer"));
+  spec.history_db_path    = getStringOrDefault("history db path", std::string(""));
   spec.history_key_policy = getStringOrDefault("history key policy", std::string("auto"));
-  spec.write_tuned_deck = getStringOrDefault("write tuned deck", std::string(""));
+  spec.write_tuned_deck   = getStringOrDefault("write tuned deck", std::string(""));
 
   TEUCHOS_TEST_FOR_EXCEPTION(spec.max_evaluations < 1, std::runtime_error,
                              "autotune.max evaluations must be >= 1");
@@ -461,12 +461,12 @@ ParsedSpec ParseAndValidateAutotuneList(const Teuchos::ParameterList& fullList) 
       return ev.isParameter(name) ? ev.get<std::string>(name) : value;
     };
 
-    spec.evaluation.driver = getEvalStringOrDefault("driver", std::string("belos"));
-    spec.evaluation.solver = getEvalStringOrDefault("solver", std::string("cg"));
-    spec.evaluation.tolerance = getEvalDoubleOrDefault("tolerance", 1e-10);
+    spec.evaluation.driver         = getEvalStringOrDefault("driver", std::string("belos"));
+    spec.evaluation.solver         = getEvalStringOrDefault("solver", std::string("cg"));
+    spec.evaluation.tolerance      = getEvalDoubleOrDefault("tolerance", 1e-10);
     spec.evaluation.max_iterations = getEvalIntOrDefault("max iterations", 200);
-    spec.evaluation.measure_setup = getEvalBoolOrDefault("measure setup", true);
-    spec.evaluation.measure_solve = getEvalBoolOrDefault("measure solve", true);
+    spec.evaluation.measure_setup  = getEvalBoolOrDefault("measure setup", true);
+    spec.evaluation.measure_solve  = getEvalBoolOrDefault("measure solve", true);
     spec.evaluation.enforce_boundary_conditions_on_initial_guess =
         getEvalBoolOrDefault("enforce boundary conditions on initial guess", true);
     spec.evaluation.scaled_residual_history =
@@ -475,7 +475,7 @@ ParsedSpec ParseAndValidateAutotuneList(const Teuchos::ParameterList& fullList) 
         getEvalBoolOrDefault("solve preconditioned", true);
     spec.evaluation.warmup_setup = getEvalBoolOrDefault("warmup setup", false);
     spec.evaluation.warmup_solve = getEvalBoolOrDefault("warmup solve", false);
-    spec.evaluation.reruns = getEvalIntOrDefault("reruns", 1);
+    spec.evaluation.reruns       = getEvalIntOrDefault("reruns", 1);
     spec.evaluation.objective_aggregation =
         getEvalStringOrDefault("objective aggregation", std::string("mean"));
     spec.evaluation.fail_on_nonconvergence =
@@ -673,7 +673,7 @@ void SetAnyParameterByPath(Teuchos::ParameterList& params,
 namespace {
 
 void removeParameterByPath(Teuchos::ParameterList& params, const std::string& key) {
-  const auto parts = SplitParameterPath(key);
+  const auto parts                   = SplitParameterPath(key);
   Teuchos::ParameterList* activeList = &params;
   for (std::size_t i = 0; i + 1 < parts.size(); ++i) {
     if (!activeList->isSublist(parts[i])) return;
@@ -773,7 +773,7 @@ OpenValueType ResolveOpenParameterType(const std::string& path,
                                        const Teuchos::ParameterList& baseParams,
                                        bool& found) {
   const auto parts = SplitParameterPath(path);
-  found = false;
+  found            = false;
   if (parts.empty() || parts.front().empty()) return OpenValueType::Unknown;
 
   // The first component is always a MueLu parameter.
@@ -845,7 +845,7 @@ void WriteResultsToParameterList(Teuchos::ParameterList& fullList,
                                  int evaluationsPerformed,
                                  const std::string& status,
                                  const std::string& message) {
-  auto& gt = fullList.sublist("autotune");
+  auto& gt      = fullList.sublist("autotune");
   auto& results = gt.sublist("results");
 
   results.set("status", status);
@@ -893,7 +893,7 @@ void WriteResultsToParameterList(Teuchos::ParameterList& fullList,
 
   if (writeHistory) {
     auto& history = results.sublist("history");
-    int index = 0;
+    int index     = 0;
     for (const auto& record : summary.history) {
       auto& entry = history.sublist(std::to_string(index));
       entry.set("evaluation index", record.evaluationIndex);

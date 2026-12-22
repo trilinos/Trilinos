@@ -34,9 +34,9 @@ BackendSummary RunTuningLoop(const ParsedSpec& spec,
 
     EvaluationResult result;
     if (request.invalid) {
-      result.status = "invalid";
-      result.message = request.invalidReason;
-      result.objective = spec.failure_penalty;
+      result.status            = "invalid";
+      result.message           = request.invalidReason;
+      result.objective         = spec.failure_penalty;
       result.metrics.converged = false;
       evaluator.recordInvalid(request.candidateId, request.candidate, result);
     } else {

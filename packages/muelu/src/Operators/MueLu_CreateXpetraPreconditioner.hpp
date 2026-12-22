@@ -103,7 +103,7 @@ CreateXpetraPreconditioner(Teuchos::RCP<Xpetra::Matrix<Scalar, LocalOrdinal, Glo
 
     const auto parsedSpec = MueLu::Autotune::ParseAndValidateAutotuneList(paramList);
     const auto baseParams = MueLu::Autotune::StripAutotuneSublist(paramList);
-    auto tuningResult = MueLu::Autotune::RunStartupTuning<SC, LO, GO, NO>(op, baseParams, inParamList, parsedSpec);
+    auto tuningResult     = MueLu::Autotune::RunStartupTuning<SC, LO, GO, NO>(op, baseParams, inParamList, parsedSpec);
 
     TEUCHOS_TEST_FOR_EXCEPTION(parsedSpec.mode == MueLu::Autotune::Mode::TuneOnly, Exceptions::RuntimeError,
                                "MueLu autotune mode 'tune-only' cannot return a preconditioner from CreateXpetraPreconditioner; use RunStartupTuning for tune-only result inspection");

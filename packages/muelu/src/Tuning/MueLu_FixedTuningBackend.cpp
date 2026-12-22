@@ -103,11 +103,11 @@ void FixedTuningBackend::addCandidateIfNew(const Candidate& candidate,
 void FixedTuningBackend::initialize(const ParsedSpec& spec,
                                     const Teuchos::ParameterList& baseParams) {
   candidates_.clear();
-  nextCandidate_ = 0;
-  summary_ = BackendSummary{};
-  summary_.status = "running";
+  nextCandidate_   = 0;
+  summary_         = BackendSummary{};
+  summary_.status  = "running";
   summary_.message = "Fixed tuning backend generated deterministic candidates.";
-  bestObjective_ = std::numeric_limits<double>::infinity();
+  bestObjective_   = std::numeric_limits<double>::infinity();
 
   Candidate baseline = makeBaselineCandidate(spec, baseParams);
   addCandidateIfNew(baseline, spec);
@@ -131,7 +131,7 @@ void FixedTuningBackend::initialize(const ParsedSpec& spec,
         if (static_cast<int>(candidates_.size()) >= spec.max_evaluations) break;
       }
     } else {
-      const double mid = 0.5 * (param.real_min + param.real_max);
+      const double mid      = 0.5 * (param.real_min + param.real_max);
       const double values[] = {param.real_min, mid, param.real_max};
       for (const auto value : values) {
         Candidate c(baseline);
@@ -151,8 +151,8 @@ CandidateRequest FixedTuningBackend::ask() {
   }
 
   request.hasCandidate = true;
-  request.candidate = candidates_[nextCandidate_];
-  request.candidateId = std::to_string(nextCandidate_);
+  request.candidate    = candidates_[nextCandidate_];
+  request.candidateId  = std::to_string(nextCandidate_);
   ++nextCandidate_;
   return request;
 }
@@ -164,23 +164,23 @@ void FixedTuningBackend::tell(const std::string& /* candidateId */,
 
   const bool success = (result.status == "success");
   if (success && result.objective < bestObjective_) {
-    bestObjective_ = result.objective;
+    bestObjective_         = result.objective;
     summary_.bestObjective = result.objective;
     summary_.bestCandidate = candidate;
-    summary_.status = "success";
-    summary_.message = "Fixed tuning backend selected the best evaluated candidate.";
+    summary_.status        = "success";
+    summary_.message       = "Fixed tuning backend selected the best evaluated candidate.";
   } else if (summary_.bestCandidate.empty()) {
     summary_.bestObjective = result.objective;
     summary_.bestCandidate = candidate;
-    summary_.status = success ? "success" : "failed";
-    summary_.message = success ? "Fixed tuning backend selected the only evaluated candidate."
-                               : result.message;
+    summary_.status        = success ? "success" : "failed";
+    summary_.message       = success ? "Fixed tuning backend selected the only evaluated candidate."
+                                     : result.message;
   }
 }
 
 BackendSummary FixedTuningBackend::finalize() {
   if (summary_.evaluationsPerformed == 0) {
-    summary_.status = "failed";
+    summary_.status  = "failed";
     summary_.message = "Fixed tuning backend did not evaluate any candidates.";
   }
   return summary_;

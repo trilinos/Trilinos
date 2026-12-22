@@ -12,12 +12,12 @@
 namespace MueLu {
 namespace Autotune {
 
-#define MUELU_ETI_GROUP(Scalar, LocalOrdinal, GlobalOrdinal, Node)                                            \
-  template StartupTuningResult<Scalar, LocalOrdinal, GlobalOrdinal, Node>                                    \
-  RunStartupTuning<Scalar, LocalOrdinal, GlobalOrdinal, Node>(                                               \
-      const Teuchos::RCP<Xpetra::Matrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>>& op,                    \
-      const Teuchos::ParameterList& baseParams,                                                              \
-      const Teuchos::ParameterList& fullParams,                                                              \
+#define MUELU_ETI_GROUP(Scalar, LocalOrdinal, GlobalOrdinal, Node)                       \
+  template StartupTuningResult<Scalar, LocalOrdinal, GlobalOrdinal, Node>                \
+  RunStartupTuning<Scalar, LocalOrdinal, GlobalOrdinal, Node>(                           \
+      const Teuchos::RCP<Xpetra::Matrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>>& op, \
+      const Teuchos::ParameterList& baseParams,                                          \
+      const Teuchos::ParameterList& fullParams,                                          \
       const ParsedSpec& spec);
 
 #include <MueLu_ETI_4arg.hpp>
