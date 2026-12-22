@@ -37,7 +37,6 @@ using Teuchos::RCP;
 using Teuchos::rcp;
 
 bool runExample(const Teuchos::RCP<const Teuchos::Comm<int> >& comm) {
-  int localProc( comm->getRank() );
 
   using Map_t      = Tpetra::Map<>;
   using LocalId_t  = Map_t::local_ordinal_type;
