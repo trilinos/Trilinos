@@ -129,65 +129,12 @@ namespace Amesos2 {
     for (global_size_type i = 0; i < this->globalNumCols_; i++)
       data_.perm_c[i] = i;
 
-    ////////////////////////////////////////////////////////////////
-    // Set up a communicator for the parallel column ordering and //
-    // parallel symbolic factorization.                           //
-    ////////////////////////////////////////////////////////////////
-    data_.symb_comm = MPI_COMM_NULL;
+    data_.sizes = NULL;      // allocated by the parallel ordering on grid processes only
+    data_.fstVtxSep = NULL;
+    data_.symb_comm = MPI_COMM_NULL;  // setupGridDependentData() frees a previous one
+    setupGridDependentData();
 
-    // domains is the next power of 2 less than nprow*npcol.  This
-    // value will be used for creating an MPI communicator for the
-    // pre-ordering and symbolic factorization methods.
-    data_.domains = (int) ( pow(2.0, floor(log10((double)nprow*npcol)/log10(2.0))) );
-
-    const int color = (myRank < data_.domains) ? 0 : MPI_UNDEFINED;
-    MPI_Comm_split (data_.mat_comm, color, myRank, &(data_.symb_comm));
-
-    //////////////////////////////////////////////////////////////////////
-    // Set up a row Map that only includes processes that are in the
-    // SuperLU process grid.  This will be used for redistributing A.
-    //////////////////////////////////////////////////////////////////////
-
-    // mfh 16 Dec 2014: We could use createWeightedContigMapWithNode
-    // with myProcParticipates as the weight, but that costs an extra
-    // all-reduce.
-
-    // Set to 1 if I am in the grid, and I get some of the matrix rows.
-    int myProcParticipates = 0;
-    if (myRank < nprow * npcol) {
-      in_grid_ = true;
-      myProcParticipates = 1;
-    }
-
-    // Compute how many processes in the communicator belong to the
-    // process grid.
-    int numParticipatingProcs = 0;
-    reduceAll<int, int> (*comm, REDUCE_SUM, myProcParticipates,
-                         outArg (numParticipatingProcs));
-    TEUCHOS_TEST_FOR_EXCEPTION(
-      this->globalNumRows_ != 0 && numParticipatingProcs == 0,
-      std::logic_error, "Amesos2::Superludist constructor: The matrix has "
-      << this->globalNumRows_ << " > 0 global row(s), but no processes in the "
-      "communicator want to participate in its factorization!  nprow = "
-      << nprow << " and npcol = " << npcol << ".");
-
-    // Divide up the rows among the participating processes.
-    size_t myNumRows = 0;
-    {
-      const GO GNR = static_cast<GO> (this->globalNumRows_);
-      const GO quotient = (numParticipatingProcs == 0) ? static_cast<GO> (0) :
-        GNR / static_cast<GO> (numParticipatingProcs);
-      const GO remainder =
-        GNR - quotient * static_cast<GO> (numParticipatingProcs);
-      const GO lclNumRows = (static_cast<GO> (myRank) < remainder) ?
-        (quotient + static_cast<GO> (1)) : quotient;
-      myNumRows = static_cast<size_t> (lclNumRows);
-    }
-
-    // TODO: might only need to initialize if parallel symbolic factorization is requested.
     const GO indexBase = this->matrixA_->getRowMap ()->getIndexBase ();
-    superlu_rowmap_ =
-      rcp (new map_type (this->globalNumRows_, myNumRows, indexBase, comm));
     superlu_contig_rowmap_ = Teuchos::rcp (new map_type (0, 0, indexBase, comm));
     superlu_contig_colmap_ = Teuchos::rcp (new map_type (0, 0, indexBase, comm));
 
@@ -217,7 +164,9 @@ namespace Amesos2 {
      * Note: the function definitions are the same regardless whether
      * complex or real, so we arbitrarily use the D namespace
      */
-    if ( this->status_.getNumPreOrder() > 0 ){
+    // Processes outside a process grid smaller than the communicator (nprow * npcol < size) never ordered or
+    // factored, so they have none of the ordering or LU data to free.
+    if ( in_grid_ && this->status_.getNumPreOrder() > 0 ){
       /// These are created by superlu malloc and should be deallocated by superlu free
 #if defined(AMESOS2_ENABLES_SUPERLUDIST_VERSION5_AND_HIGHER)
       SUPERLU_FREE( data_.sizes );
@@ -235,7 +184,7 @@ namespace Amesos2 {
     }
 
     // LU data is initialized in numericFactorization_impl()
-    if ( this->status_.getNumNumericFact() > 0 ){
+    if ( in_grid_ && this->status_.getNumNumericFact() > 0 ){
       function_map::Destroy_LU(this->globalNumRows_, &(data_.grid), &(data_.lu));
     }
     function_map::LUstructFree(&(data_.lu));
@@ -244,7 +193,7 @@ namespace Amesos2 {
     // follow-up numericfactorization, there are some arrays in the
     // Pslu_freeable struct which will never be free'd by
     // SuperLU_DIST.
-    if ( this->status_.symbolicFactorizationDone() &&
+    if ( in_grid_ && this->status_.symbolicFactorizationDone() &&
          !this->status_.numericFactorizationDone() ){
       if ( data_.pslu_freeable.xlsub != NULL ){
 #if defined(AMESOS2_ENABLES_SUPERLUDIST_VERSION5_AND_HIGHER)
@@ -816,15 +765,29 @@ namespace Amesos2 {
       SLUD::int_t nprow = parameterList->template get<SLUD::int_t>("nprow");
       SLUD::int_t npcol = parameterList->template get<SLUD::int_t>("npcol");
 
-      TEUCHOS_TEST_FOR_EXCEPTION( nprow * npcol > this->getComm()->getSize(),
-                          std::invalid_argument,
-                          "nprow and npcol combination invalid" );
+      // A grid larger than the communicator falls back to the default grid over all processes, so one
+      // parameter list works for any number of processes.
+      if( nprow * npcol > this->getComm()->getSize() ){
+        get_default_grid_size(this->getComm()->getSize(), nprow, npcol);
+      }
 
       if( (npcol != data_.grid.npcol) || (nprow != data_.grid.nprow) ){
+        // The ordering, symbolic and numeric factorization data live on the grid that computed them, and which
+        // processes free them depends on that grid, so the grid can only change before any of them is computed.
+        TEUCHOS_TEST_FOR_EXCEPTION( this->status_.getNumPreOrder() > 0 ||
+                                    this->status_.getNumSymbolicFact() > 0 ||
+                                    this->status_.getNumNumericFact() > 0,
+                                    std::invalid_argument,
+                                    "Amesos2::Superludist: nprow and npcol cannot change the process grid ("
+                                    << data_.grid.nprow << " x " << data_.grid.npcol << " to "
+                                    << nprow << " x " << npcol << ") after preOrdering, symbolicFactorization "
+                                    "or numericFactorization. Set them before factoring, or create a new solver." );
         // De-allocate the default grid that was initialized in the constructor
         SLUD::superlu_gridexit(&(data_.grid));
         // Create a new grid
         SLUD::superlu_gridinit(data_.mat_comm, nprow, npcol, &(data_.grid));
+        // The ordering communicator, the participating processes and the row map depend on the grid size.
+        setupGridDependentData();
       } // else our grid has not changed size since the last initialization
     }
 
@@ -899,7 +862,9 @@ namespace Amesos2 {
 
       pl->set("npcol", data_.grid.npcol,
               "Number of columns in the processor grid. "
-              "Must be set with nprow", col_row_validator);
+              "Must be set with nprow. If nprow * npcol exceeds the number of processes, "
+              "the default grid over all processes is used. The grid cannot change after "
+              "preOrdering or factorization.", col_row_validator);
       pl->set("nprow", data_.grid.nprow,
               "Number of rows in the SuperLU_DIST processor grid. "
               "Must be set together with npcol", col_row_validator);
@@ -965,6 +930,73 @@ namespace Amesos2 {
 
   template <class Matrix, class Vector>
   void
+  Superludist<Matrix,Vector>::setupGridDependentData()
+  {
+    using Teuchos::outArg;
+    using Teuchos::REDUCE_SUM;
+    using Teuchos::reduceAll;
+    typedef global_ordinal_type GO;
+
+    const SLUD::int_t nprow = data_.grid.nprow;
+    const SLUD::int_t npcol = data_.grid.npcol;
+    Teuchos::RCP<const Teuchos::Comm<int> > comm = this->getComm ();
+
+    ////////////////////////////////////////////////////////////////
+    // Set up a communicator for the parallel column ordering and //
+    // parallel symbolic factorization.                           //
+    ////////////////////////////////////////////////////////////////
+    if ( data_.symb_comm != MPI_COMM_NULL ) MPI_Comm_free(&(data_.symb_comm));
+    data_.symb_comm = MPI_COMM_NULL;
+
+    // domains is the next power of 2 less than nprow*npcol.  This
+    // value will be used for creating an MPI communicator for the
+    // pre-ordering and symbolic factorization methods.
+    data_.domains = (int) ( pow(2.0, floor(log10((double)nprow*npcol)/log10(2.0))) );
+
+    const int color = (myRank < data_.domains) ? 0 : MPI_UNDEFINED;
+    MPI_Comm_split (data_.mat_comm, color, myRank, &(data_.symb_comm));
+
+    //////////////////////////////////////////////////////////////////////
+    // Set up a row Map that only includes processes that are in the
+    // SuperLU process grid.  This will be used for redistributing A.
+    //////////////////////////////////////////////////////////////////////
+
+    // Set to 1 if I am in the grid, and I get some of the matrix rows.
+    in_grid_ = myRank < nprow * npcol;
+    const int myProcParticipates = in_grid_ ? 1 : 0;
+
+    // Compute how many processes in the communicator belong to the
+    // process grid.
+    int numParticipatingProcs = 0;
+    reduceAll<int, int> (*comm, REDUCE_SUM, myProcParticipates,
+                         outArg (numParticipatingProcs));
+    TEUCHOS_TEST_FOR_EXCEPTION(
+      this->globalNumRows_ != 0 && numParticipatingProcs == 0,
+      std::logic_error, "Amesos2::Superludist: The matrix has "
+      << this->globalNumRows_ << " > 0 global row(s), but no processes in the "
+      "communicator want to participate in its factorization!  nprow = "
+      << nprow << " and npcol = " << npcol << ".");
+
+    // Divide up the rows among the participating processes.
+    size_t myNumRows = 0;
+    if (in_grid_) {
+      const GO GNR = static_cast<GO> (this->globalNumRows_);
+      const GO quotient = GNR / static_cast<GO> (numParticipatingProcs);
+      const GO remainder =
+        GNR - quotient * static_cast<GO> (numParticipatingProcs);
+      const GO lclNumRows = (static_cast<GO> (myRank) < remainder) ?
+        (quotient + static_cast<GO> (1)) : quotient;
+      myNumRows = static_cast<size_t> (lclNumRows);
+    }
+
+    const GO indexBase = this->matrixA_->getRowMap ()->getIndexBase ();
+    superlu_rowmap_ =
+      rcp (new map_type (this->globalNumRows_, myNumRows, indexBase, comm));
+  }
+
+
+  template <class Matrix, class Vector>
+  void
   Superludist<Matrix,Vector>::get_default_grid_size(int nprocs,
                                                     SLUD::int_t& nprow,
                                                     SLUD::int_t& npcol) const {
@@ -1025,7 +1057,8 @@ namespace Amesos2 {
       l_rows = as<int_t>(contig_mat->getLocalNumRows());
       g_rows = as<int_t>(contig_mat->getGlobalNumRows());
       g_cols = g_rows;            // we deal with square matrices
-      fst_global_row = as<int_t>(superlu_contig_rowmap_->getMinGlobalIndex());
+      // The min GID of an empty Map is the largest GO, which does not fit in int_t.
+      fst_global_row = (l_rows > 0) ? as<int_t>(superlu_contig_rowmap_->getMinGlobalIndex()) : 0;
 
       // fill arrays
       if (current_phase == PREORDERING)
@@ -1058,7 +1091,8 @@ namespace Amesos2 {
       l_rows = as<int_t>(redist_mat->getLocalNumRows());
       g_rows = as<int_t>(redist_mat->getGlobalNumRows());
       g_cols = g_rows;            // we deal with square matrices
-      fst_global_row = as<int_t>(superlu_rowmap_->getMinGlobalIndex());
+      // Processes outside a grid smaller than the communicator own no rows of superlu_rowmap_.
+      fst_global_row = (l_rows > 0) ? as<int_t>(superlu_rowmap_->getMinGlobalIndex()) : 0;
 
       Kokkos::resize(nzvals_view_, l_nnz);
       Kokkos::resize(colind_view_, l_nnz);
