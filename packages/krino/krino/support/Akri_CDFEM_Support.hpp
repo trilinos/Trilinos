@@ -12,6 +12,9 @@
 #include <Akri_FieldRef.hpp>
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_CaptureTolerance.hpp>
+#include <Akri_MultipleCrossingEndTolerance.hpp>
+#include <string>
+#include <vector>
 // TEMPORARY COMPATIBILITY INCLUDE -- REMOVE ME.
 // Before the krino library modularization, LS_Field was visible transitively
 // wherever the CDFEM/levelset headers were included.  External callers
@@ -70,6 +73,18 @@ enum class Snap_Selection
 {
   QUALITY,
   PREDICTABLE
+};
+
+// How the decomposition handles the features of the surfaces it cannot capture (unresolved_feature_handling), as a
+// setting of the multiple-crossing dials: MAX_QUALITY moves every multiple crossing to the nearer end of its edge
+// (nearest_end); BALANCED moves those within a third of an edge (third_of_edge, also without the option); MAX_CAPTURE
+// cuts those farther than the capture tolerance, snaps to them, and merges thin features (capture_tolerance,
+// snap_to_multiple_crossings, merge_thin_features).  Resolved (identified and cut) features are captured in each.
+enum class UnresolvedFeatureHandling
+{
+  MAX_QUALITY,
+  BALANCED,
+  MAX_CAPTURE
 };
 
 enum Resnap_Method
@@ -237,10 +252,69 @@ public:
 
   // When a crossing is close enough to a node, edge or face to be captured by it: the tolerance set,
   // or, with a capture length scale (capture_length_scale), its fraction of that length instead of
-  // the mesh entity's size, in whichever order they are set.
+  // the mesh entity's size, in whichever order they are set.  A length scale is more than 0.
   void set_capture_tolerance(const CaptureTolerance & tolerance);
+  // Snapping's capture tolerance where none is given (cdfem_edge_degeneracy_handling: snap_to_interface_when_quality_allows
+  // without cdfem_edge_tolerance): a twentieth instead of cutting's thousandth.  A tolerance given before or after it
+  // is kept, so the order of the options does not matter.
+  void use_snapping_capture_tolerance_unless_given();
   void set_capture_length_scale(const double lengthScale);
   const CaptureTolerance & get_capture_tolerance() const { return myCaptureTolerance; }
+  // A nodal capture length scale (capture_length_scale: edge_rms): the capture tolerance becomes a fraction of the edge
+  // RMS at the nodes (compute_nodal_edge_rms), interpolated at each decision's location, in whichever order it and the
+  // tolerance are set.  Registers the nodal field of the sizes, which exists only then; call before the meta data is
+  // committed.
+  void set_nodal_capture_length_scale();
+  bool has_nodal_capture_length_scale() const { return myNodalCaptureLengthField.valid(); }
+  // The nodal field of the capture length scale; invalid unless it is nodal.
+  FieldRef get_nodal_capture_length_field() const { return myNodalCaptureLengthField; }
+
+  // Whether geometry closer together than the capture tolerance is merged instead of resolved by elements
+  // (merge_thin_features): a gap or layer between surfaces thinner than the tolerance closes, keeping the side of
+  // higher priority, rather than becoming slivers.  It needs a capture length scale, so that the tolerance is the same
+  // length everywhere.
+  void set_merge_thin_features(const bool doMergeThinFeatures)
+  {
+    myDoMergeThinFeatures = doMergeThinFeatures;
+    myGivenMergeThinFeatures = doMergeThinFeatures;
+  }
+  bool does_merge_thin_features() const { return myDoMergeThinFeatures; }
+  // Where the multiple crossings of a surface whose sharp features are not cut go (MultipleCrossingEndTolerance,
+  // multiple_crossing_end_tolerance): within a third of the edge to an end (THIRD_OF_EDGE, unless set), within the
+  // capture tolerance (CAPTURE_TOLERANCE), or always to the nearer end (NEAREST_END).
+  void set_multiple_crossing_end_tolerance(const MultipleCrossingEndTolerance endTolerance)
+  {
+    myMultipleCrossingEndTolerance = endTolerance;
+    myIsMultipleCrossingEndToleranceGiven = true;
+  }
+  MultipleCrossingEndTolerance get_multiple_crossing_end_tolerance() const { return myMultipleCrossingEndTolerance; }
+  bool is_multiple_crossing_end_tolerance_capture_tolerance() const
+  {
+    return myMultipleCrossingEndTolerance == MultipleCrossingEndTolerance::CAPTURE_TOLERANCE;
+  }
+  // unresolved_feature_handling: records the choice and sets the dials it stands for (UnresolvedFeatureHandling),
+  // given instead of them.  The choice is none unless applied, the dials then as set.
+  void apply_unresolved_feature_handling(const UnresolvedFeatureHandling handling);
+  std::optional<UnresolvedFeatureHandling> get_unresolved_feature_handling() const { return myUnresolvedFeatureHandling; }
+  // Whether snapping also snaps nodes to the multiple crossings that cutting would cut inside the edges
+  // (snap_to_multiple_crossings), when nodes snap to the interface and the multiple-crossing end tolerance is the
+  // capture tolerance.  Unless set, it does not.  (With the end tolerance of a third of the edge, a node snapped to one
+  // wall of a thin layer would take the other wall's crossing beside it as at the node, collapsing the layer.)
+  void set_snap_to_multiple_crossings(const bool flag)
+  {
+    myDoSnapToMultipleCrossings = flag;
+    myGivenSnapToMultipleCrossings = flag;
+  }
+  bool does_snap_to_multiple_crossings() const
+  {
+    return myDoSnapToMultipleCrossings && is_multiple_crossing_end_tolerance_capture_tolerance() &&
+        SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE == my_cdfem_edge_degeneracy_handling;
+  }
+  // The rules between the options above, as messages for the ones the settings break (none if they are consistent):
+  // unresolved_feature_handling is given instead of the multiple-crossing dials it sets, and max_capture not with
+  // merge_thin_features off; merging needs a capture length scale; snap_to_multiple_crossings, set on, needs snapping
+  // and the capture tolerance as the end tolerance.  Check once every option is set.
+  std::vector<std::string> check_options() const;
   double get_cdfem_dof_edge_tol() const { return my_cdfem_dof_edge_tol; }
   void set_cdfem_dof_edge_tol( const double tol ) { my_cdfem_dof_edge_tol = tol; }
   double get_max_edge_snap() const { return myMaxEdgeSnap; }
@@ -279,6 +353,7 @@ public:
 
 private:
   void set_snap_fields();
+  void update_capture_tolerance(const CaptureTolerance & tolerance);
 
 private:
   stk::mesh::MetaData & my_meta;
@@ -314,7 +389,17 @@ private:
   Edge_Degeneracy_Handling my_cdfem_edge_degeneracy_handling;
   CaptureTolerance mySetCaptureTolerance{CaptureTolerance::relative(1.e-3)};
   std::optional<double> myCaptureLengthScale;
+  FieldRef myNodalCaptureLengthField;
+  bool myDoMergeThinFeatures{false};
+  MultipleCrossingEndTolerance myMultipleCrossingEndTolerance{MultipleCrossingEndTolerance::THIRD_OF_EDGE};
+  bool myDoSnapToMultipleCrossings{false};
+  std::optional<UnresolvedFeatureHandling> myUnresolvedFeatureHandling;
+  // The dials as set (not by apply_unresolved_feature_handling), for check_options.
+  bool myIsMultipleCrossingEndToleranceGiven{false};
+  std::optional<bool> myGivenSnapToMultipleCrossings;
+  std::optional<bool> myGivenMergeThinFeatures;
   CaptureTolerance myCaptureTolerance{mySetCaptureTolerance};
+  bool myIsCaptureToleranceGiven{false};
   double my_cdfem_dof_edge_tol;
   double myMaxEdgeSnap{1.0};
   double my_internal_face_stabilization_multiplier;

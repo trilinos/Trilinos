@@ -28,9 +28,12 @@
 #include <Akri_Phase_Support.hpp>
 #include <Akri_ProlongationData.hpp>
 #include <Akri_SubElement.hpp>
+#include <Akri_EntityOrder.hpp>
+#include <Akri_MultipleCrossingSettings.hpp>
 #include <Akri_CaptureTolerance.hpp>
 #include <Akri_SubElementNodeAncestry.hpp>
 #include <Akri_SubElementNodeOrder.hpp>
+#include <Akri_CrossingAtEdgeEnd.hpp>
 #include <Akri_Utility.hpp>
 #include <stk_math/StkVector.hpp>
 #include <stk_util/parallel/ParallelComm.hpp>
@@ -736,9 +739,19 @@ bool SubElementNode::captures_interface(const DomainInfo & domainInfo, const Int
       is_on_surface(domainInfo, my_node_domains, interface.second_ls());
 }
 
-void SubElementNode::add_node_domains(const DomainInfo & domainInfo, const DomainsOfPoint & domainsToAdd) const
+bool SubElementNode::captures_interface_within_capture_tolerance(const DomainInfo & domainInfo, const InterfaceID & interface) const
+{
+  return is_on_surface(domainInfo, my_node_domains_within_capture_tolerance, interface.first_ls()) &&
+      is_on_surface(domainInfo, my_node_domains_within_capture_tolerance, interface.second_ls());
+}
+
+void SubElementNode::add_node_domains(const DomainInfo & domainInfo,
+    const DomainsOfPoint & domainsToAdd,
+    const DomainsWithin domainsWithin) const
 {
   my_node_domains = merged_domains_of_point(domainInfo, my_node_domains, domainsToAdd);
+  if (domainsWithin == DomainsWithin::CAPTURE_TOLERANCE)
+    my_node_domains_within_capture_tolerance = merged_domains_of_point(domainInfo, my_node_domains_within_capture_tolerance, domainsToAdd);
 }
 
 void
@@ -1368,19 +1381,38 @@ std::vector<stk::math::Vector3d> coordinates_of_nodes(const std::vector<const Su
   return coords;
 }
 
-std::optional<std::vector<stk::math::Vector3d>> coordinates_of_mesh_entity_holding(
-    const std::vector<const SubElementNode *> & nodes)
+OwnedCaptureStencil capture_stencil_of(const std::vector<const SubElementNode *> & nodes)
+{
+  OwnedCaptureStencil stencil;
+  stencil.coords = coordinates_of_nodes(nodes);
+  if (std::all_of(nodes.begin(), nodes.end(), [](const SubElementNode * node) { return node->is_mesh_node(); }))
+    for (auto * node : nodes)
+      stencil.nodes.push_back(node->entity());
+  return stencil;
+}
+
+std::optional<OwnedCaptureStencil> mesh_entity_holding(const std::vector<const SubElementNode *> & nodes)
 {
   if (std::all_of(nodes.begin(), nodes.end(), [](const SubElementNode * node) { return node->is_mesh_node(); }))
     return std::nullopt;
-  NodeSet ancestors;
+  NodeSet ancestorSet;
   for (auto * node : nodes)
-    node->get_ancestors(ancestors);
-  std::vector<stk::math::Vector3d> coords;
-  coords.reserve(ancestors.size());
+    node->get_ancestors(ancestorSet);
+  // In the order of their coordinates, the same on every processor, so that a decision relative to the entity (as the
+  // interpolation of nodal sizes) is the same wherever it is made.
+  std::vector<const SubElementNode *> ancestors(ancestorSet.begin(), ancestorSet.end());
+  std::sort(ancestors.begin(), ancestors.end(),
+      [](const SubElementNode * a, const SubElementNode * b)
+      { return less_by_mesh_node_coordinates_because_it_impacts_structure(a->coordinates(), b->coordinates()); });
+  OwnedCaptureStencil entity;
+  entity.coords.reserve(ancestors.size());
+  entity.nodes.reserve(ancestors.size());
   for (auto * ancestor : ancestors)
-    coords.push_back(ancestor->coordinates());
-  return coords;
+  {
+    entity.coords.push_back(ancestor->coordinates());
+    entity.nodes.push_back(ancestor->entity());
+  }
+  return entity;
 }
 
 // Whether a point in the simplex of leaves at these weights is within the capture tolerance of one of its facets,
@@ -1389,10 +1421,10 @@ static bool is_near_a_facet_of_simplex(const CaptureTolerance & tolerance,
     const std::vector<const SubElementNode *> & nodes,
     const std::vector<double> & weights)
 {
-  const std::vector<stk::math::Vector3d> simplexCoords = coordinates_of_nodes(nodes);
-  const auto meshEntityCoords = coordinates_of_mesh_entity_holding(nodes);
+  const OwnedCaptureStencil simplex = capture_stencil_of(nodes);
+  const auto meshEntity = mesh_entity_holding(nodes);
   for (size_t j = 0; j < nodes.size(); ++j)
-    if (tolerance.is_near_facet_of_simplex(simplexCoords, weights, j, meshEntityCoords)) return true;
+    if (tolerance.is_near_facet_of_simplex(simplex, weights, j, meshEntity)) return true;
   return false;
 }
 
@@ -1419,12 +1451,12 @@ void SubElement_Tri_3::cut_interior_intersection_point(CDMesh & mesh, const stk:
 }
 
 void
-SubElement_Tri_3::determine_node_signs(const CDMesh & mesh, const InterfaceID interface_key)
+SubElement_Tri_3::determine_node_signs(const CDMesh & mesh, const InterfaceID interface_key, const MultipleCrossingSettings & settings)
 {
   bool setSignOnEdge = false;
-  setSignOnEdge |= determine_node_signs_on_edge( mesh, interface_key, 0,1 );
-  setSignOnEdge |= determine_node_signs_on_edge( mesh, interface_key, 1,2 );
-  setSignOnEdge |= determine_node_signs_on_edge( mesh, interface_key, 2,0 );
+  setSignOnEdge |= determine_node_signs_on_edge(mesh, interface_key, 0, 1, settings);
+  setSignOnEdge |= determine_node_signs_on_edge(mesh, interface_key, 1, 2, settings);
+  setSignOnEdge |= determine_node_signs_on_edge(mesh, interface_key, 2, 0, settings);
 
   if (!setSignOnEdge && myInterfaceSigns[my_owner->get_interface_index(interface_key)]==0)
     set_node_signs_on_uncrossed_subelement(mesh, interface_key);
@@ -2021,17 +2053,17 @@ SubElement_Tet_4::fix_hanging_children(CDMesh & mesh, const InterfaceID & interf
 }
 
 void
-SubElement_Tet_4::determine_node_signs(const CDMesh & mesh, const InterfaceID interface_key)
+SubElement_Tet_4::determine_node_signs(const CDMesh & mesh, const InterfaceID interface_key, const MultipleCrossingSettings & settings)
 {
   STK_ThrowAssert(!have_subelements());
 
   bool setSignOnEdge = false;
-  setSignOnEdge |= determine_node_signs_on_edge( mesh, interface_key, 0,1 );
-  setSignOnEdge |= determine_node_signs_on_edge( mesh, interface_key, 1,2 );
-  setSignOnEdge |= determine_node_signs_on_edge( mesh, interface_key, 0,2 );
-  setSignOnEdge |= determine_node_signs_on_edge( mesh, interface_key, 0,3 );
-  setSignOnEdge |= determine_node_signs_on_edge( mesh, interface_key, 1,3 );
-  setSignOnEdge |= determine_node_signs_on_edge( mesh, interface_key, 2,3 );
+  setSignOnEdge |= determine_node_signs_on_edge(mesh, interface_key, 0, 1, settings);
+  setSignOnEdge |= determine_node_signs_on_edge(mesh, interface_key, 1, 2, settings);
+  setSignOnEdge |= determine_node_signs_on_edge(mesh, interface_key, 0, 2, settings);
+  setSignOnEdge |= determine_node_signs_on_edge(mesh, interface_key, 0, 3, settings);
+  setSignOnEdge |= determine_node_signs_on_edge(mesh, interface_key, 1, 3, settings);
+  setSignOnEdge |= determine_node_signs_on_edge(mesh, interface_key, 2, 3, settings);
 
   if (!setSignOnEdge && myInterfaceSigns[my_owner->get_interface_index(interface_key)]==0)
     set_node_signs_on_uncrossed_subelement(mesh, interface_key);
@@ -2582,15 +2614,24 @@ SubElement_Tet_4::handle_wedge( CDMesh & mesh,
   }
 }
 
-// A crossing of the edge within the capture tolerance of an end is at that end.  The tolerance is relative to the
-// diameter of the mesh entity holding it, so on a mesh edge to the mesh edge, and the same in every element with the
-// edge.
-void set_node_signs_for_edge(const InterfaceID /*interface*/, const SubElementNode * node1, const SubElementNode * node2, const int node1Sign, const int node2Sign, const double crossingLocation, const CaptureTolerance & tolerance)
+// A crossing of the edge at an end (end_capturing_single_edge_crossing: within the capture tolerance, relative to the
+// mesh entity holding the edge, and with thinGaps not across a gap wider than it) is at that end.
+static void set_node_signs_for_edge(const SubElementNode * node1,
+    const SubElementNode * node2,
+    const int node1Sign,
+    const int node2Sign,
+    const double crossingLocation,
+    const CaptureTolerance & tolerance,
+    const std::optional<ThinGapsOfCrossing> & thinGaps)
 {
   if (node1Sign != node2Sign)
   {
-    const std::optional<int> capturedEnd = tolerance.captured_end_of_edge_in_mesh_entity(
-        {{node1->coordinates(), node2->coordinates()}}, crossingLocation, coordinates_of_mesh_entity_holding({node1, node2}));
+    const std::optional<OwnedCaptureStencil> meshEntity = mesh_entity_holding({node1, node2});
+    const std::optional<int> capturedEnd = end_capturing_single_edge_crossing(tolerance,
+        capture_stencil_of({node1, node2}),
+        crossingLocation,
+        meshEntity ? std::optional<CaptureStencil>(*meshEntity) : std::nullopt,
+        thinGaps);
     if (capturedEnd) (*capturedEnd == 0 ? node1 : node2)->set_node_sign(0);
   }
 
@@ -2598,8 +2639,52 @@ void set_node_signs_for_edge(const InterfaceID /*interface*/, const SubElementNo
   node2->set_node_sign(node2Sign);
 }
 
+// With merge_thin_features, the end of a leaf edge a crossing of the interface goes to because geometry of higher
+// priority is nearby (is_point_near_geometry_of_higher_priority's test): an end already on the interface (as a node
+// cut on the nearby geometry and put on this interface beside it), or else the end that captures the nearby
+// geometry's interface where it crosses the same edge.  The crossing is then where that geometry is represented, as if
+// dropped onto it, though the end is beyond the tolerance of the crossing itself.  Decided by the edge, its ends'
+// domains and the geometry's queries alone, so the same in every element and on every processor with the edge.
+static const SubElementNode * end_representing_nearby_geometry_of_higher_priority(const CDMesh & mesh,
+    const MultipleCrossingSettings & settings,
+    const Mesh_Element & owner,
+    const InterfaceID interface,
+    const SubElementNode * node1,
+    const SubElementNode * node2,
+    const double position)
+{
+  if (!settings.doesMergeThinFeatures || !owner.get_cutter()) return nullptr;
+  const InterfaceGeometry & geometry = settings.geometry;
+  const CaptureTolerance & tolerance = settings.captureTolerance;
+  const DomainInfo & domainInfo = mesh.get_domain_info();
+  const stk::math::Vector3d x = (1. - position) * node1->coordinates() + position * node2->coordinates();
+  const DomainsOfPoint domains = owner.get_cutter()->domains_of_interface_crossing(interface, x);
+  if (domains.is_empty()) return nullptr;
+  const std::optional<OwnedCaptureStencil> meshEntity = mesh_entity_holding({node1, node2});
+  const OwnedCaptureStencil edge = capture_stencil_of({node1, node2});
+  const CaptureStencil reference = meshEntity ? CaptureStencil(*meshEntity) : CaptureStencil(edge);
+  const auto nearby = geometry.nearest_geometry_with_priority_over(
+      domains, x, tolerance.farthest_distance_near_geometry(reference));
+  if (!nearby || !tolerance.is_near_geometry(x, nearby->local, nearby->distanceFrom, reference)) return nullptr;
+  for (const SubElementNode * end : {node1, node2})
+    if (end->captures_interface(domainInfo, interface)) return end;
+  const int nearbySurface = domainInfo.surface(domainInfo.highest_priority_domain(nearby->domains));
+  const InterfaceID nearbyInterface(nearbySurface, nearbySurface);
+  if (nearbyInterface == interface || !owner.have_interface(nearbyInterface)) return nullptr;
+  const auto [nearbySign, nearbyPosition] = owner.interface_edge_crossing_sign_and_position(nearbyInterface, node1, node2);
+  if (nearbySign == 0) return nullptr;
+  const std::optional<int> capturedEnd = captured_end_of_edge_in_coordinate_order(tolerance, edge, nearbyPosition,
+      meshEntity ? std::optional<CaptureStencil>(*meshEntity) : std::nullopt);
+  if (!capturedEnd) return nullptr;
+  return (*capturedEnd == 0) ? node1 : node2;
+}
+
 bool
-SubElement::determine_node_signs_on_edge( const CDMesh & mesh, const InterfaceID interface, const int i0, const int i1 )
+SubElement::determine_node_signs_on_edge(const CDMesh & mesh,
+    const InterfaceID interface,
+    const int i0,
+    const int i1,
+    const MultipleCrossingSettings & settings)
 {
   bool setSignOnEdge = false;
   if (my_owner->have_interface(interface))
@@ -2618,7 +2703,25 @@ SubElement::determine_node_signs_on_edge( const CDMesh & mesh, const InterfaceID
       const auto [crossingSign, position] = my_owner->interface_edge_crossing_sign_and_position(interface, parent1, parent2);
       if (crossingSign != 0)
       {
-        set_node_signs_for_edge(interface, parent1, parent2, -crossingSign, crossingSign, position, mesh.get_capture_tolerance());
+        if (const SubElementNode * end = end_representing_nearby_geometry_of_higher_priority(mesh, settings, *my_owner, interface, parent1, parent2, position))
+        {
+          // That end only: the other keeps its side, as the crossing is not beside it.
+          end->set_node_sign(0);
+          parent1->set_node_sign(-crossingSign);
+          parent2->set_node_sign(crossingSign);
+        }
+        else
+        {
+          std::optional<ThinGapsOfCrossing> thinGaps;
+          if (settings.doesMergeThinFeatures && my_owner->get_cutter())
+            thinGaps.emplace(ThinGapsOfCrossing{settings.geometry,
+                [&, crossingPosition = position]()
+                {
+                  return my_owner->get_cutter()->domains_of_interface_crossing(interface,
+                      (1. - crossingPosition) * parent1->coordinates() + crossingPosition * parent2->coordinates());
+                }});
+          set_node_signs_for_edge(parent1, parent2, -crossingSign, crossingSign, position, mesh.get_capture_tolerance(), thinGaps);
+        }
         setSignOnEdge = true;
       }
     }
@@ -2680,18 +2783,18 @@ SubElement::process_edge( CDMesh & mesh, const InterfaceID interface, const int 
 }
 
 void
-SubElement::determine_node_signs(const CDMesh & mesh, const InterfaceID interface_key)
+SubElement::determine_node_signs(const CDMesh & mesh, const InterfaceID interface_key, const MultipleCrossingSettings & settings)
 {
   if(have_subelements())
   {
     for ( auto && subelem : my_subelements )
     {
-      subelem->SubElement::determine_node_signs(mesh, interface_key);
+      subelem->SubElement::determine_node_signs(mesh, interface_key, settings);
     }
     return;
   }
 
-  determine_node_signs(mesh, interface_key);
+  determine_node_signs(mesh, interface_key, settings);
 }
 
 void
@@ -2813,7 +2916,7 @@ bool SubElement::cut_first_multiple_edge_crossing(CDMesh & mesh)
       topo.edge_node_ordinals(iEdge, edgeNodeOrdinals.data());
       const SubElementNode * node0 = my_nodes[edgeNodeOrdinals[0]];
       const SubElementNode * node1 = my_nodes[edgeNodeOrdinals[1]];
-      my_owner->fill_multiple_edge_crossing_positions(interface, node0, node1, positions);
+      my_owner->fill_multiple_edge_crossing_positions(interface, node0, node1, EndsOnInterface::NONE, positions);
       if (positions.empty()) continue;
 
       // A neighbor sharing the edge finds the same crossing, and so the same node.

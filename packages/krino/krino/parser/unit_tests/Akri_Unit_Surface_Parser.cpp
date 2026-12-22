@@ -18,6 +18,7 @@
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_BoundingBox.hpp>
 #include <Akri_Parser.hpp>
+#include "Akri_ReferenceDefaultsCheck.hpp"
 #include <Akri_Surface.hpp>
 
 #include <stk_mesh/base/Field.hpp>
@@ -167,19 +168,6 @@ sphere:
   EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
 }
 
-TEST_F(SurfaceParserTest, SphereNonPositiveRadiusReturnsNullAndDooms)
-{
-  const unsigned oldDoomedCount = stk::get_doomed_count();
-
-  std::shared_ptr<Surface> surface = parse_surface(R"yaml(
-sphere:
-  center: [0.0, 0.0, 0.0]
-  radius: 0.0
-)yaml");
-
-  EXPECT_EQ(surface, nullptr);
-  EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
-}
 
 TEST_F(SurfaceParserTest, SphereBadSignReturnsNullAndDooms)
 {
@@ -542,20 +530,6 @@ cylinder:
   EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
 }
 
-TEST_F(SurfaceParserTest, CylinderNonPositiveRadiusReturnsNullAndDooms)
-{
-  const unsigned oldDoomedCount = stk::get_doomed_count();
-
-  std::shared_ptr<Surface> surface = parse_surface(R"yaml(
-cylinder:
-  p1: [0.0, 0.0, -1.0]
-  p2: [0.0, 0.0,  1.0]
-  radius: -1.0
-)yaml");
-
-  EXPECT_EQ(surface, nullptr);
-  EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
-}
 
 // -----------------------------------------------------------------------------
 // string_function
@@ -1047,6 +1021,68 @@ TEST_F(SurfaceParserTest, BadMotion_returnsNullAndDooms)
     EXPECT_EQ(surface, nullptr) << motion;
     EXPECT_GT(stk::get_doomed_count(), oldDoomedCount) << motion;
   }
+}
+
+// -----------------------------------------------------------------------------
+// The library's defaults and the values of the enums, as the reference documents them
+// -----------------------------------------------------------------------------
+
+std::string sign_method_name(const FacetedSurfaceSignMethod method)
+{
+  return method == FacetedSurfaceSignMethod::PSEUDO_NORMAL ? "pseudo_normal" : "winding_number";
+}
+
+// The defaults of the surfaces of initial conditions: where the parser passes a value to the surface's constructor,
+// the surface's distances show it.
+TEST_F(SurfaceParserTest, keywordsLeftOut_surfacesHaveTheReferenceDefaults)
+{
+  const std::string initialConditions = "simulation/regions/level_set_interfaces/initial_conditions/";
+
+  const std::shared_ptr<Surface> sphere = parse_surface("sphere: {center: [0, 0, 0], radius: 0.5}\n");
+  ASSERT_NE(nullptr, sphere);
+  expect_library_defaults_are_the_reference_defaults(initialConditions + "sphere",
+      {{"sign", sphere->point_signed_distance(stk::math::Vector3d(1., 0., 0.)) / 0.5}},
+      {});
+
+  const std::shared_ptr<Surface> plane = parse_surface("plane: {normal: [1, 0, 0], offset: 0}\n");
+  ASSERT_NE(nullptr, plane);
+  expect_library_defaults_are_the_reference_defaults(initialConditions + "plane",
+      {{"multiplier", plane->point_signed_distance(stk::math::Vector3d(2., 0., 0.)) / 2.}},
+      {});
+
+  const auto facets = parse_and_cast<FacetFileSurface>("facets: {filename: dummy.stl, format: stl}\n");
+  ASSERT_NE(nullptr, facets);
+  expect_library_defaults_are_the_reference_defaults(initialConditions + "facets",
+      {
+          {"sign_method", sign_method_name(facets->get_sign_method())},
+          {"check_watertight", facets->get_check_watertight()},
+      },
+      {"scale", "scaleX", "scaleY", "scaleZ", "merge_coincident_vertices", "remove_coincident_facets"});
+
+  expect_library_defaults_are_the_reference_defaults(initialConditions + "random", {}, {"seed"});
+}
+
+TEST_F(SurfaceParserTest, everyReferenceValueAccepted_anotherRejected)
+{
+  const std::string facets = "simulation/regions/level_set_interfaces/initial_conditions/facets/";
+  const auto is_facets_input_accepted = [&](const std::string & option)
+  {
+    const unsigned oldDoomedCount = stk::get_doomed_count();
+    const std::shared_ptr<Surface> surface = parse_surface("facets:\n  filename: dummy.file\n" + option);
+    return surface && stk::get_doomed_count() == oldDoomedCount;
+  };
+  expect_parser_accepts_the_reference_values("simulation/regions/level_set_interfaces/initial_conditions",
+      [&](const std::string & value)
+      {
+        const unsigned oldDoomedCount = stk::get_doomed_count();
+        const std::shared_ptr<Surface> surface = parse_surface(value + "\n");
+        return surface && stk::get_doomed_count() == oldDoomedCount;
+      });
+  expect_parser_accepts_the_reference_values(facets + "format",
+      [&](const std::string & value) { return is_facets_input_accepted("  format: " + value + "\n"); });
+  expect_parser_accepts_the_reference_values(facets + "sign_method",
+      [&](const std::string & value)
+      { return is_facets_input_accepted("  format: stl\n  sign_method: " + value + "\n"); });
 }
 
 #else

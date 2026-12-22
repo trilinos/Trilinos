@@ -7,6 +7,13 @@
 // license that can be found in the LICENSE file.
 
 #include <Akri_CDFEM_Options_Parser.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <optional>
+#include <sstream>
+#include <string>
+
 #include <Akri_FeatureCapture_Parser.hpp>
 
 #include <Akri_DiagWriter.hpp>
@@ -16,9 +23,48 @@
 
 #include <stk_util/environment/RuntimeDoomed.hpp>
 #include <stk_util/environment/RuntimeWarning.hpp>
-#include <Akri_RefinementSupport.hpp>
 
 namespace krino {
+
+namespace {
+
+// Enumerated values are read without regard to case, as the input check reads them.
+std::string lower_case_of(std::string value)
+{
+  std::transform(value.begin(), value.end(), value.begin(), [](const unsigned char c) { return std::tolower(c); });
+  return value;
+}
+
+// unresolved_feature_handling, a setting of the multiple-crossing dials (and merging, for max_capture) given instead of
+// them (CDFEM_Support::apply_unresolved_feature_handling; check_options has the rules).
+void parse_unresolved_feature_handling(const Parser::Node & cdfemNode, CDFEM_Support & cdfemSupport)
+{
+  std::string value;
+  if (!cdfemNode.get_if_present("unresolved_feature_handling", value)) return;
+  value = lower_case_of(value);
+  if (value == "max_quality")
+    cdfemSupport.apply_unresolved_feature_handling(UnresolvedFeatureHandling::MAX_QUALITY);
+  else if (value == "balanced")
+    cdfemSupport.apply_unresolved_feature_handling(UnresolvedFeatureHandling::BALANCED);
+  else if (value == "max_capture")
+    cdfemSupport.apply_unresolved_feature_handling(UnresolvedFeatureHandling::MAX_CAPTURE);
+  else
+    stk::RuntimeDoomedAdHoc() << "Invalid unresolved_feature_handling (max_quality, balanced or max_capture): "
+                              << cdfemNode.info() << "\n";
+}
+
+// The length in the value, if it is a number and nothing else.
+std::optional<double> capture_length_of_value(const std::string & value)
+{
+  std::istringstream in(value);
+  double length = 0.;
+  if (!(in >> length)) return std::nullopt;
+  in >> std::ws;
+  if (!in.eof()) return std::nullopt;
+  return length;
+}
+
+}
 
 static void append_parsed_phase_cluster_conversions(const Parser::Node & clusterSeq, const unsigned numClusterElems, std::vector<std::tuple<std::string,std::string,unsigned>> & smallClusterFromPhaseToPhaseClusterSize)
 {
@@ -101,6 +147,8 @@ static void parse_preservation_of_background_mesh_sharp_features(const Parser::N
   bool preserves = false;
   const bool isPreservationGiven =
       cdfem_node.get_if_present("preserve_background_mesh_sharp_features_during_snapping", preserves);
+  // DEPRECATED 2026-11-23: sharp_feature_angle_when_snapping, replaced by
+  // preserve_background_mesh_sharp_features_during_snapping; remove this block with its reference entry.
   double deprecatedAngleInDegrees = 0.;
   if (cdfem_node.get_if_present("sharp_feature_angle_when_snapping", deprecatedAngleInDegrees))
   {
@@ -144,7 +192,6 @@ CDFEM_Options_Parser::parse(const Parser::Node & region_node,
   if ( cdfem_node )
   {
     CDFEM_Support & cdfem_support = CDFEM_Support::get(meta);
-    RefinementSupport & refinementSupport = RefinementSupport::get(meta);
 
     std::string cdfem_edge_degeneracy_handling_string;
     if (cdfem_node.get_if_present("cdfem_edge_degeneracy_handling", cdfem_edge_degeneracy_handling_string))
@@ -161,17 +208,14 @@ CDFEM_Options_Parser::parse(const Parser::Node & region_node,
       {
         cdfem_support.set_cdfem_edge_degeneracy_handling( it->second );
         if (it->second == SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE)
-        {
-          const double defaultEdgeTolWhenSnapping = 0.05;
-          cdfem_support.set_capture_tolerance(CaptureTolerance::relative(defaultEdgeTolWhenSnapping));
-        }
+          cdfem_support.use_snapping_capture_tolerance_unless_given();
       }
     }
 
 
-    bool myFlagUseFacetsInsteadOfLevelSets = false;
-    cdfem_node.get_if_present("use_facets_to_perform_decomposition", myFlagUseFacetsInsteadOfLevelSets);
-    cdfem_support.set_use_facets_instead_of_levelset_fields( myFlagUseFacetsInsteadOfLevelSets );
+    bool doUseFacetsInsteadOfLevelSets{};
+    if (cdfem_node.get_if_present("use_facets_to_perform_decomposition", doUseFacetsInsteadOfLevelSets))
+      cdfem_support.set_use_facets_instead_of_levelset_fields(doUseFacetsInsteadOfLevelSets);
 
     double cdfem_edge_tol = 0.0;
     if (cdfem_node.get_if_present("cdfem_edge_tolerance", cdfem_edge_tol))
@@ -182,28 +226,54 @@ CDFEM_Options_Parser::parse(const Parser::Node & region_node,
         krinolog << "Using minimum edge tolerance of  " << minimum_edge_tol << " instead of specified tolerance of " << cdfem_edge_tol << stk::diag::dendl;
         cdfem_edge_tol = minimum_edge_tol;
       }
-      if (cdfem_edge_tol >= 0.5)
-        stk::RuntimeDoomedAdHoc() << "cdfem_edge_tolerance must be less than 0.5, not " << cdfem_edge_tol << ": " << cdfem_node.info();
-      else
-        cdfem_support.set_capture_tolerance(CaptureTolerance::relative(cdfem_edge_tol));
+      cdfem_support.set_capture_tolerance(CaptureTolerance::relative(cdfem_edge_tol));
     }
 
-    double captureLengthScale = 0.;
-    if (cdfem_node.get_if_present("capture_length_scale", captureLengthScale))
+    const Parser::Node lengthScaleNode = cdfem_node.get_scalar_if_present("capture_length_scale");
+    if (lengthScaleNode)
     {
-      if (!(captureLengthScale > 0.))
-        stk::RuntimeDoomedAdHoc() << "capture_length_scale must be positive, not " << captureLengthScale << ": " << cdfem_node.info();
+      const std::string value = lengthScaleNode.as<std::string>();
+      const std::optional<double> length = capture_length_of_value(value);
+      if (lower_case_of(value) == "edge_rms")
+        cdfem_support.set_nodal_capture_length_scale();
+      else if (length)
+        cdfem_support.set_capture_length_scale(*length);
       else
-        cdfem_support.set_capture_length_scale(captureLengthScale);
+        stk::RuntimeDoomedAdHoc() << "capture_length_scale must be a length or edge_rms, not " << value
+                                  << ". " << lengthScaleNode.info() << "\n";
     }
 
-    double maxEdgeSnap = 1.0;
+    bool doMergeThinFeatures{};
+    if (cdfem_node.get_if_present("merge_thin_features", doMergeThinFeatures))
+      cdfem_support.set_merge_thin_features(doMergeThinFeatures);
+
+    std::string multipleCrossingEndTolerance;
+    if (cdfem_node.get_if_present("multiple_crossing_end_tolerance", multipleCrossingEndTolerance))
+    {
+      multipleCrossingEndTolerance = lower_case_of(multipleCrossingEndTolerance);
+      if (multipleCrossingEndTolerance == "capture_tolerance")
+        cdfem_support.set_multiple_crossing_end_tolerance(MultipleCrossingEndTolerance::CAPTURE_TOLERANCE);
+      else if (multipleCrossingEndTolerance == "third_of_edge")
+        cdfem_support.set_multiple_crossing_end_tolerance(MultipleCrossingEndTolerance::THIRD_OF_EDGE);
+      else if (multipleCrossingEndTolerance == "nearest_end")
+        cdfem_support.set_multiple_crossing_end_tolerance(MultipleCrossingEndTolerance::NEAREST_END);
+      else
+        stk::RuntimeDoomedAdHoc() << "Invalid multiple_crossing_end_tolerance (third_of_edge, capture_tolerance or "
+                                     "nearest_end): "
+                                  << cdfem_node.info() << "\n";
+    }
+
+    bool doSnapToMultipleCrossings{};
+    if (cdfem_node.get_if_present("snap_to_multiple_crossings", doSnapToMultipleCrossings))
+      cdfem_support.set_snap_to_multiple_crossings(doSnapToMultipleCrossings);
+
+    parse_unresolved_feature_handling(cdfem_node, cdfem_support);
+    for (const std::string & error : cdfem_support.check_options())
+      stk::RuntimeDoomedAdHoc() << error << " " << cdfem_node.info() << "\n";
+
+    double maxEdgeSnap{};
     if (cdfem_node.get_if_present("max_edge_snap", maxEdgeSnap))
     {
-      if (maxEdgeSnap < 0. || maxEdgeSnap > 1.)
-      {
-        stk::RuntimeDoomedAdHoc() << "max_edge_snap must be in the range of 0 to 1: " << cdfem_node.info();
-      }
       cdfem_support.set_max_edge_snap( maxEdgeSnap );
     }
 
@@ -229,49 +299,13 @@ CDFEM_Options_Parser::parse(const Parser::Node & region_node,
       }
     }
 
-    int num_init_decomp_cycles = 0;
+    int num_init_decomp_cycles{};
     if (cdfem_node.get_if_present("number_of_initial_decomposition_cycles", num_init_decomp_cycles))
     {
       cdfem_support.set_num_initial_decomposition_cycles( num_init_decomp_cycles );
     }
 
-    bool interface_refinement_specified = false;
-    int interface_minimum_refinement_level = 0;
-    if(cdfem_node.get_if_present("cdfem_interface_minimum_refinement_level", interface_minimum_refinement_level))
-    {
-      interface_refinement_specified = true;
-    }
-
-    int interface_maximum_refinement_level = 0;
-    if(cdfem_node.get_if_present("cdfem_interface_maximum_refinement_level", interface_maximum_refinement_level))
-    {
-      interface_refinement_specified = true;
-    }
-
-    if (interface_refinement_specified)
-    {
-      refinementSupport.activate_interface_refinement( interface_minimum_refinement_level, interface_maximum_refinement_level );
-    }
-
-    int nonconformal_adapt_levels = 0;
-    if (cdfem_node.get_if_present("cdfem_nonconformal_adaptivity_levels", nonconformal_adapt_levels))
-    {
-      refinementSupport.activate_nonconformal_adaptivity( nonconformal_adapt_levels );
-    }
-
-    int post_adapt_refine_levels = 0;
-    if (cdfem_node.get_if_present("post_adaptivity_uniform_refinement_levels", post_adapt_refine_levels))
-    {
-      refinementSupport.set_post_adapt_refinement_levels( post_adapt_refine_levels );
-    }
-
-    uint64_t nonconformal_adapt_target_element_count = 0;
-    if (cdfem_node.get_if_present("nonconformal_adaptivity_target_element_count", nonconformal_adapt_target_element_count))
-    {
-      refinementSupport.activate_nonconformal_adapt_target_count( nonconformal_adapt_target_element_count );
-    }
-
-    int post_cdfem_refinement_levels = 0;
+    int post_cdfem_refinement_levels{};
     if (cdfem_node.get_if_present("post_cdfem_refinement_levels", post_cdfem_refinement_levels))
     {
       cdfem_support.set_post_cdfem_refinement_levels( post_cdfem_refinement_levels );
@@ -296,9 +330,6 @@ CDFEM_Options_Parser::parse(const Parser::Node & region_node,
       phaseSupport.set_small_cluster_cleanup(smallClusterCleanup);
     }
 
-    bool myFlagDoNearbyRefinementBeforeInterfaceRefinement = false;
-    cdfem_node.get_if_present("perform_initial_refinement_near_interfaces", myFlagDoNearbyRefinementBeforeInterfaceRefinement);
-    refinementSupport.do_nearby_refinement_before_interface_refinement( myFlagDoNearbyRefinementBeforeInterfaceRefinement );
   }
 
   // The capture of the surfaces' features, whether cdfem_options are given or not.

@@ -8,6 +8,7 @@
 
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_Snap.hpp>
+#include <Akri_ThinFeatureGeometry.hpp>
 #include <Akri_CDMesh_Utils.hpp>
 #include <Akri_CutQualityEstimator.hpp>
 #include <Akri_MathUtil.hpp>
@@ -108,7 +109,7 @@ static std::vector<bool> which_intersection_point_nodes_are_allowed_for_snapping
       const bool isInSector = maxEdgeSnap > 0. &&
           maxEdgeSnap * intPtWts[iNode] > (1. - maxEdgeSnap) * maxWeightAtOtherNodes;
       whichSnapsAreAllowed[iNode] =
-          isInSector && !captureTolerance.is_near_facet_of_simplex(intPtNodeCoords, intPtWts, iNode, std::nullopt);
+          isInSector && !captureTolerance.is_near_facet_of_simplex(CaptureStencil(intPtNodeCoords, intPtNodes), intPtWts, iNode, std::nullopt);
       anySnapsAreAllowedBasedOnWeight =
           anySnapsAreAllowedBasedOnWeight || whichSnapsAreAllowed[iNode];
     }
@@ -127,7 +128,8 @@ mapFromEntityToIntPtIndexAndSnapAllowed get_node_to_intersection_point_indices_a
     const SharpFeatureInfo * sharpFeatureInfo,
     const double maxEdgeSnap,
     const CaptureTolerance & captureTolerance,
-    const std::vector<IntersectionPoint> & intersectionPoints)
+    const std::vector<IntersectionPoint> & intersectionPoints,
+    const IsNoSnapCandidate & isNoSnapCandidate)
 {
   const AuxMetaData & auxMeta = AuxMetaData::get(mesh.mesh_meta_data());
   const Phase_Support & phaseSupport = Phase_Support::get(mesh.mesh_meta_data());
@@ -137,7 +139,9 @@ mapFromEntityToIntPtIndexAndSnapAllowed get_node_to_intersection_point_indices_a
   {
     const auto & intPtNodes = intersectionPoints[intersectionPointIndex].get_nodes();
     const auto & intPtWts = intersectionPoints[intersectionPointIndex].get_weights();
-    const std::vector<bool> whichSnapsAreAllowed = which_intersection_point_nodes_are_allowed_for_snapping(mesh, auxMeta, phaseSupport, sharpFeatureInfo, maxEdgeSnap, captureTolerance, intPtNodes, intPtWts);
+    const std::vector<bool> whichSnapsAreAllowed = (isNoSnapCandidate && isNoSnapCandidate(intersectionPoints[intersectionPointIndex])) ?
+        std::vector<bool>(intPtNodes.size(), false) :
+        which_intersection_point_nodes_are_allowed_for_snapping(mesh, auxMeta, phaseSupport, sharpFeatureInfo, maxEdgeSnap, captureTolerance, intPtNodes, intPtWts);
     for (size_t iNode=0; iNode<intPtNodes.size(); ++iNode)
     {
       stk::mesh::Entity node = intPtNodes[iNode];
@@ -262,11 +266,12 @@ std::vector<SnapInfo> build_snap_infos_from_intersection_points(const stk::mesh:
     const double maxEdgeSnap,
     const CaptureTolerance & captureTolerance,
     const bool globalIDsAreParallelConsistent,
-    const InterfaceGeometry * geometryForPredictableSelection)
+    const InterfaceGeometry * geometryForPredictableSelection,
+    const IsNoSnapCandidate & isNoSnapCandidate)
 {
   std::vector<SnapInfo> snapInfos;
 
-  const auto nodeToIntPtIndicesAndWhichSnapsAllowed = get_node_to_intersection_point_indices_and_which_snaps_allowed(mesh, sharpFeatureInfo, maxEdgeSnap, captureTolerance, intersectionPoints);
+  const auto nodeToIntPtIndicesAndWhichSnapsAllowed = get_node_to_intersection_point_indices_and_which_snaps_allowed(mesh, sharpFeatureInfo, maxEdgeSnap, captureTolerance, intersectionPoints, isNoSnapCandidate);
   append_snap_infos_from_intersection_points(mesh,
       coordsField,
       elementSelector,
@@ -816,7 +821,8 @@ static mapFromEntityToIntPtIndexAndSnapAllowed get_node_to_intersection_point_in
     const double maxEdgeSnap,
     const CaptureTolerance & captureTolerance,
     const std::vector<IntersectionPoint> & intersectionPoints,
-    const std::vector<stk::mesh::EntityId> & sortedIdsOfNodesThatNeedNewSnapInfos)
+    const std::vector<stk::mesh::EntityId> & sortedIdsOfNodesThatNeedNewSnapInfos,
+    const IsNoSnapCandidate & isNoSnapCandidate)
 {
   const AuxMetaData & auxMeta = AuxMetaData::get(mesh.mesh_meta_data());
   const Phase_Support & phaseSupport = Phase_Support::get(mesh.mesh_meta_data());
@@ -827,7 +833,12 @@ static mapFromEntityToIntPtIndexAndSnapAllowed get_node_to_intersection_point_in
     const IntersectionPoint & intPt = intersectionPoints[intPtIndex];
     const auto & intPtNodes = intPt.get_nodes();
     const auto & intPtWts = intPt.get_weights();
-    const std::vector<bool> whichSnapsAreAllowed = which_intersection_point_nodes_are_allowed_for_snapping(mesh, auxMeta, phaseSupport, sharpFeatureInfo, maxEdgeSnap, captureTolerance, intPtNodes, intPtWts);
+    const bool needsNewSnapInfos = std::any_of(intPtNodes.begin(), intPtNodes.end(), [&](const stk::mesh::Entity node)
+        { return mesh.bucket(node).owned() && std::binary_search(sortedIdsOfNodesThatNeedNewSnapInfos.begin(), sortedIdsOfNodesThatNeedNewSnapInfos.end(), mesh.identifier(node)); });
+    if (!needsNewSnapInfos) continue;
+    const std::vector<bool> whichSnapsAreAllowed = (isNoSnapCandidate && isNoSnapCandidate(intPt)) ?
+        std::vector<bool>(intPtNodes.size(), false) :
+        which_intersection_point_nodes_are_allowed_for_snapping(mesh, auxMeta, phaseSupport, sharpFeatureInfo, maxEdgeSnap, captureTolerance, intPtNodes, intPtWts);
     for (size_t iNode=0; iNode<intPtNodes.size(); ++iNode)
     {
       stk::mesh::Entity intPtNode = intPtNodes[iNode];
@@ -854,6 +865,7 @@ void update_intersection_points_and_snap_infos_after_snap_iteration(
     const CaptureTolerance & captureTolerance,
     const bool globalIDsAreParallelConsistent,
     const InterfaceGeometry * geometryForPredictableSelection,
+    const IsNoSnapCandidate & isNoSnapCandidate,
     std::vector<IntersectionPoint> & intersectionPoints,
     std::vector<SnapInfo> & snapInfos)
 {
@@ -863,7 +875,7 @@ void update_intersection_points_and_snap_infos_after_snap_iteration(
 
   prune_snap_infos_modified_by_snap_iteration(mesh, oldToNewIntPts, sortedIdsOfNodesThatNeedNewSnapInfos, snapInfos);
 
-  const auto nodeToIntPtIndicesAndWhichSnapsAllowed = get_node_to_intersection_point_indices_and_which_snaps_allowed_for_nodes_that_need_new_snap_infos(mesh, sharpFeatureInfo, maxEdgeSnap, captureTolerance, intersectionPoints, sortedIdsOfNodesThatNeedNewSnapInfos);
+  const auto nodeToIntPtIndicesAndWhichSnapsAllowed = get_node_to_intersection_point_indices_and_which_snaps_allowed_for_nodes_that_need_new_snap_infos(mesh, sharpFeatureInfo, maxEdgeSnap, captureTolerance, intersectionPoints, sortedIdsOfNodesThatNeedNewSnapInfos, isNoSnapCandidate);
 
   append_snap_infos_from_intersection_points(mesh,
       coordsField,
@@ -904,7 +916,8 @@ snap_as_much_as_possible_while_maintaining_quality(const stk::mesh::BulkData & m
     const CaptureTolerance & cutQualityTolerance,
     const double maxEdgeSnap,
     const CaptureTolerance & captureTolerance,
-    const Snap_Selection snapSelection)
+    const Snap_Selection snapSelection,
+    const bool doMergeThinFeatures)
 {/* %TRACE[ON]% */ Trace trace__("krino::snap_as_much_as_possible_while_maintaining_quality()"); /* %TRACE% */
 
     // Snapping moves vertices only, so quadratic elements are intersected as the linear elements of
@@ -953,6 +966,22 @@ snap_as_much_as_possible_while_maintaining_quality(const stk::mesh::BulkData & m
     const DomainInfo & domainInfo = geometry.get_domain_info(); // as building the points prepared them
     const bool isPredictable = snapSelection == Snap_Selection::PREDICTABLE;
     const InterfaceGeometry * geometryForPredictableSelection = isPredictable ? &geometry : nullptr;
+    // Merging thin features, a point with nearby geometry of higher priority is no candidate: no node snaps to the
+    // geometry of lower priority where the geometry of higher priority is within the capture tolerance.
+    const unsigned dim = mesh.mesh_meta_data().spatial_dimension();
+    IsNoSnapCandidate isNoSnapCandidate;
+    if (doMergeThinFeatures)
+      isNoSnapCandidate = [&](const IntersectionPoint & point)
+      {
+        std::vector<stk::math::Vector3d> stencilCoords;
+        for (auto node : point.get_nodes())
+          stencilCoords.push_back(get_vector_field(mesh, coordsField, node, dim));
+        return is_point_near_geometry_of_higher_priority(geometry,
+            captureTolerance,
+            point.get_domains(),
+            compute_intersection_point_location(dim, coordsField, point),
+            CaptureStencil(stencilCoords, point.get_nodes()));
+      };
     std::vector<SnapInfo> snapInfos = build_snap_infos_from_intersection_points(mesh,
         coordsField,
         sharpFeatureInfo.get(),
@@ -965,7 +994,8 @@ snap_as_much_as_possible_while_maintaining_quality(const stk::mesh::BulkData & m
         maxEdgeSnap,
         captureTolerance,
         globalIDsAreParallelConsistent,
-        geometryForPredictableSelection);
+        geometryForPredictableSelection,
+        isNoSnapCandidate);
 
     while (true)
     {
@@ -1002,6 +1032,7 @@ snap_as_much_as_possible_while_maintaining_quality(const stk::mesh::BulkData & m
           captureTolerance,
           globalIDsAreParallelConsistent,
           geometryForPredictableSelection,
+          isNoSnapCandidate,
           intersectionPoints,
           snapInfos);
     }

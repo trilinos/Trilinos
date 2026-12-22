@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <Akri_MultipleCrossingSettings.hpp>
 
 #include <Akri_Unit_DomainsOfPoint.hpp>
 #include <Akri_AnalyticSurf.hpp>
@@ -100,7 +101,12 @@ public:
 
   // All of the sharp-feature cutting (CDMesh::cut_sharp_features): corners, rounds of sharp-edge
   // crossings and swaps, and multiple edge crossings.
-  void cut_sharp_features() { this->cdmesh->cut_sharp_features(*myGeometry); }
+  // The settings of a decomposition of the geometry prepared to cut, from the options.
+  MultipleCrossingSettings settings() const
+  {
+    return multiple_crossing_settings(CDFEM_Support::get(this->mMesh.mesh_meta_data()), *myGeometry);
+  }
+  void cut_sharp_features() { this->cdmesh->cut_sharp_features(settings()); }
   // The domains of the node as the sorted surfaces with repeats.
   std::vector<int> node_surfaces(const SubElementNode * node) const
   {
@@ -274,16 +280,16 @@ public:
 
   int spatial_dimension() const { return this->mMesh.mesh_meta_data().spatial_dimension(); }
 
-  void cut_corners() { this->cdmesh->cut_sharp_feature_points(spatial_dimension()); }
+  void cut_corners() { this->cdmesh->cut_sharp_feature_points(spatial_dimension(), settings()); }
 
   // In 2D the corners are all the sharp features.
   void cut_corners_then_edges()
   {
-    this->cdmesh->cut_sharp_feature_points(spatial_dimension());
-    if (spatial_dimension() == 3) this->cdmesh->cut_sharp_feature_points(2);
+    this->cdmesh->cut_sharp_feature_points(spatial_dimension(), settings());
+    if (spatial_dimension() == 3) this->cdmesh->cut_sharp_feature_points(2, settings());
   }
 
-  void cut_multiple_edge_crossings() { this->cdmesh->cut_multiple_edge_crossings_in_rounds(); }
+  void cut_multiple_edge_crossings() { this->cdmesh->cut_multiple_edge_crossings_in_rounds(settings()); }
 
   // The child nodes here with domains on the mesh edge of these nodes, within this distance of the
   // point.
@@ -345,7 +351,7 @@ public:
     size_t numPoints = 0;
     for (size_t elemIndex = 0; elemIndex < this->meshSpec.allElementConn.size(); ++elemIndex)
       if (this->is_owned_element(elemIndex))
-        numPoints += element(elemIndex).get_multiple_edge_crossing_points(*this->cdmesh).size();
+        numPoints += element(elemIndex).get_multiple_edge_crossing_points(*this->cdmesh, settings()).size();
     size_t globalNumPoints = 0;
     stk::all_reduce_sum(this->mMesh.parallel(), &numPoints, &globalNumPoints, 1);
     return globalNumPoints;
@@ -1114,7 +1120,7 @@ TEST_F(RightTetSharpEdgeBesideInternalLeafEdge, sharpEdgeBesideInternalLeafEdge_
   {
     insert_interior_node();
     ASSERT_TRUE(interior_node());
-    cdmesh->cut_sharp_feature_points(2);
+    cdmesh->cut_sharp_feature_points(2, settings());
 
     const std::vector<const SubElementNode *> nearNodes = sharp_edge_nodes_near_leaf_edge(0.01);
     ASSERT_EQ(1u, nearNodes.size());
@@ -1174,7 +1180,7 @@ TEST_F(RightTetSharpFeatureEdges, edgesAcrossSlab_twoCrossingsOnEach)
     prepare_to_cut(slab);
 
     const std::vector<IntersectionPoint> points =
-        element(0).get_multiple_edge_crossing_points(*cdmesh);
+        element(0).get_multiple_edge_crossing_points(*cdmesh, settings());
     ASSERT_EQ(6u, points.size());
     const stk::mesh::Entity node1 = get_assigned_node_for_index(1);
     for (auto & point : points)
@@ -1752,7 +1758,7 @@ TEST_F(RightTriMultipleEdgeCrossings, edgesAcrossBand_twoCrossingsOnEach)
     prepare_to_cut(band);
 
     const std::vector<IntersectionPoint> points =
-        element(0).get_multiple_edge_crossing_points(*cdmesh);
+        element(0).get_multiple_edge_crossing_points(*cdmesh, settings());
     ASSERT_EQ(4u, points.size());
     const stk::mesh::Entity node1 = get_assigned_node_for_index(1);
     for (auto & point : points)
@@ -1879,9 +1885,9 @@ TEST(MultipleCrossingPositionsToCut, closeCrossings_sameCutWalkingTheEdgeEitherW
     positionsFromOther.push_back(1. - *it);
 
   const std::vector<double> cutFromOrigin =
-      multiple_crossing_positions_to_cut(positionsFromOrigin, xOrigin, xOther, CaptureTolerance::relative(0.1), CaptureTolerance::relative(0.1), std::nullopt);
+      multiple_crossing_positions_to_cut(positionsFromOrigin, CaptureStencil(std::vector<stk::math::Vector3d>{xOrigin, xOther}), CaptureTolerance::relative(0.1), CaptureTolerance::relative(0.1), std::nullopt);
   const std::vector<double> cutFromOther =
-      multiple_crossing_positions_to_cut(positionsFromOther, xOther, xOrigin, CaptureTolerance::relative(0.1), CaptureTolerance::relative(0.1), std::nullopt);
+      multiple_crossing_positions_to_cut(positionsFromOther, CaptureStencil(std::vector<stk::math::Vector3d>{xOther, xOrigin}), CaptureTolerance::relative(0.1), CaptureTolerance::relative(0.1), std::nullopt);
 
   ASSERT_EQ(1u, cutFromOrigin.size());
   EXPECT_NEAR(0.13, cutFromOrigin[0], 1.e-12);
@@ -1898,9 +1904,9 @@ TEST(MultipleCrossingPositionsToCut, closeCrossingsOnLeafEdge_relativeToTheMeshE
   const std::vector<stk::math::Vector3d> meshEdge{{0., 0., 0.}, {2., 0., 0.}};
   const CaptureTolerance tolerance = CaptureTolerance::relative(0.1);
   const CaptureTolerance noEndTolerance = CaptureTolerance::relative(0.);
-  EXPECT_TRUE(multiple_crossing_positions_to_cut({0.4, 0.55}, x0, x1, tolerance, noEndTolerance, meshEdge).empty());
+  EXPECT_TRUE(multiple_crossing_positions_to_cut({0.4, 0.55}, CaptureStencil(std::vector<stk::math::Vector3d>{x0, x1}), tolerance, noEndTolerance, CaptureStencil(meshEdge)).empty());
   EXPECT_EQ(std::vector<double>({0.4, 0.55}),
-      multiple_crossing_positions_to_cut({0.4, 0.55}, x0, x1, tolerance, noEndTolerance, std::nullopt));
+      multiple_crossing_positions_to_cut({0.4, 0.55}, CaptureStencil(std::vector<stk::math::Vector3d>{x0, x1}), tolerance, noEndTolerance, std::nullopt));
 }
 
 // With an end tolerance of more than half of a leaf edge (0.33 of a mesh edge 2 long, on a leaf edge 1 long), a
@@ -1912,8 +1918,20 @@ TEST(MultipleCrossingPositionsToCut, endToleranceOverHalfOfLeafEdge_nearerEnd)
   const std::vector<stk::math::Vector3d> meshEdge{{0., 0., 0.}, {2., 0., 0.}};
   const CaptureTolerance noCloseTolerance = CaptureTolerance::relative(0.);
   const CaptureTolerance endTolerance = CaptureTolerance::relative(0.33);
-  EXPECT_EQ(std::vector<double>({1.}), multiple_crossing_positions_to_cut({0.6}, x0, x1, noCloseTolerance, endTolerance, meshEdge));
-  EXPECT_EQ(std::vector<double>({0.}), multiple_crossing_positions_to_cut({0.4}, x1, x0, noCloseTolerance, endTolerance, meshEdge));
+  EXPECT_EQ(std::vector<double>({1.}), multiple_crossing_positions_to_cut({0.6}, CaptureStencil(std::vector<stk::math::Vector3d>{x0, x1}), noCloseTolerance, endTolerance, CaptureStencil(meshEdge)));
+  EXPECT_EQ(std::vector<double>({0.}), multiple_crossing_positions_to_cut({0.4}, CaptureStencil(std::vector<stk::math::Vector3d>{x1, x0}), noCloseTolerance, endTolerance, CaptureStencil(meshEdge)));
+}
+
+// Without an end tolerance (multiple_crossing_end_tolerance: nearest_end), every crossing is the nearer end, none is
+// cut; one at the middle is the end with the lexicographically smaller coordinates, walking the edge either way.
+TEST(MultipleCrossingPositionsToCut, noEndTolerance_nearerEndAndMiddleToTheSmallerEnd)
+{
+  const stk::math::Vector3d x0(0., 0., 0.);
+  const stk::math::Vector3d x1(1., 0., 0.);
+  const CaptureTolerance noCloseTolerance = CaptureTolerance::relative(0.);
+  EXPECT_EQ(std::vector<double>({0., 1.}), multiple_crossing_positions_to_cut({0.3, 0.7}, CaptureStencil(std::vector<stk::math::Vector3d>{x0, x1}), noCloseTolerance, std::nullopt, std::nullopt));
+  EXPECT_EQ(std::vector<double>({0.}), multiple_crossing_positions_to_cut({0.5}, CaptureStencil(std::vector<stk::math::Vector3d>{x0, x1}), noCloseTolerance, std::nullopt, std::nullopt));
+  EXPECT_EQ(std::vector<double>({1.}), multiple_crossing_positions_to_cut({0.5}, CaptureStencil(std::vector<stk::math::Vector3d>{x1, x0}), noCloseTolerance, std::nullopt, std::nullopt));
 }
 
 // With a capture length scale, the tolerances are the same length on edges of any size (0.05 of a length 1): a
@@ -1927,16 +1945,16 @@ TEST(MultipleCrossingPositionsToCut, captureLengthScale_sameTolerancesOnLongAndS
   const stk::math::Vector3d xLong(1., 0., 0.);
   const stk::math::Vector3d xShort(0.2, 0., 0.);
 
-  EXPECT_EQ(std::vector<double>({0., 0.5}), multiple_crossing_positions_to_cut({0.04, 0.5}, x0, xLong, noTolerance, lengthTolerance, std::nullopt));
-  EXPECT_EQ(std::vector<double>({0.06, 0.5}), multiple_crossing_positions_to_cut({0.06, 0.5}, x0, xLong, noTolerance, lengthTolerance, std::nullopt));
-  EXPECT_EQ(std::vector<double>({0.}), multiple_crossing_positions_to_cut({0.2}, x0, xShort, noTolerance, lengthTolerance, std::nullopt));
+  EXPECT_EQ(std::vector<double>({0., 0.5}), multiple_crossing_positions_to_cut({0.04, 0.5}, CaptureStencil(std::vector<stk::math::Vector3d>{x0, xLong}), noTolerance, lengthTolerance, std::nullopt));
+  EXPECT_EQ(std::vector<double>({0.06, 0.5}), multiple_crossing_positions_to_cut({0.06, 0.5}, CaptureStencil(std::vector<stk::math::Vector3d>{x0, xLong}), noTolerance, lengthTolerance, std::nullopt));
+  EXPECT_EQ(std::vector<double>({0.}), multiple_crossing_positions_to_cut({0.2}, CaptureStencil(std::vector<stk::math::Vector3d>{x0, xShort}), noTolerance, lengthTolerance, std::nullopt));
   EXPECT_EQ(std::vector<double>({0.2}),
-      multiple_crossing_positions_to_cut({0.2}, x0, xShort, noTolerance, CaptureTolerance::relative(0.05), std::nullopt));
+      multiple_crossing_positions_to_cut({0.2}, CaptureStencil(std::vector<stk::math::Vector3d>{x0, xShort}), noTolerance, CaptureTolerance::relative(0.05), std::nullopt));
 
-  EXPECT_TRUE(multiple_crossing_positions_to_cut({0.4, 0.44}, x0, xLong, lengthTolerance, noTolerance, std::nullopt).empty());
-  EXPECT_TRUE(multiple_crossing_positions_to_cut({0.4, 0.6}, x0, xShort, lengthTolerance, noTolerance, std::nullopt).empty());
+  EXPECT_TRUE(multiple_crossing_positions_to_cut({0.4, 0.44}, CaptureStencil(std::vector<stk::math::Vector3d>{x0, xLong}), lengthTolerance, noTolerance, std::nullopt).empty());
+  EXPECT_TRUE(multiple_crossing_positions_to_cut({0.4, 0.6}, CaptureStencil(std::vector<stk::math::Vector3d>{x0, xShort}), lengthTolerance, noTolerance, std::nullopt).empty());
   EXPECT_EQ(std::vector<double>({0.4, 0.6}),
-      multiple_crossing_positions_to_cut({0.4, 0.6}, x0, xShort, CaptureTolerance::relative(0.05), noTolerance, std::nullopt));
+      multiple_crossing_positions_to_cut({0.4, 0.6}, CaptureStencil(std::vector<stk::math::Vector3d>{x0, xShort}), CaptureTolerance::relative(0.05), noTolerance, std::nullopt));
 }
 
 // A crossing within the end tolerance of an end is that end, from either end: 0.08 from an end of a mesh edge 2 long,
@@ -1945,8 +1963,95 @@ TEST(MultipleCrossingPositionsToCut, crossingWithinEndTolerance_isTheEnd)
 {
   const stk::math::Vector3d x0(0., 0., 0.);
   const stk::math::Vector3d x1(2., 0., 0.);
-  EXPECT_EQ(std::vector<double>({0., 0.5}), multiple_crossing_positions_to_cut({0.04, 0.5}, x0, x1, CaptureTolerance::relative(0.005), CaptureTolerance::relative(0.05), std::nullopt));
-  EXPECT_EQ(std::vector<double>({0.5, 1.}), multiple_crossing_positions_to_cut({0.5, 0.96}, x1, x0, CaptureTolerance::relative(0.005), CaptureTolerance::relative(0.05), std::nullopt));
+  EXPECT_EQ(std::vector<double>({0., 0.5}), multiple_crossing_positions_to_cut({0.04, 0.5}, CaptureStencil(std::vector<stk::math::Vector3d>{x0, x1}), CaptureTolerance::relative(0.005), CaptureTolerance::relative(0.05), std::nullopt));
+  EXPECT_EQ(std::vector<double>({0.5, 1.}), multiple_crossing_positions_to_cut({0.5, 0.96}, CaptureStencil(std::vector<stk::math::Vector3d>{x1, x0}), CaptureTolerance::relative(0.005), CaptureTolerance::relative(0.05), std::nullopt));
+}
+
+// Each crossing to cut keeps where it was found, and whether it is at an end only by the end tolerance: a close pair
+// at 0.02 and 0.025 is removed, and the crossing at 0.2, within a third of the edge but beyond the capture tolerance
+// (0.05) of the end, is that end, found at 0.2, from beyond the capture tolerance; one at 0.03 is that end within it;
+// the same at the other end of an edge given from its larger coordinates.
+TEST(MultipleCrossingsToCut, crossingMovedToAnEnd_keepsWhereItWasFoundAndWhetherFromBeyondTheCaptureTolerance)
+{
+  const stk::math::Vector3d x0(0., 0., 0.);
+  const stk::math::Vector3d x1(1., 0., 0.);
+  const CaptureTolerance closeCrossingTolerance = CaptureTolerance::relative(0.05);
+  const CaptureTolerance endTolerance = CaptureTolerance::relative(0.33);
+  const std::vector<MultipleCrossingToCut> crossings = multiple_crossings_to_cut(
+      {0.02, 0.025, 0.2, 0.5}, CaptureStencil(std::vector<stk::math::Vector3d>{x0, x1}), closeCrossingTolerance, endTolerance, std::nullopt);
+  ASSERT_EQ(2u, crossings.size());
+  EXPECT_EQ(0., crossings[0].position);
+  EXPECT_DOUBLE_EQ(0.2, crossings[0].foundPosition);
+  EXPECT_TRUE(crossings[0].isAtEndFromBeyondCaptureTolerance);
+  EXPECT_EQ(0.5, crossings[1].position);
+  EXPECT_DOUBLE_EQ(0.5, crossings[1].foundPosition);
+  EXPECT_FALSE(crossings[1].isAtEndFromBeyondCaptureTolerance);
+
+  const std::vector<MultipleCrossingToCut> withinCaptureTolerance = multiple_crossings_to_cut(
+      {0.03, 0.5}, CaptureStencil(std::vector<stk::math::Vector3d>{x0, x1}), closeCrossingTolerance, endTolerance, std::nullopt);
+  ASSERT_EQ(2u, withinCaptureTolerance.size());
+  EXPECT_EQ(0., withinCaptureTolerance[0].position);
+  EXPECT_FALSE(withinCaptureTolerance[0].isAtEndFromBeyondCaptureTolerance);
+
+  const std::vector<MultipleCrossingToCut> atOtherEndOfReversedEdge = multiple_crossings_to_cut(
+      {0.98, 0.975, 0.8}, CaptureStencil(std::vector<stk::math::Vector3d>{x1, x0}), closeCrossingTolerance, endTolerance, std::nullopt);
+  ASSERT_EQ(1u, atOtherEndOfReversedEdge.size());
+  EXPECT_EQ(1., atOtherEndOfReversedEdge[0].position);
+  EXPECT_DOUBLE_EQ(0.8, atOtherEndOfReversedEdge[0].foundPosition);
+  EXPECT_TRUE(atOtherEndOfReversedEdge[0].isAtEndFromBeyondCaptureTolerance);
+}
+
+// The ordinary crossings beside a captured end: one within the end tolerance (a third of the edge) of a captured end is
+// that end, and is dropped; one as close to an end that is not captured is kept, and cut with the capture tolerance
+// where it is (not moved to that end).
+TEST(OrdinaryCrossingsBesideCapturedEnds, oneEndCaptured_dropsOnlyTheCrossingAtIt)
+{
+  const std::vector<stk::math::Vector3d> edgeCoords{{0., 0., 0.}, {1., 0., 0.}};
+  const CaptureStencil edge(edgeCoords);
+  const CaptureTolerance thirdOfEdge = CaptureTolerance::relative(0.33);
+  const CaptureTolerance captureTolerance = CaptureTolerance::relative(0.05);
+  const std::vector<double> kept =
+      ordinary_crossings_beside_captured_ends({0.2, 0.8}, edge, {{true, false}}, thirdOfEdge, std::nullopt);
+  EXPECT_EQ(std::vector<double>({0.8}), kept);
+  EXPECT_EQ(std::vector<double>({0.8}), multiple_crossing_positions_to_cut(kept, edge, captureTolerance, captureTolerance, std::nullopt));
+}
+
+TEST(OrdinaryCrossingsBesideCapturedEnds, bothEndsCaptured_keepsOnlyTheCrossingsFartherThanTheEndTolerance)
+{
+  const std::vector<stk::math::Vector3d> edgeCoords{{0., 0., 0.}, {1., 0., 0.}};
+  const CaptureStencil edge(edgeCoords);
+  EXPECT_EQ(std::vector<double>({0.5}),
+      ordinary_crossings_beside_captured_ends({0.2, 0.5, 0.8}, edge, {{true, true}}, CaptureTolerance::relative(0.33), std::nullopt));
+}
+
+// At the end tolerance's bound: within it (0.32 of the edge) the crossing is the captured end, beyond it (0.34) kept.
+TEST(OrdinaryCrossingsBesideCapturedEnds, atTheEndTolerance_droppedWithinKeptBeyond)
+{
+  const std::vector<stk::math::Vector3d> edgeCoords{{0., 0., 0.}, {1., 0., 0.}};
+  const CaptureStencil edge(edgeCoords);
+  const CaptureTolerance thirdOfEdge = CaptureTolerance::relative(0.33);
+  EXPECT_TRUE(ordinary_crossings_beside_captured_ends({0.32}, edge, {{true, false}}, thirdOfEdge, std::nullopt).empty());
+  EXPECT_EQ(std::vector<double>({0.34}),
+      ordinary_crossings_beside_captured_ends({0.34}, edge, {{true, false}}, thirdOfEdge, std::nullopt));
+}
+
+// Without an end tolerance (nearest_end) every crossing is at the nearer end; one at the middle is at the end with the
+// smaller coordinates, whichever order the edge's nodes are given in.
+TEST(OrdinaryCrossingsBesideCapturedEnds, nearestEnd_middleAtTheEndWithTheSmallerCoordinates)
+{
+  const stk::math::Vector3d x0(0., 0., 0.);
+  const stk::math::Vector3d x1(1., 0., 0.);
+  const std::vector<stk::math::Vector3d> edgeCoords{x0, x1};
+  const std::vector<stk::math::Vector3d> reversedEdgeCoords{x1, x0};
+  const CaptureStencil edge(edgeCoords);
+  const CaptureStencil reversedEdge(reversedEdgeCoords);
+  EXPECT_TRUE(ordinary_crossings_beside_captured_ends({0.49}, edge, {{true, false}}, std::nullopt, std::nullopt).empty());
+  EXPECT_EQ(std::vector<double>({0.51}),
+      ordinary_crossings_beside_captured_ends({0.51}, edge, {{true, false}}, std::nullopt, std::nullopt));
+  EXPECT_TRUE(ordinary_crossings_beside_captured_ends({0.5}, edge, {{true, false}}, std::nullopt, std::nullopt).empty());
+  EXPECT_TRUE(ordinary_crossings_beside_captured_ends({0.5}, reversedEdge, {{false, true}}, std::nullopt, std::nullopt).empty());
+  EXPECT_EQ(std::vector<double>({0.5}),
+      ordinary_crossings_beside_captured_ends({0.5}, reversedEdge, {{true, false}}, std::nullopt, std::nullopt));
 }
 
 // An edge whose ends are both on each of the interface's surfaces is a chord of it; one end is not.
@@ -1972,11 +2077,205 @@ TEST(MultipleCrossingPositionsToInsert, crossingAtEndWithTheDomains_isTheNode)
   const DomainsOfPoint interfaceDomains = domains_of_point_from_sorted_surfaces_with_repeats(info, interfaceSurfaces);
   const DomainsOfPoint noDomains;
   EXPECT_EQ(std::vector<double>({0., 0.5}),
-      multiple_crossing_positions_to_insert({0.04, 0.5}, x0, x1, info, noDomains, noDomains, interfaceSurfaces, CaptureTolerance::relative(0.005), CaptureTolerance::relative(0.05), std::nullopt));
+      multiple_crossing_positions_to_insert({0.04, 0.5}, CaptureStencil(std::vector<stk::math::Vector3d>{x0, x1}), info, noDomains, noDomains, interfaceSurfaces, CaptureTolerance::relative(0.005), CaptureTolerance::relative(0.05), std::nullopt));
   EXPECT_EQ(std::vector<double>({0.5}),
-      multiple_crossing_positions_to_insert({0.04, 0.5}, x0, x1, info, interfaceDomains, noDomains, interfaceSurfaces, CaptureTolerance::relative(0.005), CaptureTolerance::relative(0.05), std::nullopt));
+      multiple_crossing_positions_to_insert({0.04, 0.5}, CaptureStencil(std::vector<stk::math::Vector3d>{x0, x1}), info, interfaceDomains, noDomains, interfaceSurfaces, CaptureTolerance::relative(0.005), CaptureTolerance::relative(0.05), std::nullopt));
   EXPECT_EQ(std::vector<double>({0., 0.5}),
-      multiple_crossing_positions_to_insert({0.04, 0.5}, x0, x1, info, noDomains, interfaceDomains, interfaceSurfaces, CaptureTolerance::relative(0.005), CaptureTolerance::relative(0.05), std::nullopt));
+      multiple_crossing_positions_to_insert({0.04, 0.5}, CaptureStencil(std::vector<stk::math::Vector3d>{x0, x1}), info, noDomains, interfaceDomains, interfaceSurfaces, CaptureTolerance::relative(0.005), CaptureTolerance::relative(0.05), std::nullopt));
+}
+
+namespace
+{
+
+// The 8 vertices of the axis-aligned box from lo to hi, ordered as build_faceted_slab orders them (x, then y, then z
+// as its normal and in-plane axes), and its 12 outward triangles, offset by the vertices before it.
+void append_axis_aligned_box(const stk::math::Vector3d & lo,
+    const stk::math::Vector3d & hi,
+    std::vector<stk::math::Vector3d> & vertices,
+    std::vector<std::array<unsigned, 3>> & facets)
+{
+  const unsigned first = vertices.size();
+  for (const auto & [x, y, z] : {std::array<double, 3>{{lo[0], lo[1], lo[2]}},
+           std::array<double, 3>{{hi[0], lo[1], lo[2]}},
+           std::array<double, 3>{{hi[0], hi[1], lo[2]}},
+           std::array<double, 3>{{lo[0], hi[1], lo[2]}},
+           std::array<double, 3>{{lo[0], lo[1], hi[2]}},
+           std::array<double, 3>{{hi[0], lo[1], hi[2]}},
+           std::array<double, 3>{{hi[0], hi[1], hi[2]}},
+           std::array<double, 3>{{lo[0], hi[1], hi[2]}}})
+    vertices.emplace_back(x, y, z);
+  if (0 != stk::parallel_machine_rank(MPI_COMM_WORLD)) return;
+  const std::vector<std::array<unsigned, 3>> boxFacets{{{0, 4, 7}}, {{0, 7, 3}}, {{1, 2, 6}}, {{1, 6, 5}}, {{0, 1, 5}},
+      {{0, 5, 4}}, {{2, 3, 7}}, {{2, 7, 6}}, {{0, 3, 2}}, {{0, 2, 1}}, {{4, 5, 6}}, {{4, 6, 7}}};
+  for (const auto & facet : boxFacets)
+    facets.push_back({{first + facet[0], first + facet[1], first + facet[2]}});
+}
+
+// Two slabs as one faceted surface with sharp features, reaching far beyond the tets in x and toward -y: the lower in
+// z < 0.3, the upper in z > 0.303, both ending at y = 0.2.  Their edges at y = 0.2 (the lower's top edge, the upper's
+// bottom edge) are 0.003 apart and cross the tets.  The lower's edge has priority (lower coordinates).
+std::unique_ptr<MeshFacetedSurface> two_slabs_with_close_parallel_edges()
+{
+  std::vector<stk::math::Vector3d> vertices;
+  std::vector<std::array<unsigned, 3>> facets;
+  append_axis_aligned_box({-5., -5., -5.}, {5., 0.2, 0.3}, vertices, facets);
+  append_axis_aligned_box({-5., -5., 0.303}, {5., 0.2, 5.}, vertices, facets);
+  auto slabs = std::make_unique<MeshFacetedSurface>(MPI_COMM_WORLD, 3, vertices, facets);
+  slabs->set_sharp_feature_angle(135.);
+  return slabs;
+}
+
+// Two slabs as one faceted surface, reaching far beyond the tets in x and y: the lower in z < 0.5, the upper in
+// 0.509 < z < 0.8.  The tets' edges from the base (z = 0, in the lower slab) to the apex (z = 1, above the upper slab)
+// cross the faces 0.009 apart halfway, beyond any end tolerance: on the edges at 45 degrees, the crossings are 0.0127
+// apart, more than a capture tolerance of 0.01, which the gap is less than.  With or without sharp features, the slabs
+// are separate patches; the lower's face has priority (lower coordinates).
+std::unique_ptr<MeshFacetedSurface> two_slabs_with_close_parallel_faces(const std::optional<double> sharpFeatureAngle)
+{
+  std::vector<stk::math::Vector3d> vertices;
+  std::vector<std::array<unsigned, 3>> facets;
+  append_axis_aligned_box({-5., -5., -5.}, {5., 5., 0.5}, vertices, facets);
+  append_axis_aligned_box({-5., -5., 0.509}, {5., 5., 0.8}, vertices, facets);
+  auto slabs = std::make_unique<MeshFacetedSurface>(MPI_COMM_WORLD, 3, vertices, facets);
+  if (sharpFeatureAngle) slabs->set_sharp_feature_angle(*sharpFeatureAngle);
+  return slabs;
+}
+
+class FourRightTetsThinFeatures : public FourRightTetsSharpFeatureEdges
+{
+protected:
+  // The patch of the slabs at this location, as a DomainId.
+  DomainId patch_at(const MeshFacetedSurface & slabs, const stk::math::Vector3d & onPatch) const
+  {
+    const auto closest = slabs.closest_point_on_domains(
+        onPatch, 1.e-6, [&](const int d) { return slabs.domains()->domains.at(d).dimension == 2; });
+    EXPECT_TRUE(closest.has_value());
+    return closest ? cdmesh->get_domain_info().first_domain_of_surface(0) + closest->domain : -1;
+  }
+
+  void cut_multiple_crossings_of_two_slabs(const bool doMergeThinFeatures, const std::optional<double> sharpFeatureAngle)
+  {
+    cdfem_support().set_capture_tolerance(CaptureTolerance::relative_to_length_scale(0.1, 0.1)); // 0.01
+    cdfem_support().set_merge_thin_features(doMergeThinFeatures);
+    mySlabs = two_slabs_with_close_parallel_faces(sharpFeatureAngle);
+    prepare_to_cut(*mySlabs);
+    cut_sharp_features();
+  }
+
+  // The curve of the slabs at this location, as a DomainId.
+  DomainId curve_at(const MeshFacetedSurface & slabs, const stk::math::Vector3d & onCurve) const
+  {
+    const auto closest = slabs.closest_point_on_domains(
+        onCurve, 1.e-6, [&](const int d) { return slabs.domains()->domains.at(d).dimension == 1; });
+    EXPECT_TRUE(closest.has_value());
+    return closest ? cdmesh->get_domain_info().first_domain_of_surface(0) + closest->domain : -1;
+  }
+
+  // Collective.  The global number of child nodes on the first domain and not on the second (if any), below maxZ.
+  size_t global_num_child_nodes_on_domain(const DomainId curve,
+      const DomainId otherCurve = -1,
+      const double maxZ = std::numeric_limits<double>::max()) const
+  {
+    size_t localNum = 0;
+    for (auto && childNode : cdmesh->nodes)
+    {
+      const auto & domains = childNode->get_node_domains().get_sorted_domains();
+      const auto has = [&](const DomainId d) { return std::binary_search(domains.begin(), domains.end(), d); };
+      if (!childNode->is_mesh_node() && has(curve) && !has(otherCurve) && childNode->coordinates()[2] < maxZ) ++localNum;
+    }
+    size_t globalNum = 0;
+    stk::all_reduce_sum(mMesh.parallel(), &localNum, &globalNum, 1);
+    return globalNum;
+  }
+
+  void cut_sharp_features_of_two_slabs(const bool doMergeThinFeatures)
+  {
+    cdfem_support().set_capture_tolerance(CaptureTolerance::relative_to_length_scale(0.1, 0.1)); // 0.01
+    cdfem_support().set_merge_thin_features(doMergeThinFeatures);
+    mySlabs = two_slabs_with_close_parallel_edges();
+    prepare_to_cut(*mySlabs);
+    cut_sharp_features();
+  }
+
+  std::unique_ptr<MeshFacetedSurface> mySlabs;
+  const stk::math::Vector3d onLowerEdge{0.1, 0.2, 0.3};
+  const stk::math::Vector3d onUpperEdge{0.1, 0.2, 0.303};
+  const stk::math::Vector3d onLowerFace{0.1, 0.1, 0.5};
+  const stk::math::Vector3d onUpperFace{0.1, 0.1, 0.509};
+};
+
+} // namespace
+
+// Without merging thin features, both edges, 0.003 apart, are cut where they cross the tets' faces.
+TEST_F(FourRightTetsThinFeatures, closeParallelSharpEdgesWithoutMerging_bothCut)
+{
+  if (is_valid_proc_size_for_test())
+  {
+    cut_sharp_features_of_two_slabs(false);
+    const DomainId lowerEdge = curve_at(*mySlabs, onLowerEdge);
+    const DomainId upperEdge = curve_at(*mySlabs, onUpperEdge);
+    EXPECT_LT(0u, global_num_child_nodes_on_domain(lowerEdge, upperEdge));
+    EXPECT_LT(0u, global_num_child_nodes_on_domain(upperEdge, lowerEdge));
+  }
+}
+
+// Merging thin features, the upper edge, within the capture tolerance (0.01) of the lower one, which has priority, is
+// merged into it: its crossings are absorbed by the lower edge's nodes, which then are on both, or dropped for the
+// nearby lower edge.  No node is on the upper edge alone.
+TEST_F(FourRightTetsThinFeatures, closeParallelSharpEdgesMerging_onlyTheEdgeWithPriorityCut)
+{
+  if (is_valid_proc_size_for_test())
+  {
+    cut_sharp_features_of_two_slabs(true);
+    const DomainId lowerEdge = curve_at(*mySlabs, onLowerEdge);
+    const DomainId upperEdge = curve_at(*mySlabs, onUpperEdge);
+    EXPECT_LT(0u, global_num_child_nodes_on_domain(lowerEdge));
+    EXPECT_EQ(0u, global_num_child_nodes_on_domain(upperEdge, lowerEdge));
+  }
+}
+
+// Without merging thin features, both faces, 0.009 apart, are cut where the tets' oblique edges cross them.
+TEST_F(FourRightTetsThinFeatures, closeParallelFacesWithoutMerging_bothCut)
+{
+  if (is_valid_proc_size_for_test())
+  {
+    cut_multiple_crossings_of_two_slabs(false, std::nullopt);
+    const DomainId lowerFace = patch_at(*mySlabs, onLowerFace);
+    const DomainId upperFace = patch_at(*mySlabs, onUpperFace);
+    constexpr double nearTheGap = 0.6;
+    EXPECT_LT(0u, global_num_child_nodes_on_domain(lowerFace, upperFace));
+    EXPECT_LT(0u, global_num_child_nodes_on_domain(upperFace, lowerFace, nearTheGap));
+  }
+}
+
+// Merging thin features, the upper face's crossings, within the capture tolerance (0.01) of the lower face though not
+// of its crossings, are merged into it, as the lower face has priority: no node is on the upper face alone at the gap.
+// Without sharp features the upper slab is one patch, and its top (z = 0.8) may be cut where the edges cross it (with
+// multiple_crossing_end_tolerance: capture_tolerance; by default it is moved to the apex), so only the nodes near the
+// gap count.
+TEST_F(FourRightTetsThinFeatures, closeParallelFacesWithoutSharpFeaturesMerging_onlyTheFaceWithPriorityCut)
+{
+  if (is_valid_proc_size_for_test())
+  {
+    cut_multiple_crossings_of_two_slabs(true, std::nullopt);
+    const DomainId lowerFace = patch_at(*mySlabs, onLowerFace);
+    const DomainId upperFace = patch_at(*mySlabs, onUpperFace);
+    constexpr double nearTheGap = 0.6;
+    EXPECT_LT(0u, global_num_child_nodes_on_domain(lowerFace));
+    EXPECT_EQ(0u, global_num_child_nodes_on_domain(upperFace, lowerFace, nearTheGap));
+  }
+}
+
+TEST_F(FourRightTetsThinFeatures, closeParallelFacesWithSharpFeaturesMerging_onlyTheFaceWithPriorityCut)
+{
+  if (is_valid_proc_size_for_test())
+  {
+    cut_multiple_crossings_of_two_slabs(true, 135.);
+    const DomainId lowerFace = patch_at(*mySlabs, onLowerFace);
+    const DomainId upperFace = patch_at(*mySlabs, onUpperFace);
+    EXPECT_LT(0u, global_num_child_nodes_on_domain(lowerFace));
+    EXPECT_EQ(0u, global_num_child_nodes_on_domain(upperFace, lowerFace));
+  }
 }
 
 } // namespace krino

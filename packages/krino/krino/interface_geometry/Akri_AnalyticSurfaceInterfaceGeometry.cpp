@@ -11,6 +11,7 @@
 
 #include <Akri_AnalyticSurfaceInterfaceGeometry.hpp>
 #include <Akri_SurfaceDomains.hpp>
+#include <Akri_ThinFeatureGeometry.hpp>
 #include <Akri_MeshFacetedSurface.hpp>
 #include <Akri_MultipleEdgeCrossings.hpp>
 #include <Akri_CubitJournal.hpp>
@@ -20,6 +21,7 @@
 #include <Akri_CDFEM_Support.hpp>
 #include <Akri_DiagWriter.hpp>
 #include <Akri_Edge.hpp>
+#include <Akri_EntityOrder.hpp>
 #include <Akri_ElementCutterUtils.hpp>
 #include <Akri_Element_Intersections.hpp>
 #include <Akri_MathUtil.hpp>
@@ -365,6 +367,7 @@ bool SurfaceElementCutter::interface_has_identified_sharp_features(const Interfa
 
 void SurfaceElementCutter::fill_multiple_edge_crossing_positions(const InterfaceID interface,
     const std::array<stk::math::Vector3d, 2> & edgeNodeGlobalCoords,
+    const EndsOnInterface endsOnInterface,
     std::vector<double> & positions) const
 {
   positions.clear();
@@ -373,6 +376,7 @@ void SurfaceElementCutter::fill_multiple_edge_crossing_positions(const Interface
       edgeNodeGlobalCoords[0],
       edgeNodeGlobalCoords[1],
       myEdgeCrossingTol,
+      endsOnInterface,
       positions);
 }
 
@@ -458,7 +462,8 @@ static void put_intersection_points_on_every_surface_they_are_on(const DomainInf
     const DomainsOfPoint newDomains =
         domains_with_every_surface_point_is_on(domainInfo, point.get_domains(), location, onSurfaceTol * stencilSize, surfaces);
     if (newDomains != point.get_domains())
-      intersectionPoints[i] = IntersectionPoint(point.is_owned(), point.get_nodes(), point.get_weights(), newDomains);
+      intersectionPoints[i] = IntersectionPoint(point.is_owned(), point.get_nodes(), point.get_weights(), newDomains,
+          point.domains_within());
   }
 
   // The stencil nodes, sorted, with their weights.
@@ -514,10 +519,38 @@ static void put_intersection_points_on_every_surface_they_are_on(const DomainInf
   }
 }
 
-// The multiple crossings of the surface with the mesh edges, as cutting leaves them
+// The positions (from x0) of the multiple crossings of the surface with the edge as cutting leaves them
 // (multiple_crossing_positions_to_cut, with the edge as its own extent): without the close crossings,
-// and with those near an end at that end, with the end tolerance of a surface with sharp features
-// only if they are cut and some were identified.
+// and with those near an end at that end (0 or 1), with the end tolerance of a surface with sharp
+// features only if they are cut and some were identified, or where the capture tolerance is chosen
+// (multiple_crossing_end_tolerance).
+static std::vector<double> multiple_crossing_positions_cut_on_edge(const Surface & surface,
+    const std::vector<stk::mesh::Entity> & edgeNodes,
+    const stk::math::Vector3d & x0,
+    const stk::math::Vector3d & x1,
+    const double edgeCrossingTol,
+    const CaptureTolerance & captureTolerance,
+    const std::optional<CaptureTolerance> & endTolerance,
+    std::vector<double> & crossingPositions)
+{
+  fill_multiple_segment_crossings(surface, x0, x1, edgeCrossingTol, EndsOnInterface::NONE, crossingPositions);
+  if (crossingPositions.empty()) return {};
+  // A mesh edge, its own reference.
+  const std::vector<stk::math::Vector3d> edgeCoords{x0, x1};
+  return multiple_crossing_positions_to_cut(
+      crossingPositions, CaptureStencil(edgeCoords, edgeNodes), captureTolerance, endTolerance, std::nullopt);
+}
+
+static std::optional<CaptureTolerance> multiple_crossing_end_tolerance_of_surface(const Surface & surface,
+    const CDFEM_Support & cdfemSupport)
+{
+  return multiple_crossing_end_tolerance(cdfemSupport.cuts_sharp_features() && surface.has_identified_sharp_features(),
+      cdfemSupport.get_multiple_crossing_end_tolerance(),
+      cdfemSupport.get_capture_tolerance());
+}
+
+// The multiple crossings of the surface with the mesh edges, as cutting leaves them
+// (multiple_crossing_positions_cut_on_edge), those at an end included.
 static void append_surface_multiple_edge_intersection_points(const DomainInfo & domainInfo,
     const stk::mesh::BulkData & mesh,
     const FieldRef coordsField,
@@ -525,12 +558,10 @@ static void append_surface_multiple_edge_intersection_points(const DomainInfo & 
     const InterfaceID interface,
     const Surface & surface,
     const double edgeCrossingTol,
-    const CaptureTolerance & captureTolerance,
-    const bool sharpFeaturesAreCut,
+    const CDFEM_Support & cdfemSupport,
     std::vector<IntersectionPoint> & intersectionPoints)
 {
-  const CaptureTolerance endTolerance =
-      multiple_crossing_end_tolerance(sharpFeaturesAreCut && surface.has_identified_sharp_features(), captureTolerance);
+  const std::optional<CaptureTolerance> endTolerance = multiple_crossing_end_tolerance_of_surface(surface, cdfemSupport);
   const bool intersectionPointIsOwned = true;
   const int dim = mesh.mesh_meta_data().spatial_dimension();
   std::vector<stk::mesh::Entity> intersectionPointNodes;
@@ -540,16 +571,63 @@ static void append_surface_multiple_edge_intersection_points(const DomainInfo & 
     fill_edge_nodes(edge, intersectionPointNodes);
     const stk::math::Vector3d x0 = get_vector_field(mesh, coordsField, intersectionPointNodes[0], dim);
     const stk::math::Vector3d x1 = get_vector_field(mesh, coordsField, intersectionPointNodes[1], dim);
-    fill_multiple_segment_crossings(surface, x0, x1, edgeCrossingTol, crossingPositions);
-    if (crossingPositions.empty()) continue;
-    for (const double position :
-        multiple_crossing_positions_to_cut(crossingPositions, x0, x1, captureTolerance, endTolerance, std::nullopt))
+    for (const double position : multiple_crossing_positions_cut_on_edge(
+             surface, intersectionPointNodes, x0, x1, edgeCrossingTol, cdfemSupport.get_capture_tolerance(), endTolerance, crossingPositions))
       intersectionPoints.emplace_back(intersectionPointIsOwned,
           intersectionPointNodes,
           std::vector<double>{1. - position, position},
           patch_of_point_on_surface(domainInfo, interface.first_ls(), surface, (1. - position) * x0 + position * x1));
   }
 }
+
+// The multiple crossings of the surface with the mesh edges that cutting would cut inside the edges
+// (multiple_crossing_positions_cut_on_edge, without those at an end, which cutting puts at that end),
+// as points to snap to and capture, labeled and filtered as the single crossings are
+// (append_surface_edge_intersection_points).  A node snapped to one is on the surface where cutting
+// would otherwise have cut it, so the thin layer it bounds is captured by moving mesh nodes instead of
+// by cutting close to them.
+static void append_surface_multiple_edge_intersection_points_inside_edges(const DomainInfo & domainInfo,
+    const stk::mesh::BulkData & mesh,
+    const FieldRef coordsField,
+    const std::vector<Edge> & edgesToIntersect,
+    const InterfaceID interface,
+    const Surface & surface,
+    const double edgeCrossingTol,
+    const CDFEM_Support & cdfemSupport,
+    const IntersectionPointFilter & intersectionPointFilter,
+    std::vector<IntersectionPoint> & intersectionPoints)
+{
+  const std::optional<CaptureTolerance> endTolerance = multiple_crossing_end_tolerance_of_surface(surface, cdfemSupport);
+  const bool intersectionPointIsOwned = true;
+  const int dim = mesh.mesh_meta_data().spatial_dimension();
+  const bool isPatchOfEachCrossing = faceted_surface_with_domains(surface, domainInfo.spatial_dimension()) != nullptr;
+  std::vector<int> intersectionPointSortedDomains;
+  interface.fill_sorted_domains(intersectionPointSortedDomains);
+  const DomainsOfPoint surfaceDomains = isPatchOfEachCrossing ?
+      DomainsOfPoint() :
+      domains_of_point_from_sorted_surfaces_with_repeats(domainInfo, intersectionPointSortedDomains);
+  std::vector<stk::mesh::Entity> intersectionPointNodes;
+  std::vector<double> crossingPositions;
+  for (auto & edge : edgesToIntersect)
+  {
+    fill_edge_nodes(edge, intersectionPointNodes);
+    if (!isPatchOfEachCrossing && !intersectionPointFilter(intersectionPointNodes, surfaceDomains)) continue;
+    const stk::math::Vector3d x0 = get_vector_field(mesh, coordsField, intersectionPointNodes[0], dim);
+    const stk::math::Vector3d x1 = get_vector_field(mesh, coordsField, intersectionPointNodes[1], dim);
+    for (const double position : multiple_crossing_positions_cut_on_edge(
+             surface, intersectionPointNodes, x0, x1, edgeCrossingTol, cdfemSupport.get_capture_tolerance(), endTolerance, crossingPositions))
+    {
+      if (position <= 0. || position >= 1.) continue;
+      const DomainsOfPoint domains = isPatchOfEachCrossing ?
+          patch_of_point_on_surface(domainInfo, interface.first_ls(), surface, (1. - position) * x0 + position * x1) :
+          surfaceDomains;
+      if (isPatchOfEachCrossing && !intersectionPointFilter(intersectionPointNodes, domains)) continue;
+      intersectionPoints.emplace_back(
+          intersectionPointIsOwned, intersectionPointNodes, std::vector<double>{1. - position, position}, domains);
+    }
+  }
+}
+
 
 FieldRef AnalyticSurfaceInterfaceGeometry::get_coordinates_field(const stk::mesh::BulkData & mesh) const
 {
@@ -581,12 +659,41 @@ void AnalyticSurfaceInterfaceGeometry::set_elements_to_intersect_and_prepare_to_
   myElementsToIntersect = elementsToIntersect;
 
   BoundingBox nodeBbox = compute_nodal_bbox(mesh, myActivePart, get_coordinates_field(mesh));
+  // The thin-feature rules ask about geometry within the capture tolerance of the points, beyond the closest.
+  const std::optional<double> thinFeatureSearchDistance = myCdfemSupport.does_merge_thin_features() ?
+      myCdfemSupport.get_capture_tolerance().farthest_distance_near_geometry_in_mesh(mesh) :
+      std::nullopt;
   for (auto && surface : mySurfaces)
   {
     Surface * nonConstSurface = const_cast<Surface*>(surface);
+    if (auto * faceted = dynamic_cast<MeshFacetedSurface *>(nonConstSurface))
+      faceted->set_minimum_query_padding(thinFeatureSearchDistance.value_or(0.));
     nonConstSurface->prepare_to_compute(myTime, nodeBbox, 0.); // Setup including communication of facets that are within this processors narrow band
   }
   prepare_domain_info(mesh.mesh_meta_data().spatial_dimension());
+}
+
+std::optional<GeometryOfDomains> AnalyticSurfaceInterfaceGeometry::geometry_of_point(const DomainsOfPoint & domains,
+    const stk::math::Vector3d & x,
+    const double searchDistance) const
+{
+  return geometry_of_point_on_surfaces(mySurfaces, get_domain_info(), domains, x, searchDistance);
+}
+
+std::optional<GeometryOfDomains> AnalyticSurfaceInterfaceGeometry::nearest_geometry_with_priority_over(
+    const DomainsOfPoint & pointDomains,
+    const stk::math::Vector3d & x,
+    const double searchDistance) const
+{
+  return krino::nearest_geometry_with_priority_over(mySurfaces, get_domain_info(), pointDomains, x, searchDistance);
+}
+
+std::optional<GeometryOfDomains> AnalyticSurfaceInterfaceGeometry::nearest_geometry_of_domains(
+    const std::function<bool(DomainId)> & isIncluded,
+    const stk::math::Vector3d & x,
+    const double searchDistance) const
+{
+  return krino::nearest_geometry_of_domains(mySurfaces, get_domain_info(), isIncluded, x, searchDistance);
 }
 
 DomainInfo AnalyticSurfaceInterfaceGeometry::build_domain_info(const unsigned spatialDim) const
@@ -885,8 +992,7 @@ std::vector<IntersectionPoint> AnalyticSurfaceInterfaceGeometry::get_all_edge_in
         interface,
         *mySurfaces[i],
         myEdgeCrossingTol,
-        myCdfemSupport.get_capture_tolerance(),
-        myCdfemSupport.cuts_sharp_features(),
+        myCdfemSupport,
         intersectionPoints);
   }
   return intersectionPoints;
@@ -954,6 +1060,10 @@ void AnalyticSurfaceInterfaceGeometry::append_element_intersection_points(const 
     if (i==0 || mySurfaceElementSelectors[i] != mySurfaceElementSelectors[i-1])
       edgesToIntersect = get_edges_of_selected_elements(mesh, mySurfaceElementSelectors[i], myElementsToIntersect);
     append_surface_edge_intersection_points(get_domain_info(), mesh, coordsField, edgesToIntersect, interface, *mySurfaces[i], myEdgeCrossingTol, intersectionPointFilter, intersectionPoints);
+    if (myCdfemSupport.does_snap_to_multiple_crossings())
+      append_surface_multiple_edge_intersection_points_inside_edges(get_domain_info(), mesh, coordsField,
+          edgesToIntersect, interface, *mySurfaces[i], myEdgeCrossingTol, myCdfemSupport, intersectionPointFilter,
+          intersectionPoints);
   }
 
   append_intersection_points_from_within_elements_and_owned_faces(parametricElemLibrary,
@@ -1011,11 +1121,12 @@ void fill_multiple_segment_crossings(const Surface & surface,
     const stk::math::Vector3d & x0,
     const stk::math::Vector3d & x1,
     const double edgeCrossingTol,
+    const EndsOnInterface endsOnInterface,
     std::vector<double> & crossingPositions)
 {
-  // Every element sharing the edge must get the same crossings, whatever the order of its ends.
-  const bool reversed =
-      std::lexicographical_compare(x1.data(), x1.data() + 3, x0.data(), x0.data() + 3);
+  // Every element sharing the edge must get the same crossings, whatever the order of its ends: they are found from the
+  // end with the smaller coordinates (less_by_coordinates_because_it_impacts_structure).
+  const bool reversed = less_by_coordinates_because_it_impacts_structure(x1, x0);
   const stk::math::Vector3d & xBegin = reversed ? x1 : x0;
   const stk::math::Vector3d & xEnd = reversed ? x0 : x1;
 
@@ -1043,7 +1154,8 @@ void fill_multiple_segment_crossings(const Surface & surface,
     if (intervalSigns[i - 1] * intervalSigns[i] < 0)
       crossingPositions.push_back(candidatePositions[i]);
 
-  const size_t numCrossingsShownBySigns = (sign_at(0.) * sign_at(1.) < 0) ? 1 : 0;
+  // An end on the surface by its domains has no side: its sign shows nothing.
+  const size_t numCrossingsShownBySigns = (endsOnInterface == EndsOnInterface::NONE && sign_at(0.) * sign_at(1.) < 0) ? 1 : 0;
   if (crossingPositions.size() <= numCrossingsShownBySigns)
   {
     crossingPositions.clear();
@@ -1072,6 +1184,7 @@ static bool element_has_multiple_edge_crossings(const stk::topology topology,
         elemNodeCoords[edgeNodeOrdinals[0]],
         elemNodeCoords[edgeNodeOrdinals[1]],
         edgeCrossingTol,
+        EndsOnInterface::NONE,
         crossingPositions);
     if (!crossingPositions.empty()) return true;
   }

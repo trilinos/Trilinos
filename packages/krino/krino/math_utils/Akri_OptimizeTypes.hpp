@@ -39,6 +39,9 @@ namespace OptimizationDefaults {
   inline const unsigned maxIter = 200;
   inline const unsigned maxLevelsBFGS = 10;
   inline const bool doOutput = false;
+  // A tolerance of 0 disables stopping on a stalled objective.
+  inline const double objectiveStallTol = 0.0;
+  inline const unsigned objectiveStallWindow = 10;
 }
 
 struct SolverConfig

@@ -124,6 +124,18 @@ Startup::Startup(int argc, char ** argv)
     my_flag_exit_early = true;
   }
 
+  if (parsedOptions.count("input_help")) {
+    myInputHelpKeyword = parsedOptions["input_help"].as<std::string>();
+    my_flag_exit_early = true;
+  }
+
+  if (parsedOptions.count("input_reference")) {
+    myInputReferenceFormat = parsedOptions["input_reference"].as<std::string>();
+    my_flag_exit_early = true;
+  }
+
+  myCheckInputOnly = parsedOptions.count("check_input") > 0;
+
   if (parsedOptions.count("version")) {
     if (0 == stk::EnvData::parallel_rank())
     {
@@ -210,7 +222,10 @@ void Startup::setup_commandline_options()
     ("output-log,o", "Output log file path, one of : 'cout', 'cerr', or a file path", stk::DefaultValue<std::string>(""))
     ("aprepro,a", "Process (on) or don't process (off) input with aprepro. Default=on.", stk::ImplicitValue<std::string>("on"))
     ("define,D", "Define symbols for use in aprepro processing of input file", stk::ValueType<std::string>())
-    ("pout", "use separate output log file for each MPI process");
+    ("pout", "use separate output log file for each MPI process")
+    ("input_help", "Describe the keywords of the input, or of one keyword (by name or path, e.g. cdfem_options), as annotated YAML", stk::ImplicitValue<std::string>(""))
+    ("input_reference", "Write the reference of the input as yaml (data) or rst (for the manual)", stk::ValueType<std::string>())
+    ("check_input", "Check the input file (-i) against the input reference, report what is wrong, and stop");
 
   for (auto && writer : sierra::Diag::getWriterRegistry())
   {

@@ -15,7 +15,7 @@
 #include <Akri_AnalyticSurf.hpp>
 #include <Akri_BoundingBox.hpp>
 #include <Akri_UnitTestUtils.hpp>
-#include <krino/mesh_utils/Akri_AllReduce.hpp>
+#include <krino/parallel_utils/Akri_AllReduce.hpp>
 
 #include <vector>
 

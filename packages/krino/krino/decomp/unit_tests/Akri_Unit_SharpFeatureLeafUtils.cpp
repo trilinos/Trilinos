@@ -21,7 +21,7 @@ namespace krino
 namespace
 {
 // A tet face as its own mesh entity, so only the weights matter.
-const TetFaceInMeshEntity unitFace{{{0., 0., 0.}, {1., 0., 0.}, {0., 1., 0.}}, std::nullopt};
+const TetFaceInMeshEntity unitFace{{{{0., 0., 0.}, {1., 0., 0.}, {0., 1., 0.}}, {}}, std::nullopt};
 }
 
 TEST(SharpFeatureLeafUtils, simplexWeights_firstIsOneMinusTheOthers)
@@ -45,6 +45,49 @@ TEST(SharpFeatureLeafUtils, entityOfWeights_dropsWeightsWithinToleranceAndScales
   fill_entity_of_weights_above_tolerance({1.e-11, 1., 1.e-11}, 1.e-10, ordinals, weights);
   EXPECT_EQ((std::vector<int>{1}), ordinals);
   EXPECT_EQ((std::vector<double>{1.}), weights);
+}
+
+// A point on an edge of a nearly degenerate triangle (7e-10 high, as two coincident features 7e-10 apart make): the
+// leaf's weight of the far node is wrong by more than the weight tolerance (3e-10, a roundoff distance over the height),
+// but by its distance the point is on the edge, for any order of the nodes.
+TEST(SharpFeatureLeafUtils, entityOfPointOnLeaf_onEdgeOfNearlyDegenerateTriangle_isTheEdgeForAnyNodeOrder)
+{
+  const stk::math::Vector3d a(0., 0., 0.), b(1., 0., 0.), c(0.3, 7.e-10, 0.);
+  const stk::math::Vector3d x = 0.72 * a + 0.28 * b;
+  const double weightTol = 1.e-10;
+  const double distanceTol = 1.e-10 * 1.;
+  std::vector<int> ordinals;
+  std::vector<double> weights;
+  fill_entity_of_point_on_leaf({a, b, c}, {0.72, 0.28 - 3.e-10, 3.e-10}, x, weightTol, distanceTol, ordinals, weights);
+  EXPECT_EQ((std::vector<int>{0, 1}), ordinals);
+  ASSERT_EQ(2u, weights.size());
+  EXPECT_NEAR(0.72, weights[0], 1.e-14);
+  EXPECT_NEAR(0.28, weights[1], 1.e-14);
+
+  fill_entity_of_point_on_leaf({c, b, a}, {3.e-10, 0.28 - 3.e-10, 0.72}, x, weightTol, distanceTol, ordinals, weights);
+  EXPECT_EQ((std::vector<int>{1, 2}), ordinals);
+  ASSERT_EQ(2u, weights.size());
+  EXPECT_NEAR(0.28, weights[0], 1.e-14);
+  EXPECT_NEAR(0.72, weights[1], 1.e-14);
+}
+
+// In an ordinary triangle, a point inside stays inside, and one within the weight tolerance of an edge is on it; inside
+// a tet, the point keeps every node.
+TEST(SharpFeatureLeafUtils, entityOfPointOnLeaf_ordinaryTriangleOrTet_asByWeights)
+{
+  const stk::math::Vector3d a(0., 0., 0.), b(1., 0., 0.), c(0., 1., 0.);
+  std::vector<int> ordinals;
+  std::vector<double> weights;
+  fill_entity_of_point_on_leaf({a, b, c}, {0.5, 0.25, 0.25}, 0.25 * b + 0.25 * c, 1.e-10, 1.e-10, ordinals, weights);
+  EXPECT_EQ((std::vector<int>{0, 1, 2}), ordinals);
+  fill_entity_of_point_on_leaf({a, b, c}, {0.5, 0.5, 1.e-12}, 0.5 * b + 1.e-12 * c, 1.e-10, 1.e-10, ordinals, weights);
+  EXPECT_EQ((std::vector<int>{0, 1}), ordinals);
+
+  // Inside a tet: all four nodes, with the leaf's weights (none dropped).
+  const stk::math::Vector3d d(0., 0., 1.);
+  fill_entity_of_point_on_leaf({a, b, c, d}, {0.25, 0.25, 0.25, 0.25}, 0.25 * (a + b + c + d), 1.e-10, 1.e-10, ordinals, weights);
+  EXPECT_EQ((std::vector<int>{0, 1, 2, 3}), ordinals);
+  EXPECT_EQ((std::vector<double>{0.25, 0.25, 0.25, 0.25}), weights);
 }
 
 TEST(SharpFeatureLeafUtils, locateCrossingOnTetFace_insideNearEdgeOrNearNode)
@@ -72,8 +115,8 @@ TEST(SharpFeatureLeafUtils, locateCrossingOnTetFace_captureLengthScaleSameDistan
 {
   const CaptureTolerance lengthTolerance = CaptureTolerance::relative_to_length_scale(0.01, 1.);
   const CaptureTolerance relativeTolerance = CaptureTolerance::relative(0.01);
-  const TetFaceInMeshEntity smallFace{{{0., 0., 0.}, {0.1, 0., 0.}, {0., 0.1, 0.}}, std::nullopt};
-  const TetFaceInMeshEntity largeFace{{{0., 0., 0.}, {10., 0., 0.}, {0., 10., 0.}}, std::nullopt};
+  const TetFaceInMeshEntity smallFace{{{{0., 0., 0.}, {0.1, 0., 0.}, {0., 0.1, 0.}}, {}}, std::nullopt};
+  const TetFaceInMeshEntity largeFace{{{{0., 0., 0.}, {10., 0., 0.}, {0., 10., 0.}}, {}}, std::nullopt};
   const stk::math::Vector3d nearEdge12OfSmall(0.45, 0.45, 0.);
   const stk::math::Vector3d nearEdge12OfLarge(0.4975, 0.4975, 0.);
 

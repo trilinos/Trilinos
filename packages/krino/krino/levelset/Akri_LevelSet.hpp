@@ -166,6 +166,9 @@ public:
   void perform_initial_redistance(const bool flag) {
     my_perform_initial_redistance = flag;
   }
+  double get_ic_offset() const { return my_ic_offset; }
+  double get_ic_scale() const { return my_ic_scale; }
+  bool does_perform_initial_redistance() const { return my_perform_initial_redistance; }
 
   void set_keep_IC_surfaces() { my_keep_IC_surfaces = true; }
   bool get_keep_IC_surfaces() const { return my_keep_IC_surfaces; }

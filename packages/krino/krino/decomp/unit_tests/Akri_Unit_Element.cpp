@@ -19,6 +19,7 @@
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_CreateInterfaceGeometry.hpp>
 #include <Akri_LevelSetInterfaceGeometry.hpp>
+#include <Akri_MultipleCrossingSettings.hpp>
 #include <Akri_ParametricElementLibrary.hpp>
 #include <Akri_MeshConnectivity.hpp>
 #include <Akri_TopologyData.hpp>
@@ -178,7 +179,7 @@ TEST_F(Mesh_Element_Tri3_One_LS, All_Nodes_Positive)
   const std::vector<double> node_LS_values(3, 1.);
 
   generate_mesh_element_and_cutter(node_LS_values);
-  krino_mesh.determine_node_signs(iface);
+  krino_mesh.determine_node_signs(iface, multiple_crossing_settings(CDFEM_Support::get(stk_meta()), *interfaceGeometry));
 
   Mesh_Element & mesh_elem = get_mesh_element();
   EXPECT_FALSE(mesh_elem.have_interface());
@@ -197,7 +198,7 @@ TEST_F(Mesh_Element_Tri3_One_LS, All_Nodes_Negative)
   const std::vector<double> node_LS_values(3, -1.);
 
   generate_mesh_element_and_cutter(node_LS_values);
-  krino_mesh.determine_node_signs(iface);
+  krino_mesh.determine_node_signs(iface, multiple_crossing_settings(CDFEM_Support::get(stk_meta()), *interfaceGeometry));
 
   Mesh_Element & mesh_elem = get_mesh_element();
   EXPECT_FALSE(mesh_elem.have_interface());
@@ -219,7 +220,7 @@ TEST_F(Mesh_Element_Tri3_One_LS, Node0_Pos_Node1_2_Neg)
   node_LS_values[2] = -0.5;
 
   generate_mesh_element_and_cutter(node_LS_values);
-  krino_mesh.determine_node_signs(iface);
+  krino_mesh.determine_node_signs(iface, multiple_crossing_settings(CDFEM_Support::get(stk_meta()), *interfaceGeometry));
 
   Mesh_Element & mesh_elem = get_mesh_element();
   EXPECT_TRUE(mesh_elem.have_interface());
@@ -246,7 +247,7 @@ TEST_F(Mesh_Element_Tri3_One_LS, Node0_Snapped_Node1_2_Pos)
   node_LS_values[2] = 1.;
 
   generate_mesh_element_and_cutter(node_LS_values);
-  krino_mesh.determine_node_signs(iface);
+  krino_mesh.determine_node_signs(iface, multiple_crossing_settings(CDFEM_Support::get(stk_meta()), *interfaceGeometry));
 
   Mesh_Element & mesh_elem = get_mesh_element();
   EXPECT_FALSE(mesh_elem.have_interface());
@@ -268,7 +269,7 @@ TEST_F(Mesh_Element_Tri3_One_LS, Node0_Snapped_Node1_2_Neg)
   node_LS_values[2] = -1.;
 
   generate_mesh_element_and_cutter(node_LS_values);
-  krino_mesh.determine_node_signs(iface);
+  krino_mesh.determine_node_signs(iface, multiple_crossing_settings(CDFEM_Support::get(stk_meta()), *interfaceGeometry));
 
   Mesh_Element & mesh_elem = get_mesh_element();
   EXPECT_TRUE(mesh_elem.have_interface());
@@ -298,7 +299,7 @@ TEST_F(Mesh_Element_Tri3_One_LS, Node0_Snapped_Node1_Pos_Node_2_Neg)
   node_LS_values[2] = -(1/0.60835170352974499152765019971412 - 1.);
 
   generate_mesh_element_and_cutter(node_LS_values);
-  krino_mesh.determine_node_signs(iface);
+  krino_mesh.determine_node_signs(iface, multiple_crossing_settings(CDFEM_Support::get(stk_meta()), *interfaceGeometry));
 
   Mesh_Element & mesh_elem = get_mesh_element();
   EXPECT_TRUE(mesh_elem.have_interface());
@@ -325,7 +326,7 @@ TEST_F(Mesh_Element_Tri3_One_LS, Node0_1_Snapped_Node2_Pos)
   node_LS_values[2] = 1.;
 
   generate_mesh_element_and_cutter(node_LS_values);
-  krino_mesh.determine_node_signs(iface);
+  krino_mesh.determine_node_signs(iface, multiple_crossing_settings(CDFEM_Support::get(stk_meta()), *interfaceGeometry));
 
   Mesh_Element & mesh_elem = get_mesh_element();
   EXPECT_FALSE(mesh_elem.have_interface());
@@ -347,7 +348,7 @@ TEST_F(Mesh_Element_Tri3_One_LS, Node0_1_Snapped_Node2_Neg)
   node_LS_values[2] = -1.;
 
   generate_mesh_element_and_cutter(node_LS_values);
-  krino_mesh.determine_node_signs(iface);
+  krino_mesh.determine_node_signs(iface, multiple_crossing_settings(CDFEM_Support::get(stk_meta()), *interfaceGeometry));
 
   Mesh_Element & mesh_elem = get_mesh_element();
   EXPECT_TRUE(mesh_elem.have_interface());
@@ -449,7 +450,7 @@ TEST_F(Mesh_Element_Tri3_Three_LS, One_Interface)
   const std::array<stk::math::Vector3d,2> edge1{node1_coords, node2_coords};
   const std::array<stk::math::Vector3d,2> edge2{node2_coords, node0_coords};
 
-  krino_mesh.determine_node_signs(iface01);
+  krino_mesh.determine_node_signs(iface01, multiple_crossing_settings(CDFEM_Support::get(stk_meta()), *interfaceGeometry));
 
   if (mesh_elem.have_interface(iface01))
   {
@@ -458,14 +459,14 @@ TEST_F(Mesh_Element_Tri3_Three_LS, One_Interface)
     EXPECT_EQ(+1, mesh_nodes[2]->get_node_sign());
   }
 
-  krino_mesh.determine_node_signs(iface02);
+  krino_mesh.determine_node_signs(iface02, multiple_crossing_settings(CDFEM_Support::get(stk_meta()), *interfaceGeometry));
 
   EXPECT_TRUE(mesh_elem.have_interface(iface02));
   EXPECT_EQ(+1, mesh_nodes[0]->get_node_sign());
   EXPECT_EQ(+1, mesh_nodes[1]->get_node_sign());
   EXPECT_EQ(-1, mesh_nodes[2]->get_node_sign());
 
-  krino_mesh.determine_node_signs(iface12);
+  krino_mesh.determine_node_signs(iface12, multiple_crossing_settings(CDFEM_Support::get(stk_meta()), *interfaceGeometry));
 
   if (mesh_elem.have_interface(iface12))
   {
@@ -530,7 +531,7 @@ TEST_F(Mesh_Element_Tri3_Three_LS, Handle_Hanging_Child)
   const std::array<stk::math::Vector3d,2> edge1{node1_coords, node2_coords};
   const std::array<stk::math::Vector3d,2> edge2{node2_coords, node0_coords};
 
-  krino_mesh.determine_node_signs(iface01);
+  krino_mesh.determine_node_signs(iface01, multiple_crossing_settings(CDFEM_Support::get(stk_meta()), *interfaceGeometry));
 
   if (mesh_elem.have_interface(iface01))
   {
@@ -539,7 +540,7 @@ TEST_F(Mesh_Element_Tri3_Three_LS, Handle_Hanging_Child)
     EXPECT_EQ(+1, mesh_nodes[2]->get_node_sign());
   }
 
-  krino_mesh.determine_node_signs(iface02);
+  krino_mesh.determine_node_signs(iface02, multiple_crossing_settings(CDFEM_Support::get(stk_meta()), *interfaceGeometry));
 
   if (mesh_elem.have_interface(iface02))
   {
@@ -548,7 +549,7 @@ TEST_F(Mesh_Element_Tri3_Three_LS, Handle_Hanging_Child)
     EXPECT_EQ(+1, mesh_nodes[2]->get_node_sign());
   };
 
-  krino_mesh.determine_node_signs(iface12);
+  krino_mesh.determine_node_signs(iface12, multiple_crossing_settings(CDFEM_Support::get(stk_meta()), *interfaceGeometry));
 
   EXPECT_TRUE(mesh_elem.have_interface(iface12));
   EXPECT_EQ(-1, mesh_nodes[0]->get_node_sign());
@@ -618,7 +619,7 @@ TEST_F(Mesh_Element_Tri3_Three_LS, Zero_Crossings_For_Phases_Present_Bug)
   const std::array<stk::math::Vector3d,2> edge1{node1_coords, node2_coords};
   const std::array<stk::math::Vector3d,2> edge2{node2_coords, node0_coords};
 
-  krino_mesh.determine_node_signs(iface01);
+  krino_mesh.determine_node_signs(iface01, multiple_crossing_settings(CDFEM_Support::get(stk_meta()), *interfaceGeometry));
 
   EXPECT_ANY_THROW(mesh_elem.interface_crossing_position(iface01, edge0));
   EXPECT_ANY_THROW(mesh_elem.interface_crossing_position(iface01, edge1));
@@ -687,7 +688,7 @@ protected:
     const auto permutedGoldNodeRankHiToLow = permute(goldNodeRankHiToLo, permutation);
 
     generate_mesh_element_and_cutter(permutedNodeLsValues);
-    krino_mesh.determine_node_signs(iface);
+    krino_mesh.determine_node_signs(iface, multiple_crossing_settings(CDFEM_Support::get(stk_meta()), *interfaceGeometry));
 
     EXPECT_TRUE(get_mesh_element().have_interface());
 

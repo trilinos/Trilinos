@@ -6,8 +6,8 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-#ifndef KRINO_KRINO_GEOMETRY_AKRI_RENDEZVOUSBYKEY_HPP_
-#define KRINO_KRINO_GEOMETRY_AKRI_RENDEZVOUSBYKEY_HPP_
+#ifndef KRINO_KRINO_PARALLEL_UTILS_AKRI_RENDEZVOUSBYKEY_HPP_
+#define KRINO_KRINO_PARALLEL_UTILS_AKRI_RENDEZVOUSBYKEY_HPP_
 
 #include <array>
 #include <cstddef>
@@ -240,4 +240,4 @@ std::vector<std::vector<VALUE>> send_to_local_indices(
 
 } // namespace krino
 
-#endif /* KRINO_KRINO_GEOMETRY_AKRI_RENDEZVOUSBYKEY_HPP_ */
+#endif /* KRINO_KRINO_PARALLEL_UTILS_AKRI_RENDEZVOUSBYKEY_HPP_ */

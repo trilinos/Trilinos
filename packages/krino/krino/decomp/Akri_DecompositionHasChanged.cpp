@@ -55,7 +55,39 @@ static std::array<stk::math::Vector3d, 2> mesh_edge_coordinates(
   return {{get_vector_field(mesh, coordsField, node0, dim), get_vector_field(mesh, coordsField, node1, dim)}};
 }
 
-static bool any_node_of_edge_including_children_is_on_interface(const stk::mesh::BulkData & mesh,
+// The nodes of the mesh edge of the crossing, its ends and the child nodes on it, at the same place as the crossing
+// along the edge, within the capture tolerance (the edge is its own reference): those that can represent it.
+static void fill_edge_nodes_at_same_place_as_crossing(const stk::mesh::BulkData & mesh,
+    const CaptureTolerance & tolerance,
+    const ParentsToChildMapper & parentToChildMapper,
+    const EdgeIntersection & edgeCrossing,
+    std::vector<stk::mesh::Entity> & nodesAtSamePlace)
+{
+  std::vector<stk::mesh::Entity> parentEdgeNodes;
+  std::vector<double> parentEdgeNodePositions;
+  fill_edge_nodes_and_positions(mesh, edgeCrossing.nodes[0], edgeCrossing.nodes[1], parentToChildMapper, parentEdgeNodes, parentEdgeNodePositions);
+
+  const double crossingPosition = edgeCrossing.crossingLocation;
+  const std::array<stk::math::Vector3d, 2> edgeCoords = mesh_edge_coordinates(mesh, edgeCrossing.nodes[0], edgeCrossing.nodes[1]);
+  const std::vector<stk::math::Vector3d> edgeSimplex{edgeCoords[0], edgeCoords[1]};
+  const std::vector<stk::mesh::Entity> edgeSimplexNodes{edgeCrossing.nodes[0], edgeCrossing.nodes[1]};
+  nodesAtSamePlace.clear();
+  for (size_t iNode=0; iNode<parentEdgeNodes.size(); ++iNode)
+    if (tolerance.are_at_same_place_in_simplex(CaptureStencil(edgeSimplex, edgeSimplexNodes),
+            {1. - parentEdgeNodePositions[iNode], parentEdgeNodePositions[iNode]},
+            {1. - crossingPosition, crossingPosition},
+            std::nullopt))
+      nodesAtSamePlace.push_back(parentEdgeNodes[iNode]);
+}
+
+// A crossing of a mesh edge has a node of the edge (an end or a child node) on its interface.  Where on the edge is
+// checked from the other side, by every interface node being within the capture tolerance of a crossing
+// (interface_nodes_have_matching_edge_crossing).  Not by the decomposition's decision of where the crossing goes
+// (captured by an end or cut), which changes with roundoff at the threshold of capture: a crossing the decomposition
+// cut needs no new decomposition when it moves to within the tolerance of an end.  Nor by the crossing being within the
+// tolerance of the node: the node of a crossing of a surface can be farther, where a sharp-feature point or merging
+// put it.
+static bool edge_crossing_has_interface_node_on_its_edge(const stk::mesh::BulkData & mesh,
     const Phase_Support & phaseSupport,
     const std::vector<Surface_Identifier> & surfaceIDs,
     const ParentsToChildMapper & parentToChildMapper,
@@ -69,50 +101,18 @@ static bool any_node_of_edge_including_children_is_on_interface(const stk::mesh:
   return false;
 }
 
-static bool edge_crossings_have_matching_interface_node(const stk::mesh::BulkData & mesh,
-    const Phase_Support & phaseSupport,
-    const std::vector<Surface_Identifier> & surfaceIDs,
-    const ParentsToChildMapper & parentToChildMapper,
-    const EdgeIntersection & edgeCrossing,
-    const CaptureTolerance & tolerance)
-{
-  const auto & edgeNodes = edgeCrossing.nodes;
-  const auto & crossingInterface = edgeCrossing.interface;
-  const double crossingPosition = edgeCrossing.crossingLocation;
-  // The crossing is on a mesh edge, its own reference.
-  const std::optional<int> capturedEnd = tolerance.captured_end_of_edge_in_mesh_entity(
-      mesh_edge_coordinates(mesh, edgeNodes[0], edgeNodes[1]), crossingPosition, std::nullopt);
-  if (capturedEnd == 0)
-  {
-    if (!node_is_on_interface(mesh, phaseSupport, surfaceIDs, edgeNodes[0], crossingInterface))
-      return false;
-  }
-  else if (capturedEnd == 1)
-  {
-    if (!node_is_on_interface(mesh, phaseSupport, surfaceIDs, edgeNodes[1], crossingInterface))
-      return false;
-  }
-  else if (!any_node_of_edge_including_children_is_on_interface(mesh, phaseSupport, surfaceIDs, parentToChildMapper, edgeCrossing))
-  {
-    return false;
-  }
-  return true;
-}
-
 static bool edges_with_crossings_have_matching_interface_nodes(const stk::mesh::BulkData & mesh,
     const DomainInfo & domainInfo,
-    const CDFEM_Support & cdfemSupport,
     const Phase_Support & phaseSupport,
     const std::vector<Surface_Identifier> & surfaceIDs,
     const ParentsToChildMapper & parentToChildMapper,
     const std::vector<IntersectionPoint> & edgeIntersections)
 {
-  const CaptureTolerance & tolerance = cdfemSupport.get_capture_tolerance();
   bool edgesWithCrossingHaveMatchingInterfaceNodes = true;
   for (auto && edgeIntersection : edgeIntersections)
   {
     const EdgeIntersection edge(domainInfo, edgeIntersection);
-    if (!edge_crossings_have_matching_interface_node(mesh, phaseSupport, surfaceIDs, parentToChildMapper, edge, tolerance))
+    if (!edge_crossing_has_interface_node_on_its_edge(mesh, phaseSupport, surfaceIDs, parentToChildMapper, edge))
     {
       edgesWithCrossingHaveMatchingInterfaceNodes = false;
       break;
@@ -127,31 +127,15 @@ static std::map<stk::mesh::Entity, std::set<InterfaceID>> build_nodes_to_interfa
     const std::vector<IntersectionPoint> & edgeIntersections,
     const ParentsToChildMapper & parentToChildMapper)
 {
-
   const CaptureTolerance & tolerance = cdfemSupport.get_capture_tolerance();
-  std::vector<stk::mesh::Entity> parentEdgeNodes;
-  std::vector<double> parentEdgeNodePositions;
-
+  std::vector<stk::mesh::Entity> nodesAtSamePlace;
   std::map<stk::mesh::Entity, std::set<InterfaceID>> nodesToInterfacesWithinTolerance;
   for (auto && edgeIntersection : edgeIntersections)
   {
     const EdgeIntersection edgeCrossing(domainInfo, edgeIntersection);
-    const auto & crossingInterface = edgeCrossing.interface;
-    const double crossingPosition = edgeCrossing.crossingLocation;
-
-    parentEdgeNodes.clear();
-    parentEdgeNodePositions.clear();
-    fill_edge_nodes_and_positions(mesh, edgeCrossing.nodes[0], edgeCrossing.nodes[1], parentToChildMapper, parentEdgeNodes, parentEdgeNodePositions);
-
-    // Positions along the parent mesh edge, its own reference.
-    const std::array<stk::math::Vector3d, 2> edgeCoords = mesh_edge_coordinates(mesh, edgeCrossing.nodes[0], edgeCrossing.nodes[1]);
-    const std::vector<stk::math::Vector3d> edgeSimplex{edgeCoords[0], edgeCoords[1]};
-    for (size_t iNode=0; iNode<parentEdgeNodes.size(); ++iNode)
-      if (tolerance.are_at_same_place_in_simplex(edgeSimplex,
-              {1. - parentEdgeNodePositions[iNode], parentEdgeNodePositions[iNode]},
-              {1. - crossingPosition, crossingPosition},
-              std::nullopt))
-        nodesToInterfacesWithinTolerance[parentEdgeNodes[iNode]].insert(crossingInterface);
+    fill_edge_nodes_at_same_place_as_crossing(mesh, tolerance, parentToChildMapper, edgeCrossing, nodesAtSamePlace);
+    for (auto node : nodesAtSamePlace)
+      nodesToInterfacesWithinTolerance[node].insert(edgeCrossing.interface);
   }
   return nodesToInterfacesWithinTolerance;
 }
@@ -215,7 +199,7 @@ static bool node_is_on_sharp_featured_interface_of_its_phase(const stk::mesh::Bu
     if (!is_node_with_phase_on_interface(mesh, phaseSupport, surfaceIDs, node, nodePhase, interface))
       continue;
     const std::optional<double> distance = interfaceGeometry.distance_from_sharp_featured_interface(mesh, node, interface);
-    if (distance && tolerance.is_within_tolerance_at_node(*distance, nodeCoords, neighborCoords))
+    if (distance && tolerance.is_within_tolerance_at_node(*distance, nodeCoords, neighborCoords, node))
       return true;
   }
   return false;
@@ -335,7 +319,7 @@ static bool snap_displacements_at_node_are_small_compared_to_parent_edges(const 
   const stk::math::Vector3d nodeCoords(coordsData.entity_values(node), dim);
   // Small compared to every edge at the node: within the tolerance at the node, of its shortest edge.
   const std::vector<stk::math::Vector3d> neighborCoords = coordinates_of_neighbor_nodes(mesh, parentElementSelector, node);
-  return neighborCoords.empty() || tolerance.is_within_tolerance_at_node(snapDisplacementLength, nodeCoords, neighborCoords);
+  return neighborCoords.empty() || tolerance.is_within_tolerance_at_node(snapDisplacementLength, nodeCoords, neighborCoords, node);
 }
 
 static bool locally_snap_displacements_are_small_on_nodes_with_interfaces(const stk::mesh::BulkData & mesh,
@@ -386,7 +370,7 @@ bool decomposition_has_changed(const stk::mesh::BulkData & mesh,
   const std::vector<Surface_Identifier> & surfaceIDs = interfaceGeometry.get_surface_identifiers();
 
   if (edges_with_crossings_have_matching_interface_nodes(
-          mesh, interfaceGeometry.get_domain_info(), cdfemSupport, phaseSupport, surfaceIDs, parentToChildMapper, edgeIntersections) &&
+          mesh, interfaceGeometry.get_domain_info(), phaseSupport, surfaceIDs, parentToChildMapper, edgeIntersections) &&
       interface_nodes_have_matching_edge_crossing(mesh,
           interfaceGeometry,
           activePart,

@@ -19,6 +19,7 @@
 #include <stk_util/parallel/CommSparse.hpp>
 #include <Akri_DiagWriter.hpp>
 #include <Akri_ParallelErrorMessage.hpp>
+#include <Akri_RendezvousByKey.hpp>
 #include <Akri_ReportHandler.hpp>
 #include <stk_mesh/base/MetaData.hpp>
 #include <stk_mesh/base/BulkData.hpp>
@@ -474,16 +475,66 @@ static bool is_edge_side_of_shell(const stk::topology elementTopology, const uns
   return elementTopology.is_shell() && elementTopology.side_topology(sideOrdinal).num_nodes() < elementTopology.num_nodes();
 }
 
+// Without aura: whether every side of an active, locally owned volume element that is not on the exterior boundary is a
+// side of exactly two of them, counted at a rendezvous processor by the side's sorted node ids.
+static bool do_all_interior_element_sides_have_two_active_elements_without_aura(const stk::mesh::BulkData & mesh,
+    const stk::mesh::Part & exterior_boundary_part,
+    const stk::mesh::Part & active_part)
+{
+  using SideKey = std::vector<stk::mesh::EntityId>;
+  std::vector<std::pair<SideKey, stk::mesh::EntityId>> sideKeysAndElements;
+  std::vector<stk::mesh::Entity> sideNodes;
+  for (auto && bucket : mesh.get_buckets(stk::topology::ELEMENT_RANK, active_part & mesh.mesh_meta_data().locally_owned_part()))
+  {
+    const stk::topology elementTopology = bucket->topology();
+    if (elementTopology.is_shell()) continue; // As for the check with aura, shells are not volume elements.
+    for (auto && element : *bucket)
+    {
+      for (unsigned iside = 0; iside < elementTopology.num_sides(); ++iside)
+      {
+        const stk::mesh::Entity side = stk::mesh::get_side_entity_for_elem_side_pair(mesh, element, iside);
+        if (mesh.is_valid(side) &&
+            (mesh.bucket(side).member(exterior_boundary_part) || mesh.bucket(side).topology().is_shell()))
+          continue;
+        fill_side_nodes(mesh, elementTopology, mesh.begin_nodes(element), iside, sideNodes);
+        SideKey key;
+        for (auto && node : sideNodes)
+          key.push_back(mesh.identifier(node));
+        std::sort(key.begin(), key.end());
+        sideKeysAndElements.emplace_back(std::move(key), mesh.identifier(element));
+      }
+    }
+  }
+
+  const int numProcs = mesh.parallel_size();
+  const auto elementsOfSides = gather_at_rendezvous(mesh.parallel(), sideKeysAndElements,
+      [numProcs](const SideKey & key) { return int(key.front() % numProcs); });
+
+  bool found_mismatched_side = false;
+  for (auto && [key, elements] : elementsOfSides)
+  {
+    if (elements.size() != 2)
+    {
+      found_mismatched_side = true;
+      krinolog << "Found mismatched internal side with " << elements.size() << " elements (counted without aura), side nodes ";
+      for (auto id : key) krinolog << id << " ";
+      krinolog << ", elements ";
+      for (auto && element : elements) krinolog << element.record << " ";
+      krinolog << stk::diag::dendl;
+    }
+  }
+
+  return !stk::is_true_on_any_proc(mesh.parallel(), found_mismatched_side);
+}
+
 bool
 check_element_side_connectivity(const stk::mesh::BulkData & mesh, const stk::mesh::Part & exterior_boundary_part, const stk::mesh::Part & active_part)
 {
   // This method exploits aura to make sure that there are exactly two active volume elements that support every side
-  // that is not on the exterior boundary.
+  // that is not on the exterior boundary.  Without aura, in parallel, the elements of each side are counted at a
+  // rendezvous processor instead.
   if (!mesh.is_automatic_aura_on() && mesh.parallel_size() > 1)
-  {
-    // Skip check if we don't have aura
-    return true;
-  }
+    return do_all_interior_element_sides_have_two_active_elements_without_aura(mesh, exterior_boundary_part, active_part);
 
   bool found_mismatched_side = false;
 

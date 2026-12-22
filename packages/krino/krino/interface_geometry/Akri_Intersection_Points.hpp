@@ -21,20 +21,48 @@ class Phase_Support;
 class CDFEM_Parent_Edge;
 class InterfaceGeometry;
 
+// A point, and the domains it is on.  A point that a coarser tolerance than the capture tolerance moved onto a node
+// (as the multiple-crossing end tolerance does) is absorbed: the node stands for its domains, but is farther from them
+// than the capture tolerance, so the node is on them only in its domains, not in its domains within the capture
+// tolerance (SubElementNode::get_node_domains_within_capture_tolerance).
+// Whether an end of an edge is on an interface by its domains (as a node captured on it), which then has no side: the
+// signs at the ends show none of the edge's crossings of it.
+enum class EndsOnInterface
+{
+  NONE,
+  SOME
+};
+
+// Whether the domains of a point (or added to a node) are within the capture tolerance of it, or absorbed from beyond it
+// (as the multiple-crossing end tolerance moves a crossing onto an end farther than the capture tolerance).
+enum class DomainsWithin
+{
+  CAPTURE_TOLERANCE,
+  ABSORBED_FROM_BEYOND
+};
+
 class IntersectionPoint
 {
 public:
-  IntersectionPoint(const bool owned, const std::vector<stk::mesh::Entity> & nodes, const std::vector<double> & weights, const DomainsOfPoint & domains)
-  : mOwned(owned), mNodes(nodes), mWeights(weights), mDomains(domains) {STK_ThrowAssert(mNodes.size() == mWeights.size());}
+  IntersectionPoint(const bool owned,
+      const std::vector<stk::mesh::Entity> & nodes,
+      const std::vector<double> & weights,
+      const DomainsOfPoint & domains,
+      const DomainsWithin domainsWithin = DomainsWithin::CAPTURE_TOLERANCE)
+  : mOwned(owned), mNodes(nodes), mWeights(weights), mDomains(domains),
+    mDomainsWithin(domainsWithin) {STK_ThrowAssert(mNodes.size() == mWeights.size());}
   bool is_owned() const { return mOwned; }
   const std::vector<stk::mesh::Entity> & get_nodes() const { return mNodes; }
   const std::vector<double> & get_weights() const { return mWeights; }
   const DomainsOfPoint & get_domains() const { return mDomains; }
+  DomainsWithin domains_within() const { return mDomainsWithin; }
+  bool is_absorbed_from_beyond_capture_tolerance() const { return mDomainsWithin == DomainsWithin::ABSORBED_FROM_BEYOND; }
 private:
   bool mOwned;
   std::vector<stk::mesh::Entity> mNodes;
   std::vector<double> mWeights;
   DomainsOfPoint mDomains;
+  DomainsWithin mDomainsWithin;
 };
 
 class InterpolationPoint

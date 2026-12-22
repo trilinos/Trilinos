@@ -53,11 +53,6 @@ parse_binder(const Parser::Node & ic_node)
     ic_node.get_if_present("other_ls_scale_factor", other_ls_scale_factor);
     ic_node.get_if_present("root_smooth_bridge", root_smooth_bridge);
 
-    if (smooth_bridge_size < 0.0)
-    {
-      stk::RuntimeDoomedAdHoc() << "IC binder: Smooth bridge size should not be negative.\n";
-    }
-
     if (smooth_bridge_size != 0.0)
     {
       if (smooth_bridge_offset <= 0.0)

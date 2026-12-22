@@ -510,4 +510,142 @@ TEST(MeshFacetedSurfaceDomains, unconnectedSurface_noDomains)
   EXPECT_EQ(nullptr, surface.domains());
 }
 
+namespace
+{
+
+// The cuboid's highest coordinates, from its vertices (in double precision, unlike a BoundingBox).
+stk::math::Vector3d cuboid_highest_coordinates()
+{
+  stk::math::Vector3d hi = cuboid.vertex_location(0);
+  for (unsigned i = 1; i < 8; ++i)
+    for (int d = 0; d < 3; ++d)
+      hi[d] = std::max(hi[d], cuboid.vertex_location(i)[d]);
+  return hi;
+}
+
+// The patch of a side of the box, as on every processor.
+int patch_of_box_side(const MeshFacetedSurface & surface, const std::array<int, 3> & side)
+{
+  const std::set<int> patches = patches_of_box_sides(surface).at(side);
+  EXPECT_EQ(1u, patches.size());
+  return *patches.begin();
+}
+
+const auto anyDomain = [](const int) { return true; };
+
+} // namespace
+
+// Above the middle of the top, the top's patch is closest, along its normal; without it, nothing else is that near.
+TEST(MeshFacetedSurfaceDomains, facetBoxClosestPointOnDomains_aboveTheTop)
+{
+  MeshFacetedSurface surface = build_facet_box_split_across_processors();
+  surface.set_sharp_feature_angle(135.);
+  surface.prepare_to_compute(0., latticeBox, 0.);
+  const double top = cuboid_highest_coordinates()[2];
+  const stk::math::Vector3d x(0.1, -0.05, top + 0.05);
+  const int topPatch = patch_of_box_side(surface, {{0, 0, 1}});
+
+  const auto closest = surface.closest_point_on_domains(x, 0.2, anyDomain);
+  ASSERT_TRUE(closest.has_value());
+  EXPECT_EQ(topPatch, closest->domain);
+  EXPECT_NEAR(0.05, closest->distance, 1.e-12);
+  EXPECT_NEAR(top, closest->closestPoint[2], 1.e-12);
+  EXPECT_NEAR(1., std::abs(closest->direction.unit_vector()[2]), 1.e-12);
+
+  EXPECT_FALSE(surface.closest_point_on_domains(x, 0.04, anyDomain).has_value());
+  EXPECT_FALSE(surface.closest_point_on_domains(x, 0.2, [topPatch](const int d) { return d != topPatch; }).has_value());
+}
+
+// Beside an edge of the top, its curve and the two patches at it are equally near: the curve, of lower dimension.  At a
+// corner, the corner.  Each is the same on every processor.
+TEST(MeshFacetedSurfaceDomains, facetBoxClosestPointOnDomains_tiesGoToTheLowerDimension)
+{
+  MeshFacetedSurface surface = build_facet_box_split_across_processors();
+  surface.set_sharp_feature_angle(135.);
+  surface.prepare_to_compute(0., latticeBox, 0.);
+  const FacetMeshDomains & domains = *surface.domains();
+  const stk::math::Vector3d hi = cuboid_highest_coordinates();
+
+  const stk::math::Vector3d besideEdge(hi[0] + 0.03, -0.05, hi[2] + 0.04);
+  const auto onCurve = surface.closest_point_on_domains(besideEdge, 0.2, anyDomain);
+  ASSERT_TRUE(onCurve.has_value());
+  EXPECT_EQ(1, domains.domains.at(onCurve->domain).dimension);
+  EXPECT_NEAR(0.05, onCurve->distance, 1.e-12);
+  EXPECT_NEAR(1., std::abs(onCurve->direction.unit_vector()[1]), 1.e-12); // the top edge along y
+
+  const auto isPatch = [&](const int d) { return domains.domains.at(d).dimension == 2; };
+  const auto onPatch = surface.closest_point_on_domains(besideEdge, 0.2, isPatch);
+  ASSERT_TRUE(onPatch.has_value());
+  const int topPatch = patch_of_box_side(surface, {{0, 0, 1}});
+  const int sidePatch = patch_of_box_side(surface, {{1, 0, 0}});
+  EXPECT_EQ(std::min(topPatch, sidePatch), onPatch->domain);
+  EXPECT_NEAR(0.05, onPatch->distance, 1.e-12);
+
+  const stk::math::Vector3d besideCorner = hi + stk::math::Vector3d(0.02, 0.02, 0.02);
+  const auto onCorner = surface.closest_point_on_domains(besideCorner, 0.2, anyDomain);
+  ASSERT_TRUE(onCorner.has_value());
+  EXPECT_EQ(0, domains.domains.at(onCorner->domain).dimension);
+  EXPECT_NEAR(std::sqrt(3.) * 0.02, onCorner->distance, 1.e-12);
+  EXPECT_EQ(stk::math::Vector3d::ZERO, onCorner->direction);
+}
+
+// Each processor asks only about one point, for the closest domain other than the closest one, and every processor
+// finds the same one: with the minimum padding, the geometry within it of the point is copied to every processor (see
+// FacetedSurfaceCalcs.processorBoundingBoxes_paddedByAtLeastTheMinimum).
+TEST(MeshFacetedSurfaceDomains, facetBoxClosestPointOnDomains_onePointQueryBoxWithPadding_sameOnEveryProcessor)
+{
+  const stk::math::Vector3d hi = cuboid_highest_coordinates();
+  const stk::math::Vector3d x(hi[0] - 0.1, -0.05, hi[2] + 0.05);
+  BoundingBox queryBox;
+  queryBox.accommodate(x);
+
+  MeshFacetedSurface surface = build_facet_box_split_across_processors();
+  surface.set_sharp_feature_angle(135.);
+  surface.set_minimum_query_padding(0.2);
+  surface.prepare_to_compute(0., queryBox, 0.);
+  const int topPatch = patch_of_box_side(surface, {{0, 0, 1}});
+  const auto notTop = [topPatch](const int d) { return d != topPatch; };
+
+  const auto closest = surface.closest_point_on_domains(x, 0.2, notTop);
+  ASSERT_TRUE(closest.has_value());
+  EXPECT_EQ(1, surface.domains()->domains.at(closest->domain).dimension); // the top edge at x = hi, not the side
+  EXPECT_NEAR(std::sqrt(0.1 * 0.1 + 0.05 * 0.05), closest->distance, 1.e-12);
+  int minDomain = closest->domain;
+  int maxDomain = closest->domain;
+  stk::all_reduce_min(MPI_COMM_WORLD, &closest->domain, &minDomain, 1);
+  stk::all_reduce_max(MPI_COMM_WORLD, &closest->domain, &maxDomain, 1);
+  EXPECT_EQ(minDomain, maxDomain);
+}
+
+TEST(MeshFacetedSurfaceDomains, squareLoop2dClosestPointOnDomains_sideOrCorner)
+{
+  const std::vector<stk::math::Vector3d> vertices{{0., 0., 0.}, {1., 0., 0.}, {1., 1., 0.}, {0., 1., 0.}};
+  const std::vector<std::array<unsigned, 3>> segments{{{0, 1, 0}}, {{1, 2, 0}}, {{2, 3, 0}}, {{3, 0, 0}}};
+  MeshFacetedSurface surface(MPI_COMM_WORLD, 2, vertices, facets_owned_by_this_processor(segments));
+  surface.set_sharp_feature_angle(135.);
+  surface.prepare_to_compute(0., BoundingBox(stk::math::Vector3d(-1., -1., 0.), stk::math::Vector3d(2., 2., 0.)), 0.);
+  const FacetMeshDomains & domains = *surface.domains();
+
+  const auto onSide = surface.closest_point_on_domains(stk::math::Vector3d(0.5, -0.05, 0.), 0.2, anyDomain);
+  ASSERT_TRUE(onSide.has_value());
+  EXPECT_EQ(1, domains.domains.at(onSide->domain).dimension);
+  EXPECT_NEAR(0.05, onSide->distance, 1.e-12);
+  EXPECT_NEAR(1., std::abs(onSide->direction.unit_vector()[1]), 1.e-12);
+
+  const auto onCorner = surface.closest_point_on_domains(stk::math::Vector3d(1.03, 1.04, 0.), 0.2, anyDomain);
+  ASSERT_TRUE(onCorner.has_value());
+  EXPECT_EQ(0, domains.domains.at(onCorner->domain).dimension);
+  EXPECT_NEAR(0.05, onCorner->distance, 1.e-12);
+}
+
+TEST(MeshFacetedSurfaceDomains, unconnectedSurfaceClosestPointOnDomains_none)
+{
+  const bool isProc0 = 0 == stk::parallel_machine_rank(MPI_COMM_WORLD);
+  std::vector<stk::math::Vector3d> soup;
+  if (isProc0) soup = {{0., 0., 0.}, {1., 0., 0.}, {0., 1., 0.}};
+  MeshFacetedSurface surface(MPI_COMM_WORLD, 3, soup);
+  surface.prepare_to_compute(0., latticeBox, 0.);
+  EXPECT_FALSE(surface.closest_point_on_domains(stk::math::Vector3d(0.2, 0.2, 0.01), 0.2, anyDomain).has_value());
+}
+
 } // namespace krino

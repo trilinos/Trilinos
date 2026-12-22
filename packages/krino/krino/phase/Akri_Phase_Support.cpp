@@ -1105,6 +1105,29 @@ void Phase_Support::set_all_decomposed_blocks_selector()
   all_decomposed_blocks_selector = stk::mesh::selectUnion(decomposedParts);
 }
 
+static bool is_element_topology_cut_by_rank(const stk::topology topology)
+{
+  return topology.base() == stk::topology::TETRAHEDRON_4 || topology.base() == stk::topology::TRIANGLE_3_2D;
+}
+
+bool Phase_Support::are_all_decomposed_blocks_cut_by_rank() const
+{
+  stk::mesh::PartVector decomposedParts;
+  // force_cdfem_use_case_for_minimal_unit_tests decomposes the universal part: any element part may be decomposed.
+  if (all_decomposed_blocks_selector == stk::mesh::Selector(meta().universal_part()))
+    decomposedParts = meta().get_parts();
+  else
+    all_decomposed_blocks_selector.get_parts(decomposedParts);
+  for (const stk::mesh::Part * part : decomposedParts)
+  {
+    const stk::topology topology = part->topology();
+    if (topology.rank() == stk::topology::ELEMENT_RANK && !stk::mesh::is_topology_root_part(*part) &&
+        !is_element_topology_cut_by_rank(topology))
+      return false;
+  }
+  return true;
+}
+
 bool Phase_Support::has_quadratic_decomposed_blocks() const
 {
   // force_cdfem_use_case_for_minimal_unit_tests decomposes the universal part: any element part may
