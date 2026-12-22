@@ -120,6 +120,25 @@ IF(${PACKAGE_NAME}_ENABLE_SPLIT_ETI_CPP_FILES)
   MESSAGE(STATUS "Split MueLu ETI files: this may slow down the compilation process.")
 ENDIF()
 
+TRIBITS_ADD_OPTION_AND_DEFINE(
+  ${PACKAGE_NAME}_ENABLE_GPTUNE_PYTHON_DEMO
+  HAVE_${PACKAGE_NAME_UC}_GPTUNE_PYTHON_DEMO
+  "Enable the optional Python GPTune demo/test for MueLu. GPTune remains a runtime-only optional dependency."
+  NO
+)
+
+TRIBITS_ADD_OPTION_AND_DEFINE(
+  ${PACKAGE_NAME}_ENABLE_AUTOTUNE_WORKER
+  HAVE_${PACKAGE_NAME_UC}_AUTOTUNE_WORKER
+  "Enable the optional external worker backend for MueLu startup tuning (autotune)."
+  NO
+)
+
+SET(${PACKAGE_NAME}_AUTOTUNE_PYTHONPATH
+    ""
+    CACHE STRING "Optional PYTHONPATH prefix for the MueLu autotune worker tests and GPTune demo, e.g. /path/to/GPTune"
+)
+
 # Memory testing
 IF(${PACKAGE_NAME}_ENABLE_MEMORY_TESTING)
   SET(MUELU_VALGRIND_TESTING YES)

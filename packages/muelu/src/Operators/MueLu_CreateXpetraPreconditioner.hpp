@@ -29,6 +29,8 @@
 #include <stdlib.h>
 
 #include <MueLu_KokkosTuningInterface.hpp>
+#include <MueLu_AutotuneBridge.hpp>
+#include <MueLu_AutotuneParameterList.hpp>
 
 namespace MueLu {
 
@@ -85,6 +87,37 @@ CreateXpetraPreconditioner(Teuchos::RCP<Xpetra::Matrix<Scalar, LocalOrdinal, Glo
     MueLu::KokkosTuningInterface KokkosTuner(op->getMap()->getComm());
     KokkosTuner.SetParameterList(paramList);
     KokkosTuner.SetMueLuParameters(paramList);
+    tm->stop();
+    tm->incrementNumCalls();
+    tm = Teuchos::null;
+  }
+
+  if (paramList.isSublist("autotune") &&
+      paramList.sublist("autotune").get<bool>("enabled", false)) {
+    if (label != "")
+      timerName = "MueLu autotune time (" + label + ")";
+    else
+      timerName = "MueLu autotune time";
+    tm = Teuchos::TimeMonitor::getNewTimer(timerName);
+    tm->start();
+
+    const auto parsedSpec = MueLu::Autotune::ParseAndValidateAutotuneList(paramList);
+    const auto baseParams = MueLu::Autotune::StripAutotuneSublist(paramList);
+    auto tuningResult     = MueLu::Autotune::RunStartupTuning<SC, LO, GO, NO>(op, baseParams, inParamList, parsedSpec);
+
+    TEUCHOS_TEST_FOR_EXCEPTION(parsedSpec.mode == MueLu::Autotune::Mode::TuneOnly, Exceptions::RuntimeError,
+                               "MueLu autotune mode 'tune-only' cannot return a preconditioner from CreateXpetraPreconditioner; use RunStartupTuning for tune-only result inspection");
+
+    if (!tuningResult.bestHierarchy.is_null()) {
+      tuningResult.returnedRetainedHierarchy = true;
+      tm->stop();
+      tm->incrementNumCalls();
+      tm = Teuchos::null;
+      return tuningResult.bestHierarchy;
+    }
+
+    paramList = tuningResult.hasBestCandidate ? tuningResult.bestParameterList : baseParams;
+
     tm->stop();
     tm->incrementNumCalls();
     tm = Teuchos::null;

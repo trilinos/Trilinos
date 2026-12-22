@@ -1,0 +1,34 @@
+<ParameterList name="MueLu">
+  <Parameter name="verbosity" type="string" value="none"/>
+  <Parameter name="max levels" type="int" value="4"/>
+  <Parameter name="coarse: max size" type="int" value="100"/>
+  <Parameter name="smoother: type" type="string" value="RELAXATION"/>
+  <ParameterList name="smoother: params">
+    <Parameter name="relaxation: type" type="string" value="Jacobi"/>
+    <Parameter name="relaxation: sweeps" type="int" value="1"/>
+    <Parameter name="relaxation: damping factor" type="double" value="0.7"/>
+  </ParameterList>
+
+  <!-- Open mode: no search space.  The fake worker proposes a valid change,
+       an unknown key, a frozen key, and a configuration that hits the time
+       limit, and checks that MueLu reports success, invalid, invalid, failed. -->
+  <ParameterList name="autotune">
+    <Parameter name="enabled" type="bool" value="true"/>
+    <Parameter name="objective" type="string" value="total time"/>
+    <Parameter name="max evaluations" type="int" value="2"/>
+    <Parameter name="problem description" type="string" value="2D Poisson on a structured grid; SPD; preconditioned CG"/>
+    <Parameter name="allowed parameters" type="Array(string)" value="{smoother: *, aggregation: *, coarse: *, max levels}"/>
+    <Parameter name="frozen parameters" type="Array(string)" value="{problem: type}"/>
+    <Parameter name="max seconds per candidate" type="double" value="0.5"/>
+    <ParameterList name="evaluation">
+      <Parameter name="solver" type="string" value="cg"/>
+      <Parameter name="tolerance" type="double" value="1e-8"/>
+      <Parameter name="max iterations" type="int" value="200"/>
+    </ParameterList>
+    <ParameterList name="worker">
+      <Parameter name="argv" type="Array(string)" value="{@Python3_EXECUTABLE@, @CMAKE_CURRENT_SOURCE_DIR@/fake_muelu_tuning_worker.py, --expensive-sweeps, 50000}"/>
+      <Parameter name="startup timeout seconds" type="int" value="60"/>
+      <Parameter name="request timeout seconds" type="int" value="120"/>
+    </ParameterList>
+  </ParameterList>
+</ParameterList>
