@@ -23,6 +23,14 @@ IF (${PACKAGE_NAME}_ENABLE_Tpetra)
       STANDARD_PASS_OUTPUT
     )
 
+    TRIBITS_ADD_EXECUTABLE_AND_TEST(
+      Tpetra_Zoltan2_LPTrans_Singleton_Ex2
+      SOURCES Tpetra_Zoltan2_LPTrans_Singleton_Ex2.cpp
+      NUM_MPI_PROCS 2
+      COMM mpi
+      STANDARD_PASS_OUTPUT
+    )
+
     TRIBITS_COPY_FILES_TO_BINARY_DIR(
       Zoltan2LPTransFileCopies
       SOURCE_FILES
@@ -30,6 +38,8 @@ IF (${PACKAGE_NAME}_ENABLE_Tpetra)
         SF2_LHS_Reduced.mm
         SF2_Matrix_Original.mm
         SF2_RHS_Original.mm
+        SF3_Matrix_Original.mm
+        SF3_RHS_Original.mm
     )
 
   ENDIF()
