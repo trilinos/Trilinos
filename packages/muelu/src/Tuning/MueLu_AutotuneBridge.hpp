@@ -71,7 +71,6 @@ ProblemFacts ComputeProblemFacts(const Teuchos::RCP<Xpetra::Matrix<Scalar, Local
                                  const Teuchos::ParameterList& baseParams,
                                  const Teuchos::ParameterList& fullParams,
                                  const ParsedSpec& spec) {
-  using MV        = Xpetra::MultiVector<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
   using STS       = Teuchos::ScalarTraits<Scalar>;
   using Magnitude = typename STS::magnitudeType;
 
