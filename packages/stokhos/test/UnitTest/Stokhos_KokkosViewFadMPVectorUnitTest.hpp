@@ -145,6 +145,7 @@ checkConstantFadVectorView2(const ViewType& view,
   Kokkos::deep_copy(h_view, view);
 
   bool success = true;
+  TEUCHOS_TEST_EQUALITY(h_view.rank(), 6, out, success);
   const size_type num_fad = Sacado::dimension_scalar(h_view)-1;
   const size_type num_ensemble = storage_type::static_size;
   for (size_type i0=0; i0<h_view.extent(0); ++i0) {
@@ -153,16 +154,15 @@ checkConstantFadVectorView2(const ViewType& view,
   for (size_type i3=0; i3<h_view.extent(3); ++i3) {
   for (size_type i4=0; i4<h_view.extent(4); ++i4) {
   for (size_type i5=0; i5<h_view.extent(5); ++i5) {
-  for (size_type i6=0; i6<h_view.extent(6); ++i6) {
     for (size_type k=0; k<num_ensemble; ++k)
-      TEUCHOS_TEST_EQUALITY(h_view.access(i0,i1,i2,i3,i4,i5,i6,0).val().coeff(k),
+      TEUCHOS_TEST_EQUALITY(h_view.access(i0,i1,i2,i3,i4,i5,0).val().coeff(k),
                             v.val().coeff(k), out, success);
     for (size_type j=0; j<num_fad; ++j) {
       for (size_type k=0; k<num_ensemble; ++k)
-        TEUCHOS_TEST_EQUALITY(h_view.access(i0,i1,i2,i3,i4,i5,i6,0).dx(j).coeff(k),
+        TEUCHOS_TEST_EQUALITY(h_view.access(i0,i1,i2,i3,i4,i5,0).dx(j).coeff(k),
                               v.dx(j).coeff(k), out, success);
     }
-  }}}}}}}
+  }}}}}}
 
   return success;
 }
