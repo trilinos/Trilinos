@@ -134,8 +134,10 @@ TRIBITS_ADD_OPTION_AND_DEFINE(
   NO
 )
 
-SET(${PACKAGE_NAME}_AUTOTUNE_PYTHONPATH "" CACHE STRING
-  "Optional PYTHONPATH prefix for the MueLu autotune worker tests and GPTune demo, e.g. /path/to/GPTune")
+SET(${PACKAGE_NAME}_AUTOTUNE_PYTHONPATH
+    ""
+    CACHE STRING "Optional PYTHONPATH prefix for the MueLu autotune worker tests and GPTune demo, e.g. /path/to/GPTune"
+)
 
 # Memory testing
 IF(${PACKAGE_NAME}_ENABLE_MEMORY_TESTING)
