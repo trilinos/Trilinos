@@ -22,6 +22,15 @@ namespace Tacho {
 template <typename T> struct LapackTeam {
   struct Impl {
 
+    /// info is written by one thread of the team (inside single); broadcast it so that every thread
+    /// sees the same value, as callers branch on it before the next team barrier.
+    template <typename MemberType>
+    static KOKKOS_INLINE_FUNCTION void make_info_team_uniform(const MemberType &member, int *info) {
+      int value = *info;
+      Kokkos::single(Kokkos::PerTeam(member), [&](int &v) { v = *info; }, value);
+      *info = value;
+    }
+
     template <typename MemberType>
     static KOKKOS_INLINE_FUNCTION void potrf_upper(const MemberType &member, const int m, T *KOKKOS_RESTRICT A,
                                                    const int as0, const int as1, int *info) {
@@ -38,7 +47,7 @@ template <typename T> struct LapackTeam {
                         *KOKKOS_RESTRICT A22 = A + (p + 1) * as0 + (p + 1) * as1;
 
         Kokkos::single(Kokkos::PerTeam(member), [&]() {
-          if (*info == 0 && arith_traits::real(*alpha11) <= zero) {
+          if (*info == 0 && !(arith_traits::real(*alpha11) > zero)) { // also catches NaN
             *info = 1+p;
           }
           *alpha11 = sqrt(arith_traits::real(*alpha11));
@@ -56,6 +65,7 @@ template <typename T> struct LapackTeam {
         });
         member.team_barrier();
       }
+      make_info_team_uniform(member, info);
     }
 
     template <typename MemberType>
@@ -79,7 +89,7 @@ template <typename T> struct LapackTeam {
           if (arith_traits::abs(*alpha11) < tol) {
             A[(p)*as0 + (p)*as1] = T(tol);
           }
-          if (*info == 0 && arith_traits::real(*alpha11) <= zero) {
+          if (*info == 0 && !(arith_traits::real(*alpha11) > zero)) { // also catches NaN
             *info = 1+p;
           }
           *alpha11 = sqrt(arith_traits::real(*alpha11));
@@ -97,6 +107,7 @@ template <typename T> struct LapackTeam {
         });
         member.team_barrier();
       }
+      make_info_team_uniform(member, info);
     }
 
     template <typename MemberType>
@@ -199,6 +210,7 @@ template <typename T> struct LapackTeam {
         });
         member.team_barrier();
       }
+      make_info_team_uniform(member, info);
     }
   };
 
@@ -300,10 +312,15 @@ template <typename T> struct LapackTeam {
         member.team_barrier();
         idx = value.loc;
         val = value.val;
+        // an all-NaN column leaves the reducer identity (loc out of range): keep the row, report failure
+        if (idx < 0 || idx > iend) {
+          idx = 0;
+          val = zero;
+        }
 
         /// pivot
         Kokkos::single(Kokkos::PerThread(member), [&]() {
-          if (*info == 0 && val == zero) {
+          if (*info == 0 && !(val > zero)) {
             *info = 1+p;
           }
           ipiv[p] = p + idx + 1;
@@ -315,7 +332,7 @@ template <typename T> struct LapackTeam {
         }
       }
       const T alpha = *alpha11; // swapped, so contains new pivot
-      if(val != zero) {
+      if (val > zero) {
         Kokkos::parallel_for(Kokkos::TeamVectorRange(member, iend), [&](const int &i) { a21[i * as0] /= alpha; });
         member.team_barrier();
       }
@@ -325,6 +342,7 @@ template <typename T> struct LapackTeam {
       });
       member.team_barrier();
     }
+    Impl::make_info_team_uniform(member, info);
   }
 
   template <typename MemberType>
@@ -366,14 +384,22 @@ template <typename T> struct LapackTeam {
         member.team_barrier();
         idx = value.loc;
         val = value.val;
+        // an all-NaN column leaves the reducer identity (loc out of range): keep the row, report failure
+        const bool nonfinite = (idx < 0 || idx > iend);
+        if (nonfinite)
+          idx = 0;
 
-        /// pivot
-        Kokkos::single(Kokkos::PerThread(member), [&]() {
-          if (val < tol) {
+        /// pivot (one thread, then a barrier: the swap below reads the replaced entry)
+        Kokkos::single(Kokkos::PerTeam(member), [&]() {
+          if (nonfinite) {
+            if (*info == 0)
+              *info = 1 + p;
+          } else if (val < tol) {
             ABR[idx * as0] = (arith_traits::real(ABR[idx * as0]) < zero ? -T(tol) : T(tol));
           }
           ipiv[p] = p + idx + 1;
         });
+        member.team_barrier();
         if (idx) {
           Kokkos::parallel_for(Kokkos::TeamVectorRange(member, n),
                                [&](const int &j) { swap(AB[j * as1], AB[idx * as0 + j * as1]); });
@@ -389,6 +415,7 @@ template <typename T> struct LapackTeam {
       });
       member.team_barrier();
     }
+    Impl::make_info_team_uniform(member, info);
   }
 
   template <typename MemberType>
@@ -435,6 +462,7 @@ template <typename T> struct LapackTeam {
     }
   }
 };
+
 
 } // namespace Tacho
 
