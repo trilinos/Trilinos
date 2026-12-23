@@ -46,7 +46,6 @@ class DistributorActor {
   static constexpr int DEFAULT_MPI_TAG = 1;
 
   DistributorActor();
-  DistributorActor(const DistributorActor& otherActor) = default;
 
   template <class ExpView, class ImpView>
   void doPostsAndWaits(const DistributorPlan& plan,

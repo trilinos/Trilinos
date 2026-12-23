@@ -109,8 +109,7 @@ set(explicitly_disabled_warnings
 set(upcoming_warnings
     # Missing for -Wextra
     cast-function-type
-    # deprecated-copy  # lots of warnings
-    implicit-fallthrough=3
+    deprecated-copy  # lots of warnings
     # unused-parameter  # lots of warnings
     ${Trilinos_ADDITIONAL_WARNINGS}
 )
@@ -130,7 +129,7 @@ set(promoted_warnings
     # enum-conversion
     expansion-to-defined
     ignored-qualifiers
-    # implicit-fallthrough=3
+    implicit-fallthrough=3
     # maybe-uninitialized is already in -Wall
     missing-field-initializers
     # missing-parameter-name
