@@ -12,10 +12,9 @@
            regularization for the volume constraint.
 */
 
-#include "ROL_Algorithm.hpp"
-#include "ROL_LineSearchStep.hpp"
-#include "ROL_TrustRegionStep.hpp"
-#include "ROL_StatusTest.hpp"
+#include "ROL_TypeB_LSecantBAlgorithm.hpp"
+#include "ROL_TypeB_NewtonKrylovAlgorithm.hpp"
+#include "ROL_TypeB_LinMoreAlgorithm.hpp"
 #include "ROL_Types.hpp"
 #include "ROL_Stream.hpp"
 #include "ROL_GlobalMPISession.hpp"
@@ -408,7 +407,7 @@ class Constraint_TopOpt : public ROL::Constraint_SimOpt<Real> {
   typedef typename vector::size_type uint;
  
 private:
-  ROL::Ptr<FEM<Real> > FEM_;
+  ROL::Ptr<FEM<Real>> FEM_;
 
   ROL::Ptr<const vector> getVector( const V& x ) {
     
@@ -422,7 +421,7 @@ private:
 
 public:
 
-  Constraint_TopOpt(ROL::Ptr<FEM<Real> > & FEM) : FEM_(FEM) {}
+  Constraint_TopOpt(ROL::Ptr<FEM<Real>> & FEM) : FEM_(FEM) {}
 
   void value(ROL::Vector<Real> &c, const ROL::Vector<Real> &u, const ROL::Vector<Real> &z, Real &tol) {
 
@@ -641,7 +640,7 @@ class Objective_TopOpt : public ROL::Objective_SimOpt<Real> {
   typedef typename vector::size_type uint;  
 
 private:
-  ROL::Ptr<FEM<Real> > FEM_;
+  ROL::Ptr<FEM<Real>> FEM_;
   Real frac_; 
   Real reg_; 
   Real pen_;
@@ -661,7 +660,7 @@ private:
 
 public:
 
-  Objective_TopOpt(ROL::Ptr<FEM<Real> > FEM, 
+  Objective_TopOpt(ROL::Ptr<FEM<Real>> FEM, 
     Real frac = 0.5, Real reg = 1.0, Real pen = 1.0, Real rmin = -1.0 )
     : FEM_(FEM), frac_(frac), reg_(reg), pen_(pen), rmin_(rmin), useLC_(true) {}
 
@@ -1012,7 +1011,7 @@ int main(int argc, char *argv[]) {
     luint nx  = 12; // Number of x-elements (60 for prob = 0, 32 for prob = 1).
     luint ny  = 8; // Number of y-elements (20 for prob = 0, 20 for prob = 1).
     int P    = 1;  // SIMP penalization power.
-    ROL::Ptr<FEM<RealT> > pFEM = ROL::makePtr<FEM<RealT>>(nx,ny,P,prob);
+    ROL::Ptr<FEM<RealT>> pFEM = ROL::makePtr<FEM<RealT>>(nx,ny,P,prob);
     // Objective function description.
     int   nreg = 11;       // # of Moreau-Yoshida parameter updates (e.g., 21).
     int   npen = 2;        // # of penalty parameter updates (e.g., 10).
@@ -1021,60 +1020,56 @@ int main(int argc, char *argv[]) {
     RealT pen  = 1.e-4;    // 0-1 penalty parameter. 
     RealT rmin = 1.2;      // Radius for spatial average.
     // Optimization parameters.
-    bool derivCheck = true;  // Derivative check flag.
-    bool useTR      = false; // Use trust-region or line-search.
-    RealT gtol      = 1e-5;  // Norm of gradient tolerance.
-    RealT stol      = 1e-8;  // Norm of step tolerance.
-    int   maxit     = 100;   // Maximum number of iterations (e.g., 500).
+    bool derivCheck = true; // Derivative check flag.
+    bool useTR      = true; // Use trust-region or line-search.
+    int maxit       = 100;  // Maximum number of iterations (e.g., 500).
     // Read optimization input parameter list.
     std::string filename = "input.xml";
     auto parlist = ROL::getParametersFromXmlFile( filename );
     // Initialize ROL::Ptrs.
-    ROL::Ptr<ROL::Objective_SimOpt<RealT> >         pobj;   // Full objective.
-    ROL::Ptr<ROL::Reduced_Objective_SimOpt<RealT> > robj;   // Reduced objective.
-    ROL::Ptr<ROL::Algorithm<RealT> >                algo;   // Optimization algorithm.
-    ROL::Ptr<ROL::Step<RealT> >                     step;   // Globalized step.
-    ROL::Ptr<ROL::StatusTest<RealT> >               status; // Status test.
+    ROL::Ptr<ROL::Objective_SimOpt<RealT>>         pobj;   // Full objective.
+    ROL::Ptr<ROL::Reduced_Objective_SimOpt<RealT>> robj;   // Reduced objective.
+    ROL::Ptr<ROL::TypeB::Algorithm<RealT>>         algo;   // Optimization algorithm.
     // Initialize equality constraint.
-    ROL::Ptr<ROL::Constraint_SimOpt<RealT> > pcon = 
+    ROL::Ptr<ROL::Constraint_SimOpt<RealT>> pcon = 
       ROL::makePtr<Constraint_TopOpt<RealT>>(pFEM);
     // Initialize bound constraints.
     std::vector<RealT> lo(pFEM->numZ(),1.e-3);
     std::vector<RealT> hi(pFEM->numZ(),1.0);
     ROL::StdBoundConstraint<RealT> bound(lo,hi);
     // Initialize control vector.
-    ROL::Ptr<std::vector<RealT> > z_ptr  = ROL::makePtr<std::vector<RealT>> (pFEM->numZ(), frac);
+    ROL::Ptr<std::vector<RealT>> z_ptr  = ROL::makePtr<std::vector<RealT>> (pFEM->numZ(), frac);
     ROL::StdVector<RealT> z(z_ptr);
-    ROL::Ptr<ROL::Vector<RealT> > zp  = ROL::makePtrFromRef(z);
+    ROL::Ptr<ROL::Vector<RealT>> zp  = ROL::makePtrFromRef(z);
     // Initialize state vector.
-    ROL::Ptr<std::vector<RealT> > u_ptr  = ROL::makePtr<std::vector<RealT>>(pFEM->numU(), 0.0);
+    ROL::Ptr<std::vector<RealT>> u_ptr  = ROL::makePtr<std::vector<RealT>>(pFEM->numU(), 0.0);
     ROL::StdVector<RealT> u(u_ptr);
-    ROL::Ptr<ROL::Vector<RealT> > up  = ROL::makePtrFromRef(u);
+    ROL::Ptr<ROL::Vector<RealT>> up  = ROL::makePtrFromRef(u);
     // Initialize adjoint vector.
-    ROL::Ptr<std::vector<RealT> > p_ptr  = ROL::makePtr<std::vector<RealT>>(pFEM->numU(), 0.0);
+    ROL::Ptr<std::vector<RealT>> p_ptr  = ROL::makePtr<std::vector<RealT>>(pFEM->numU(), 0.0);
     ROL::StdVector<RealT> p(p_ptr);
-    ROL::Ptr<ROL::Vector<RealT> > pp  = ROL::makePtrFromRef(p);
+    ROL::Ptr<ROL::Vector<RealT>> pp  = ROL::makePtrFromRef(p);
     // Derivative check.
     if (derivCheck) {
       // Initialize control vectors.
-      ROL::Ptr<std::vector<RealT> > yz_ptr = ROL::makePtr<std::vector<RealT>>(pFEM->numZ(), 0.0);
+      ROL::Ptr<std::vector<RealT>> yz_ptr = ROL::makePtr<std::vector<RealT>>(pFEM->numZ(), 0.0);
       for (luint i=0; i<pFEM->numZ(); i++) {
         (*yz_ptr)[i] = frac * (RealT)rand()/(RealT)RAND_MAX;
       }
       ROL::StdVector<RealT> yz(yz_ptr);
-      ROL::Ptr<ROL::Vector<RealT> > yzp = ROL::makePtrFromRef(yz);
+      ROL::Ptr<ROL::Vector<RealT>> yzp = ROL::makePtrFromRef(yz);
       // Initialize state vectors.
-      ROL::Ptr<std::vector<RealT> > yu_ptr = ROL::makePtr<std::vector<RealT>>(pFEM->numU(), 0.0);
+      ROL::Ptr<std::vector<RealT>> yu_ptr = ROL::makePtr<std::vector<RealT>>(pFEM->numU(), 0.0);
       for (luint i=0; i<pFEM->numU(); i++) {
       (*u_ptr)[i]  = (RealT)rand()/(RealT)RAND_MAX;
         (*yu_ptr)[i] = (RealT)rand()/(RealT)RAND_MAX;
       }
       ROL::StdVector<RealT> yu(yu_ptr);
-      ROL::Ptr<ROL::Vector<RealT> > yup = ROL::makePtrFromRef(yu);
+      ROL::Ptr<ROL::Vector<RealT>> yup = ROL::makePtrFromRef(yu);
       // Initialize Jacobian vector.
-      ROL::Ptr<std::vector<RealT> > jv_ptr  = ROL::makePtr<std::vector<RealT>>(pFEM->numU(), 0.0);
+      ROL::Ptr<std::vector<RealT>> jv_ptr  = ROL::makePtr<std::vector<RealT>>(pFEM->numU(), 0.0);
       ROL::StdVector<RealT> jv(jv_ptr);
-      ROL::Ptr<ROL::Vector<RealT> > jvp = ROL::makePtrFromRef(jv);
+      ROL::Ptr<ROL::Vector<RealT>> jvp = ROL::makePtrFromRef(jv);
       // Initialize SimOpt Vectors 
       ROL::Vector_SimOpt<RealT> x(up,zp);
       ROL::Vector_SimOpt<RealT> y(yup,yzp);
@@ -1102,27 +1097,19 @@ int main(int argc, char *argv[]) {
         robj = ROL::makePtr<ROL::Reduced_Objective_SimOpt<RealT>>(pobj,pcon,up,zp,pp);
         if ( !useTR ) {
           // Run line-search secant step.
-          parlist->sublist("Step").sublist("Line Search").sublist("Descent Method").set("Type", "Quasi-Newton Method");
-          parlist->sublist("General").sublist("Secant").set("Type", "Limited-Memory SR1");
+          parlist->sublist("General").sublist("Secant").set("Type", "Limited-Memory BFGS");
           if ( maxit > 0 ) {
-            step   = ROL::makePtr<ROL::LineSearchStep<RealT>>(*parlist);
-            status = ROL::makePtr<ROL::StatusTest<RealT>>(gtol,stol,maxit);
-            algo   = ROL::makePtr<ROL::Algorithm<RealT>>(step,status,false);
-            algo->run(z,*robj,bound,true,*outStream);
+            algo = ROL::makePtr<ROL::TypeB::LSecantBAlgorithm<RealT>>(*parlist);
+            algo->run(z,*robj,bound,*outStream);
           }
           // Run line-search Newton-Krylov step.
-          parlist->sublist("Step").sublist("Line Search").sublist("Descent Method").set("Type", "Newton-Krylov");
-          step   = ROL::makePtr<ROL::LineSearchStep<RealT>>(*parlist);
-          status = ROL::makePtr<ROL::StatusTest<RealT>>(gtol,stol,maxit);
-          algo   = ROL::makePtr<ROL::Algorithm<RealT>>(step,status,false);
-          algo->run(z,*robj,bound,true,*outStream);
+          algo = ROL::makePtr<ROL::TypeB::NewtonKrylovAlgorithm<RealT>>(*parlist);
+          algo->run(z,*robj,bound,*outStream);
         }
         else {
           // Run trust-region step.
-          step   = ROL::makePtr<ROL::TrustRegionStep<RealT>>(*parlist);
-          status = ROL::makePtr<ROL::StatusTest<RealT>>(gtol,stol,maxit);
-          algo   = ROL::makePtr<ROL::Algorithm<RealT>>(step,status,false);
-          algo->run(z,*robj,bound,true,*outStream);
+          algo = ROL::makePtr<ROL::TypeB::LinMoreAlgorithm<RealT>>(*parlist);
+          algo->run(z,*robj,bound,*outStream);
         }
         // Compute volume.
         RealT vol = 0.0;

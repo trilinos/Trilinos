@@ -125,13 +125,9 @@ int main(int argc, char* argv[]) {
       obj->checkGradient(x1R,dR,true,*outStream);
     //obj->checkHessVec(x1,d,true,*outStream);
       obj->checkHessVec(x1R,dR,true,*outStream);
-    ROL::Ptr<ROL::Step<RealT>>
-      steprs = ROL::makePtr<ROL::TrustRegionStep<RealT>>(*parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>>
-      statusrs = ROL::makePtr<ROL::StatusTest<RealT>>(*parlist);
-    ROL::Algorithm<RealT> algors(steprs,statusrs,false);
+    ROL::TypeU::TrustRegionAlgorithm<RealT> algors(*parlist);
     //algors.run(z, *obj, true, *outStream);
-    algors.run(zR, *obj, true, *outStream);
+    algors.run(zR, *obj, *outStream);
     /**********************************************************************************************/
     /****************** CONSTRUCT SIMULATED CONSTRAINT AND VECTORS ********************************/
     /**********************************************************************************************/
@@ -184,23 +180,11 @@ int main(int argc, char* argv[]) {
     simobj.checkGradient(x, v, true, *outStream);
     simobj.checkHessVec(x, v, true, *outStream);
 
-    ROL::Ptr<ROL::Step<RealT>> step1, step2, step3, step4, step5;
-    ROL::Ptr<ROL::StatusTest<RealT>> status1, status2, status3, status4, status5;
-    step1 = ROL::makePtr<ROL::CompositeStep<RealT>>(*parlist);
-    step2 = ROL::makePtr<ROL::CompositeStep<RealT>>(*parlist);
-    step3 = ROL::makePtr<ROL::CompositeStep<RealT>>(*parlist);
-    step4 = ROL::makePtr<ROL::CompositeStep<RealT>>(*parlist);
-    step5 = ROL::makePtr<ROL::CompositeStep<RealT>>(*parlist);
-    status1 = ROL::makePtr<ROL::ConstraintStatusTest<RealT>>(*parlist);
-    status2 = ROL::makePtr<ROL::ConstraintStatusTest<RealT>>(*parlist);
-    status3 = ROL::makePtr<ROL::ConstraintStatusTest<RealT>>(*parlist);
-    status4 = ROL::makePtr<ROL::ConstraintStatusTest<RealT>>(*parlist);
-    status5 = ROL::makePtr<ROL::ConstraintStatusTest<RealT>>(*parlist);
-    ROL::Algorithm<RealT> algo(step1,status1,false);
-    ROL::Algorithm<RealT> algo2(step2,status2,false);
-    ROL::Algorithm<RealT> algo3(step3,status3,false);
-    ROL::Algorithm<RealT> algo4(step4,status4,false);
-    ROL::Algorithm<RealT> algo5(step5,status5,false);
+    ROL::TypeE::CompositeStepAlgorithm<RealT> algo(*parlist);
+    ROL::TypeE::CompositeStepAlgorithm<RealT> algo2(*parlist);
+    ROL::TypeE::CompositeStepAlgorithm<RealT> algo3(*parlist);
+    ROL::TypeE::CompositeStepAlgorithm<RealT> algo4(*parlist);
+    ROL::TypeE::CompositeStepAlgorithm<RealT> algo5(*parlist);
     vu->zero();
     for ( int i = 0; i < nx+2; i++ ) {
       (*zvec_ptr)[i] = initZ;
@@ -209,11 +193,11 @@ int main(int argc, char* argv[]) {
     ROL::SimulatedObjectiveCVaR<RealT> simobjCVaR3(sampler, pobjSimOpt, pfunc, 0.3);
     ROL::SimulatedObjectiveCVaR<RealT> simobjCVaR6(sampler, pobjSimOpt, pfunc, 0.6);
     ROL::SimulatedObjectiveCVaR<RealT> simobjCVaR7(sampler, pobjSimOpt, pfunc, 0.7);
-    algo2.run(x, *vu, simobjExpval, simcon, true, *outStream);
-    algo3.run(x, *vu, simobjCVaR3, simcon, true, *outStream);
-    algo4.run(x, *vu, simobjCVaR6, simcon, true, *outStream);
-    algo5.run(x, *vu, simobjCVaR7, simcon, true, *outStream);
-    algo.run(x, *vu, simobj, simcon, true, *outStream);
+    algo2.run(x, simobjExpval, simcon, *vu, *outStream);
+    algo3.run(x, simobjCVaR3, simcon, *vu, *outStream);
+    algo4.run(x, simobjCVaR6, simcon, *vu, *outStream);
+    algo5.run(x, simobjCVaR7, simcon, *vu, *outStream);
+    algo.run(x, simobj, simcon, *vu, *outStream);
 
     // Output control to file.
     if (Teuchos::rank<int>(*comm)==0) {
@@ -229,12 +213,8 @@ int main(int argc, char* argv[]) {
     ROL::Ptr<ROL::Vector<RealT> > rfz = rxfz.getVector();
     ROL::StdVector<RealT> &rfz_std = dynamic_cast<ROL::StdVector<RealT>&>(*rfz);
     z->set(rfz_std);
-    ROL::Ptr<ROL::Step<RealT>>
-      steprs2 = ROL::makePtr<ROL::TrustRegionStep<RealT>>(*parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>>
-      statusrs2 = ROL::makePtr<ROL::StatusTest<RealT>>(*parlist);
-    ROL::Algorithm<RealT> algors2(steprs2,statusrs2,false);
-    algors2.run(zR, *obj, true, *outStream);
+    ROL::TypeU::TrustRegionAlgorithm<RealT> algors2(*parlist);
+    algors2.run(zR, *obj, *outStream);
 
   }
   catch (std::logic_error& err) {

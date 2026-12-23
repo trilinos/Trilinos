@@ -218,7 +218,7 @@ int main(int argc, char *argv[]) {
     /*************************************************************************/
     auto problem = ROL::makePtr<ROL::StochasticProblem<RealT>>(robj, zp);
     parlist->sublist("SOL").sublist("Objective").sublist("Risk Measure").set("Name","CVaR");
-    parlist->sublist("SOL").set("Initial Statistic", 1.0);
+    parlist->sublist("SOL").sublist("Objective").set("Initial Statistic", 1.0);
     problem->makeObjectiveStochastic(*parlist, sampler);
 
     // Run derivative checks

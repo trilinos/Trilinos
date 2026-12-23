@@ -44,9 +44,9 @@ int main(int argc, char *argv[]) {
     // Initialize equality constraints
     Constraint_BurgersControl<RealT> con(nx, nt, T, nu);
     // Initialize iteration vectors.
-    ROL::Ptr<std::vector<RealT> > z_ptr  = ROL::makePtr<std::vector<RealT>>((nx+2)*(nt+1), 1.0);
-    ROL::Ptr<std::vector<RealT> > gz_ptr = ROL::makePtr<std::vector<RealT>>((nx+2)*(nt+1), 1.0);
-    ROL::Ptr<std::vector<RealT> > yz_ptr = ROL::makePtr<std::vector<RealT>>((nx+2)*(nt+1), 1.0);
+    ROL::Ptr<std::vector<RealT>> z_ptr  = ROL::makePtr<std::vector<RealT>>((nx+2)*(nt+1), 1.0);
+    ROL::Ptr<std::vector<RealT>> gz_ptr = ROL::makePtr<std::vector<RealT>>((nx+2)*(nt+1), 1.0);
+    ROL::Ptr<std::vector<RealT>> yz_ptr = ROL::makePtr<std::vector<RealT>>((nx+2)*(nt+1), 1.0);
     for (int i=0; i<(nx+2)*(nt+1); i++) {
       (*z_ptr)[i]  = (RealT)rand()/(RealT)RAND_MAX;
       (*yz_ptr)[i] = (RealT)rand()/(RealT)RAND_MAX;
@@ -54,13 +54,13 @@ int main(int argc, char *argv[]) {
     ROL::StdVector<RealT> z(z_ptr);
     ROL::StdVector<RealT> gz(gz_ptr);
     ROL::StdVector<RealT> yz(yz_ptr);
-    ROL::Ptr<ROL::Vector<RealT> > zp  = ROL::makePtrFromRef(z);
-    ROL::Ptr<ROL::Vector<RealT> > gzp = ROL::makePtrFromRef(gz);
-    ROL::Ptr<ROL::Vector<RealT> > yzp = ROL::makePtrFromRef(yz);
+    ROL::Ptr<ROL::Vector<RealT>> zp  = ROL::makePtrFromRef(z);
+    ROL::Ptr<ROL::Vector<RealT>> gzp = ROL::makePtrFromRef(gz);
+    ROL::Ptr<ROL::Vector<RealT>> yzp = ROL::makePtrFromRef(yz);
 
-    ROL::Ptr<std::vector<RealT> > u_ptr  = ROL::makePtr<std::vector<RealT>>(nx*nt, 1.0);
-    ROL::Ptr<std::vector<RealT> > gu_ptr = ROL::makePtr<std::vector<RealT>>(nx*nt, 1.0);
-    ROL::Ptr<std::vector<RealT> > yu_ptr = ROL::makePtr<std::vector<RealT>>(nx*nt, 1.0);
+    ROL::Ptr<std::vector<RealT>> u_ptr  = ROL::makePtr<std::vector<RealT>>(nx*nt, 1.0);
+    ROL::Ptr<std::vector<RealT>> gu_ptr = ROL::makePtr<std::vector<RealT>>(nx*nt, 1.0);
+    ROL::Ptr<std::vector<RealT>> yu_ptr = ROL::makePtr<std::vector<RealT>>(nx*nt, 1.0);
     for (int i=0; i<nx*nt; i++) {
       (*u_ptr)[i]  = (RealT)rand()/(RealT)RAND_MAX;
       (*yu_ptr)[i] = (RealT)rand()/(RealT)RAND_MAX;
@@ -68,12 +68,12 @@ int main(int argc, char *argv[]) {
     ROL::StdVector<RealT> u(u_ptr);
     ROL::StdVector<RealT> gu(gu_ptr);
     ROL::StdVector<RealT> yu(yu_ptr);
-    ROL::Ptr<ROL::Vector<RealT> > up  = ROL::makePtrFromRef(u);
-    ROL::Ptr<ROL::Vector<RealT> > gup = ROL::makePtrFromRef(gu);
-    ROL::Ptr<ROL::Vector<RealT> > yup = ROL::makePtrFromRef(yu);
+    ROL::Ptr<ROL::Vector<RealT>> up  = ROL::makePtrFromRef(u);
+    ROL::Ptr<ROL::Vector<RealT>> gup = ROL::makePtrFromRef(gu);
+    ROL::Ptr<ROL::Vector<RealT>> yup = ROL::makePtrFromRef(yu);
 
-    ROL::Ptr<std::vector<RealT> > c_ptr = ROL::makePtr<std::vector<RealT>>(nx*nt, 1.0);
-    ROL::Ptr<std::vector<RealT> > l_ptr = ROL::makePtr<std::vector<RealT>>(nx*nt, 1.0);
+    ROL::Ptr<std::vector<RealT>> c_ptr = ROL::makePtr<std::vector<RealT>>(nx*nt, 1.0);
+    ROL::Ptr<std::vector<RealT>> l_ptr = ROL::makePtr<std::vector<RealT>>(nx*nt, 1.0);
     ROL::StdVector<RealT> c(c_ptr);
     ROL::StdVector<RealT> l(l_ptr);
 
@@ -95,11 +95,11 @@ int main(int argc, char *argv[]) {
     con.checkInverseAdjointJacobian_1(yu,c,u,z,true,*outStream);
 
     // Initialize reduced objective function.
-    ROL::Ptr<std::vector<RealT> > p_ptr  = ROL::makePtr<std::vector<RealT>>(nx*nt, 1.0);
+    ROL::Ptr<std::vector<RealT>> p_ptr  = ROL::makePtr<std::vector<RealT>>(nx*nt, 1.0);
     ROL::StdVector<RealT> p(p_ptr);
-    ROL::Ptr<ROL::Vector<RealT> > pp              = ROL::makePtrFromRef(p);
-    ROL::Ptr<ROL::Objective_SimOpt<RealT> > pobj  = ROL::makePtrFromRef(obj);
-    ROL::Ptr<ROL::Constraint_SimOpt<RealT> > pcon = ROL::makePtrFromRef(con);
+    ROL::Ptr<ROL::Vector<RealT>> pp              = ROL::makePtrFromRef(p);
+    ROL::Ptr<ROL::Objective_SimOpt<RealT>> pobj  = ROL::makePtrFromRef(obj);
+    ROL::Ptr<ROL::Constraint_SimOpt<RealT>> pcon = ROL::makePtrFromRef(con);
     ROL::Reduced_Objective_SimOpt<RealT> robj(pobj,pcon,up,zp,pp);
     // Check derivatives.
     robj.checkGradient(z,z,yz,true,*outStream);
@@ -111,37 +111,29 @@ int main(int argc, char *argv[]) {
     parlist->sublist("Status Test").set("Constraint Tolerance",1.e-10);
     parlist->sublist("Status Test").set("Step Tolerance",1.e-16);
     parlist->sublist("Status Test").set("Iteration Limit",100);
-    // Build Algorithm pointer.
-    ROL::Ptr<ROL::Algorithm<RealT>>  algo;
-    ROL::Ptr<ROL::Step<RealT>>       step;
-    ROL::Ptr<ROL::StatusTest<RealT>> status;
 
     // Solve using trust regions.
-    step   = ROL::makePtr<ROL::TrustRegionStep<RealT>>(*parlist);
-    status = ROL::makePtr<ROL::StatusTest<RealT>>(*parlist);
-    algo   = ROL::makePtr<ROL::Algorithm<RealT>>(step,status,false);
+    const auto algoU = ROL::makePtr<ROL::TypeU::TrustRegionAlgorithm<RealT>>(*parlist);
     z.zero();
     std::clock_t timer_tr = std::clock();
-    algo->run(z,robj,true,*outStream);
+    algoU->run(z,robj,*outStream);
     *outStream << "Trust-Region Newton required " << (std::clock()-timer_tr)/(RealT)CLOCKS_PER_SEC
                << " seconds.\n";
-    ROL::Ptr<ROL::Vector<RealT> > zTR = z.clone();
+    ROL::Ptr<ROL::Vector<RealT>> zTR = z.clone();
     zTR->set(z);
 
     // Solve using a composite step method.
-    step   = ROL::makePtr<ROL::CompositeStep<RealT>>(*parlist);
-    status = ROL::makePtr<ROL::ConstraintStatusTest<RealT>>(*parlist);
-    algo   = ROL::makePtr<ROL::Algorithm<RealT>>(step,status,false);
+    const auto algoE = ROL::makePtr<ROL::TypeE::CompositeStepAlgorithm<RealT>>(*parlist);
     x.zero();
     ROL::Elementwise::Fill<RealT> setFunc(0.25);
     x.applyUnary(setFunc);
     std::clock_t timer_cs = std::clock();
-    algo->run(x,g,l,c,obj,con,true,*outStream);
+    algoE->run(x,g,obj,con,l,c,*outStream);
     *outStream << "Composite Step required " << (std::clock()-timer_cs)/(RealT)CLOCKS_PER_SEC
                << " seconds.\n";
 
     // Compute error between solutions
-    ROL::Ptr<ROL::Vector<RealT> > err = z.clone();
+    ROL::Ptr<ROL::Vector<RealT>> err = z.clone();
     err->set(*zTR); err->axpy(-1.,z);
     errorFlag += (err->norm() > 1.e-4) ? 1 : 0;
     if (errorFlag) {

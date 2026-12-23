@@ -10,7 +10,8 @@
 #ifndef ROL_SROMGENERATOR_HPP
 #define ROL_SROMGENERATOR_HPP
 
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_Problem.hpp"
+#include "ROL_Solver.hpp"
 #include "ROL_ScalarLinearConstraint.hpp"
 #include "ROL_SampleGenerator.hpp"
 #include "ROL_MomentObjective.hpp"
@@ -99,14 +100,14 @@ private:
 
 public:
 
-  SROMGenerator(ROL::ParameterList               &parlist,
+  SROMGenerator(ParameterList                        &parlist,
           const Ptr<BatchManager<Real>>              &bman,
           const std::vector<Ptr<Distribution<Real>>> &dist,
                 std::ostream                         &outStream = std::cout)
     : SampleGenerator<Real>(bman), parlist_(parlist), dist_(dist),
       dimension_(dist.size()) {
     // Get SROM sublist
-    ROL::ParameterList &list = parlist.sublist("SOL").sublist("Sample Generator").sublist("SROM");
+    ParameterList &list = parlist.sublist("SOL").sublist("Sample Generator").sublist("SROM");
     numSamples_    = list.get("Number of Samples",50);
     adaptive_      = list.get("Adaptive Sampling",false);
     numNewSamples_ = list.get("Number of New Samples Per Adaptation",0);
@@ -124,23 +125,28 @@ public:
     Ptr<AtomVector<Real>> atom, atom_lo, atom_hi, atom_eq;
     Ptr<Vector<Real>> x, x_lo, x_hi, x_eq;
     initialize_vectors(prob,prob_lo,prob_hi,prob_eq,atom,atom_lo,atom_hi,atom_eq,x,x_lo,x_hi,x_eq,bman);
-    Ptr<Vector<Real>> l = makePtr<SingletonVector<Real>>(0.0);
+    const auto l = makePtr<SingletonVector<Real>>(0.0);
     // Initialize constraints
-    Ptr<BoundConstraint<Real>> bnd = makePtr<Bounds<Real>>(x_lo,x_hi);
-    Ptr<Constraint<Real>>      con = makePtr<ScalarLinearConstraint<Real>>(x_eq,1.0);
+    const auto bnd = makePtr<Bounds<Real>>(x_lo,x_hi);
+    const auto con = makePtr<ScalarLinearConstraint<Real>>(x_eq,1.0);
     if (presolve) { // Optimize over atom locations only
-      ROL::ParameterList pslist(list);
+      ParameterList pslist(list);
       pslist.sublist("Step").set("Type","Trust Region");
-      Ptr<Objective<Real>> obj = initialize_objective(dist,bman,false,true,pslist);
-      OptimizationProblem<Real> optProblem(obj,x,bnd);
-      OptimizationSolver<Real>  optSolver(optProblem, pslist);
+      const auto obj = initialize_objective(dist,bman,false,true,pslist);
+      const auto optProblem = makePtr<Problem<Real>>(obj,x);
+      optProblem->addBoundConstraint(bnd);
+      optProblem->finalize(false,true,outStream);
+      Solver<Real> optSolver(optProblem, pslist);
       optSolver.solve(outStream);
     }
     // Optimization over atom locations and probabilities
-    Ptr<Objective<Real>> obj = initialize_objective(dist,bman,true,true,list);
-    OptimizationProblem<Real> optProblem(obj,x,bnd,con,l);
-    optProblem.check(outStream);
-    OptimizationSolver<Real>  optSolver(optProblem, list);
+    const auto obj = initialize_objective(dist,bman,true,true,list);
+    const auto optProblem = makePtr<Problem<Real>>(obj,x);
+    optProblem->addBoundConstraint(bnd);
+    optProblem->addLinearConstraint("Total Probability",con,l);
+    optProblem->finalize(false,true,outStream);
+    optProblem->check(true,outStream);
+    Solver<Real> optSolver(optProblem, list);
     optSolver.solve(outStream);
     // Prune samples with zero weight and set samples/weights
     pruneSamples(*prob,*atom);

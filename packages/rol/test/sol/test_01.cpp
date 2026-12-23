@@ -16,7 +16,6 @@
 #include "ROL_StdBoundConstraint.hpp"
 #include "ROL_Types.hpp"
 
-#include "ROL_OptimizationSolver.hpp"
 #include "ROL_StochasticProblem.hpp"
 #include "ROL_Solver.hpp"
 #include "ROL_RiskMeasureFactory.hpp"
@@ -34,7 +33,7 @@ template<class Real>
 class ParametrizedObjectiveEx1 : public ROL::Objective<Real> {
 public:
   Real value( const ROL::Vector<Real> &x, Real &tol ) {
-    ROL::Ptr<const std::vector<Real> > ex = 
+    ROL::Ptr<const std::vector<Real>> ex = 
       dynamic_cast<const ROL::StdVector<Real>&>(x).getVector();
     Real quad = 0.0, lin = 0.0;
     std::vector<Real> p = this->getParameter();
@@ -47,9 +46,9 @@ public:
   }
 
   void gradient( ROL::Vector<Real> &g, const ROL::Vector<Real> &x, Real &tol ) {
-    ROL::Ptr<const std::vector<Real> > ex = 
+    ROL::Ptr<const std::vector<Real>> ex = 
       dynamic_cast<const ROL::StdVector<Real>&>(x).getVector();
-    ROL::Ptr<std::vector<Real> > eg =
+    ROL::Ptr<std::vector<Real>> eg =
       dynamic_cast<ROL::StdVector<Real>&>(g).getVector();
     std::vector<Real> p = this->getParameter();
     unsigned size = ex->size();
@@ -59,11 +58,11 @@ public:
   }
 
   void hessVec( ROL::Vector<Real> &hv, const ROL::Vector<Real> &v, const ROL::Vector<Real> &x, Real &tol ) {
-    ROL::Ptr<const std::vector<Real> > ex = 
+    ROL::Ptr<const std::vector<Real>> ex = 
       dynamic_cast<const ROL::StdVector<Real>&>(x).getVector();
-    ROL::Ptr<const std::vector<Real> > ev = 
+    ROL::Ptr<const std::vector<Real>> ev = 
       dynamic_cast<const ROL::StdVector<Real>&>(v).getVector();
-    ROL::Ptr<std::vector<Real> > ehv =
+    ROL::Ptr<std::vector<Real>> ehv =
       dynamic_cast<ROL::StdVector<Real>&>(hv).getVector();
     std::vector<Real> p = this->getParameter();
     unsigned size = ex->size();
@@ -74,14 +73,13 @@ public:
 };
 
 bool setUpAndSolve(ROL::ParameterList &list,
-                   ROL::Ptr<ROL::Objective<RealT> > &pObj,
-                   ROL::Ptr<ROL::SampleGenerator<RealT> > &sampler,
-                   ROL::Ptr<ROL::Vector<RealT> > &x,
-                   ROL::Ptr<ROL::BoundConstraint<RealT> > &bnd,
+                   ROL::Ptr<ROL::Objective<RealT>> &pObj,
+                   ROL::Ptr<ROL::SampleGenerator<RealT>> &sampler,
+                   ROL::Ptr<ROL::Vector<RealT>> &x,
+                   ROL::Ptr<ROL::BoundConstraint<RealT>> &bnd,
                    std::ostream & outStream) {
   x->zero();
-  ROL::Ptr<ROL::StochasticProblem<RealT>>
-    newprob = ROL::makePtr<ROL::StochasticProblem<RealT>>(pObj,x);
+  const auto newprob = ROL::makePtr<ROL::StochasticProblem<RealT>>(pObj,x);
   if (bnd->isActivated()) newprob->addBoundConstraint(bnd);
   newprob->makeObjectiveStochastic(list,sampler);
   outStream << "\nCheck Derivatives of Stochastic Objective Function\n";
@@ -140,28 +138,27 @@ int main(int argc, char* argv[]) {
     /**********************************************************************************************/
     // Build vectors
     unsigned dim = 4;
-    ROL::Ptr<std::vector<RealT> > x_ptr = ROL::makePtr<std::vector<RealT>>(dim,0.0);
-    ROL::Ptr<ROL::Vector<RealT> > x = ROL::makePtr<ROL::StdVector<RealT>>(x_ptr);
-    ROL::Ptr<std::vector<RealT> > d_ptr = ROL::makePtr<std::vector<RealT>>(dim,0.0);
-    ROL::Ptr<ROL::Vector<RealT> > d = ROL::makePtr<ROL::StdVector<RealT>>(d_ptr);
+    auto x_ptr = ROL::makePtr<std::vector<RealT>>(dim,0.0);
+    auto d_ptr = ROL::makePtr<std::vector<RealT>>(dim,0.0);
+    ROL::Ptr<ROL::Vector<RealT>> x = ROL::makePtr<ROL::StdVector<RealT>>(x_ptr);
+    ROL::Ptr<ROL::Vector<RealT>> d = ROL::makePtr<ROL::StdVector<RealT>>(d_ptr);
     setRandomVector(*d_ptr);
     // Build samplers
     int nSamp = 1000;
     unsigned sdim = dim + 2;
     std::vector<RealT> tmp(2,0.); tmp[0] = -1.; tmp[1] = 1.;
-    std::vector<std::vector<RealT> > bounds(sdim,tmp);
-    ROL::Ptr<ROL::BatchManager<RealT> > bman =
-      ROL::makePtr<ROL::BatchManager<RealT>>();
-    ROL::Ptr<ROL::SampleGenerator<RealT> > sampler =
-      ROL::makePtr<ROL::MonteCarloGenerator<RealT>>(nSamp,bounds,bman,false,false,100);
+    std::vector<std::vector<RealT>> bounds(sdim,tmp);
+    auto bman = ROL::makePtr<ROL::BatchManager<RealT>>();
+    ROL::Ptr<ROL::SampleGenerator<RealT>> sampler
+      = ROL::makePtr<ROL::MonteCarloGenerator<RealT>>(nSamp,bounds,bman,false,false,100);
     // Build stochastic objective function
-    ROL::Ptr<ROL::Objective<RealT> > pObj =
-      ROL::makePtr<ParametrizedObjectiveEx1<RealT>>();
+    ROL::Ptr<ROL::Objective<RealT>> pObj
+      = ROL::makePtr<ParametrizedObjectiveEx1<RealT>>();
     // Build bound constraints
     std::vector<RealT> l(dim,0.0);
     std::vector<RealT> u(dim,1.0);
-    ROL::Ptr<ROL::BoundConstraint<RealT> > bnd = 
-      ROL::makePtr<ROL::StdBoundConstraint<RealT>>(l,u);
+    ROL::Ptr<ROL::BoundConstraint<RealT>> bnd
+      = ROL::makePtr<ROL::StdBoundConstraint<RealT>>(l,u);
     //bnd->deactivate();
     // Test parametrized objective functions
     *outStream << "Check Derivatives of Parametrized Objective Function\n";

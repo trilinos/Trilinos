@@ -9,7 +9,7 @@
 
 #include "ROL_GlobalMPISession.hpp"
 #include "compressed_sensing.hpp"
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_Solver.hpp"
 #include <iostream>
 
 using OrdinalT = int;
@@ -51,7 +51,7 @@ int main( int argc, char* argv[] ) {
     RealT gamma = 1e-2;
   
     auto opt = ROL::make_l1_penalty_problem( obj, x, gamma );
-    ROL::OptimizationSolver<RealT> solver(*opt, *parlist);
+    ROL::Solver<RealT> solver(opt, *parlist);
     solver.solve(os);
   } catch( std::exception& e ) {
     os << e.what() << std::endl;

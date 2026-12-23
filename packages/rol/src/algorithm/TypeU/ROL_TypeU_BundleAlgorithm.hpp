@@ -65,6 +65,7 @@ public:
   BundleAlgorithm( ParameterList &parlist,
                    const Ptr<LineSearch_U<Real>> &lineSearch = nullPtr );
 
+  using Algorithm<Real>::run;
   void run( Vector<Real>       &x,
             const Vector<Real> &g, 
             Objective<Real>    &obj,

@@ -22,7 +22,8 @@
 #include "ROL_MonteCarloGenerator.hpp"
 #include "ROL_StdTeuchosBatchManager.hpp"
 
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_StochasticProblem.hpp"
+#include "ROL_Solver.hpp"
 
 typedef double RealT;
 
@@ -76,13 +77,15 @@ void setUpAndSolve(ROL::ParameterList &list,
                    ROL::Ptr<ROL::Vector<RealT> > &x,
                    ROL::Ptr<ROL::BoundConstraint<RealT> > &bnd,
                    std::ostream & outStream) {
-  ROL::OptimizationProblem<RealT> opt(pObj,x,bnd);
-  opt.setStochasticObjective(list,sampler);
+  const auto opt = ROL::makePtr<ROL::StochasticProblem<RealT>>(pObj,x);
+  opt->addBoundConstraint(bnd);
+  opt->makeObjectiveStochastic(list,sampler);
+  opt->finalize(false,true,outStream);
   outStream << "\nCheck Derivatives of Stochastic Objective Function\n";
-  opt.check(outStream);
+  opt->check(true,outStream);
   // Run ROL algorithm
   list.sublist("Step").set("Type","Trust Region");
-  ROL::OptimizationSolver<RealT> solver(opt,list);
+  ROL::Solver<RealT> solver(opt,list);
   solver.solve(outStream);
 }
 
@@ -142,17 +145,15 @@ int main(int argc, char* argv[]) {
     
     auto parlist = ROL::getParametersFromXmlFile( filename );
     ROL::ParameterList list = *parlist;
-    // Build ROL algorithm
-    ROL::Ptr<ROL::Algorithm<RealT> > algo;
     /**********************************************************************************************/
     /************************* CONSTRUCT SOL COMPONENTS *******************************************/
     /**********************************************************************************************/
     // Build vectors
     const unsigned dim = 4;
-    ROL::Ptr<std::vector<RealT> > x_ptr = ROL::makePtr<std::vector<RealT>>(dim);
-    ROL::Ptr<std::vector<RealT> > d_ptr = ROL::makePtr<std::vector<RealT>>(dim);
-    ROL::Ptr<ROL::Vector<RealT> > x = ROL::makePtr<ROL::StdVector<RealT>>(x_ptr);
-    ROL::Ptr<ROL::Vector<RealT> > d = ROL::makePtr<ROL::StdVector<RealT>>(d_ptr);
+    ROL::Ptr<std::vector<RealT>> x_ptr = ROL::makePtr<std::vector<RealT>>(dim);
+    ROL::Ptr<std::vector<RealT>> d_ptr = ROL::makePtr<std::vector<RealT>>(dim);
+    ROL::Ptr<ROL::Vector<RealT>> x = ROL::makePtr<ROL::StdVector<RealT>>(x_ptr);
+    ROL::Ptr<ROL::Vector<RealT>> d = ROL::makePtr<ROL::StdVector<RealT>>(d_ptr);
     setRandomVector(*x_ptr,commptr);
     setRandomVector(*d_ptr,commptr);
     // Build samplers

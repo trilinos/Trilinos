@@ -11,7 +11,6 @@
     \brief Shows how to minimize a quadratic functional with linear constraints
 */
 
-#include "ROL_OptimizationSolver.hpp"
 #include "ROL_Solver.hpp"
 #include "ROL_ParameterList.hpp"
 #include "ROL_Ptr.hpp"
@@ -137,18 +136,14 @@ int main(int argc, char *argv[]) {
     ROL::Ptr<ROL::BoundConstraint<RealT>> ibnd = ROL::makePtr<ROL::Bounds<RealT>>(ll,lu);
 
     // Solve using Augmented Lagrangian from ROL version 1.0
-    ROL::ParameterList parlist;
-    parlist.sublist("Step").set("Type","Augmented Lagrangian");
-    ROL::OptimizationProblem<RealT> problem1(pobj, x, icon, imul, ibnd);
-    ROL::OptimizationSolver<RealT> solver1(problem1, parlist);
-    solver1.solve(*outStream);
-    x->print(*outStream);
 
     // Solve using Augmented Lagrangian from ROL version 2.0
     x->zero();
+    ROL::ParameterList parlist;
+    parlist.sublist("Step").set("Type","Augmented Lagrangian");
     parlist.sublist("Step").set("Type","Augmented Lagrangian");
     parlist.sublist("General").set("Output Level", 1);
-    ROL::Ptr<ROL::Problem<RealT>> problem2 = ROL::makePtr<ROL::Problem<RealT>>(pobj,x);
+    const auto problem2 = ROL::makePtr<ROL::Problem<RealT>>(pobj,x);
     problem2->addLinearConstraint("Linear Inequality Constraint", icon, imul, ibnd);
     problem2->finalize(true,true,*outStream);
     ROL::Solver<RealT> solver2(problem2, parlist);
@@ -161,7 +156,7 @@ int main(int argc, char *argv[]) {
     parlist.sublist("Step").sublist("Trust Region").set("Subproblem Model","Lin-More");
     parlist.sublist("General").set("Output Level", 1);
     parlist.sublist("General").sublist("Polyhedral Projection").set("Type","Semismooth Newton");
-    ROL::Ptr<ROL::Problem<RealT>> problem3 = ROL::makePtr<ROL::Problem<RealT>>(pobj,x);
+    const auto problem3 = ROL::makePtr<ROL::Problem<RealT>>(pobj,x);
     problem3->addLinearConstraint("Linear Inequality Constraint", icon, imul, ibnd);
     problem3->setProjectionAlgorithm(parlist);
     problem3->finalize(false,true,*outStream);

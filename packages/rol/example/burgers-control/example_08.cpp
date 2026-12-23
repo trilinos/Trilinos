@@ -12,11 +12,10 @@
            full-space methods.
 */
 
-#include "ROL_Algorithm.hpp"
-
 #include "ROL_Reduced_Objective_SimOpt.hpp"
 #include "ROL_MonteCarloGenerator.hpp"
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_StochasticProblem.hpp"
+#include "ROL_Solver.hpp"
 #include "ROL_ParameterList.hpp"
 #include "ROL_Stream.hpp"
 
@@ -176,12 +175,13 @@ int main(int argc, char *argv[]) {
     /************* INITIALIZE OPTIMIZATION PROBLEM ***************************/
     /*************************************************************************/
     ROL::ParameterList SOLlist;
-    SOLlist.sublist("SOL").set("Type","Risk Averse");
-    SOLlist.sublist("SOL").set("Store Sampled Value and Gradient",storage);
-    SOLlist.sublist("SOL").sublist("Risk Measure").set("Name","KL Divergence");
-    SOLlist.sublist("SOL").sublist("Risk Measure").sublist("KL Divergence").set("Threshold",1.e-2);
-    ROL::OptimizationProblem<RealT> optProb(robj,zp,Zbnd);
-    optProb.setStochasticObjective(SOLlist,sampler);
+    SOLlist.sublist("SOL").sublist("Objective").set("Type","Risk Averse");
+    SOLlist.sublist("SOL").sublist("Objective").set("Store Sampled Value and Gradient",storage);
+    SOLlist.sublist("SOL").sublist("Objective").sublist("Risk Measure").set("Name","KL Divergence");
+    SOLlist.sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist("KL Divergence").set("Threshold",1.e-2);
+    const auto optProb = ROL::makePtr<ROL::StochasticProblem<RealT>>(robj,zp);
+    optProb->addBoundConstraint(Zbnd);
+    optProb->makeObjectiveStochastic(SOLlist,sampler);
     /*************************************************************************/
     /************* CHECK DERIVATIVES AND CONSISTENCY *************************/
     /*************************************************************************/
@@ -209,7 +209,7 @@ int main(int argc, char *argv[]) {
         comm->barrier();
       }
     }
-    optProb.check(*outStream0);
+    optProb->check(true,*outStream0);
     /*************************************************************************/
     /************* RUN OPTIMIZATION ******************************************/
     /*************************************************************************/
@@ -219,7 +219,7 @@ int main(int argc, char *argv[]) {
     
     // RUN OPTIMIZATION
     parlist->sublist("Step").set("Type","Trust Region");
-    ROL::OptimizationSolver<RealT> solver(optProb,*parlist);
+    ROL::Solver<RealT> solver(optProb,*parlist);
     zp->zero();
     solver.solve(*outStream0);
     /*************************************************************************/
@@ -236,7 +236,7 @@ int main(int argc, char *argv[]) {
       }
       ofs.close();
     }
-    *outStream0 << "Scalar Parameter: " << optProb.getSolutionStatistic() << "\n\n";
+    *outStream0 << "Scalar Parameter: " << optProb->getSolutionStatistic() << "\n\n";
   }
   catch (std::logic_error& err) {
     *outStream << err.what() << "\n";

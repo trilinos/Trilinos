@@ -14,10 +14,8 @@
 #include "ROL_ProfiledVector.hpp"
 #include "ROL_StdVector.hpp"
 #include "ROL_Zakharov.hpp"
-#include "ROL_Algorithm.hpp"
-#include "ROL_TrustRegionStep.hpp"
-#include "ROL_StatusTest.hpp"
 #include "ROL_Stream.hpp"
+#include "ROL_TypeU_TrustRegionAlgorithm.hpp"
 
 #include "ROL_GlobalMPISession.hpp"
 
@@ -29,14 +27,6 @@ ROL::VectorFunctionCalls<int>
 ROL::ProfiledVector<int,RealT>::functionCalls_ = ROL::VectorFunctionCalls<int>();
 
 int main(int argc, char *argv[]) {
-
-
-  using ROL::ParameterList;
-
-  typedef std::vector<RealT>                  vector;
-
-  typedef ROL::Vector<RealT>                  V;
-  typedef ROL::StdVector<RealT>               SV;
 
   ROL::GlobalMPISession mpiSession(&argc, &argv,0);
 
@@ -58,30 +48,26 @@ int main(int argc, char *argv[]) {
     auto parlist = ROL::getParametersFromXmlFile(paramfile);
 
     // Define algorithm.
-    ROL::Ptr<ROL::Step<RealT>>
-      step = ROL::makePtr<ROL::TrustRegionStep<RealT>>(*parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>>
-      status = ROL::makePtr<ROL::StatusTest<RealT>>(*parlist);
-    ROL::Algorithm<RealT> algo(step,status,false);
+    const auto algo = ROL::makePtr<ROL::TypeU::TrustRegionAlgorithm<RealT>>(*parlist);
 
-    ROL::Ptr<vector> x_ptr = ROL::makePtr<vector>(dim,1.0);
-    ROL::Ptr<vector> k_ptr = ROL::makePtr<vector>(dim);
+    ROL::Ptr<std::vector<RealT>> x_ptr = ROL::makePtr<std::vector<RealT>>(dim,1.0);
+    ROL::Ptr<std::vector<RealT>> k_ptr = ROL::makePtr<std::vector<RealT>>(dim);
 
     for(int i=0;i<dim;++i) {
       (*k_ptr)[i] = 1.0 + i;
     }
 
-    ROL::Ptr<V> xs = ROL::makePtr<SV>(x_ptr);
-    ROL::Ptr<V> ks = ROL::makePtr<SV>(k_ptr);
+    ROL::Ptr<ROL::Vector<RealT>> xs = ROL::makePtr<ROL::StdVector<RealT>>(x_ptr);
+    ROL::Ptr<ROL::Vector<RealT>> ks = ROL::makePtr<ROL::StdVector<RealT>>(k_ptr);
 
     // Create ProfiledVector objects
     ROL::ProfiledVector<int,RealT> xpf(xs);
-    ROL::Ptr<V> kpf = ROL::makePtr<ROL::ProfiledVector<int,RealT>>(ks);
+    ROL::Ptr<ROL::Vector<RealT>> kpf = ROL::makePtr<ROL::ProfiledVector<int,RealT>>(ks);
 
     ROL::ZOO::Objective_Zakharov<RealT> obj(kpf);
 
     // Run algorithm.
-    algo.run(xpf, obj, true, *outStream);
+    algo->run(xpf, obj, *outStream);
 
     // Display number of function calls
     ROL::printVectorFunctionCalls(xpf, *outStream);

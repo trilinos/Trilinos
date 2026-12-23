@@ -74,7 +74,7 @@ public:
    
   bool initialGuessIsFeasible() { return false; }
   
-  Real getInitialObjectiveValue() { 
+  Real getInitialObjectiveValue() {
     return Real(-24.98);
   }
  

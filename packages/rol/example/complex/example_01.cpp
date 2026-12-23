@@ -21,7 +21,7 @@
 
 #include "ROL_GlobalMPISession.hpp"
 
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_Solver.hpp"
 #include "ROL_ComplexStdVector.hpp"
 #include "HermitianMatrix.hpp"
 #include "RayleighQuotient.hpp"
@@ -65,6 +65,7 @@ int main(int argc, char *argv[]) {
                        << d[2] << "," << d[3] << "])" << std::endl;
  
     ParameterList parlist;
+    parlist.sublist("General").set("Output Level",1);
     auto& steplist = parlist.sublist("Step");
     steplist.set("Type", "Trust Region");
 
@@ -76,13 +77,12 @@ int main(int argc, char *argv[]) {
 
     z->randomize();
 
-    auto problem = OptimizationProblem<RealT>(obj,z);
-    auto solver  = OptimizationSolver<RealT>(problem,parlist);
+    const auto problem = makePtr<Problem<RealT>>(obj,z);
+    auto solver  = Solver<RealT>(problem,parlist);
     solver.solve(os); 
 
     os << "Optimal z:" << std::endl;
     
-    z->set(*(problem.getSolutionVector()));
     z->print(os);
     
     auto tol = std::sqrt(ROL_EPSILON<RealT>());

@@ -13,9 +13,7 @@
 */
 
 #include "ROL_SimpleEqConstrained.hpp"
-#include "ROL_Algorithm.hpp"
-#include "ROL_ConstraintStatusTest.hpp"
-#include "ROL_CompositeStep.hpp"
+#include "ROL_TypeE_CompositeStepAlgorithm.hpp"
 #include "ROL_Stream.hpp"
 #include "ROL_GlobalMPISession.hpp"
 
@@ -493,6 +491,7 @@ int main(int argc, char *argv[]) {
     // Define algorithm.
     ROL::ParameterList parlist;
     std::string stepname = "Composite Step";
+    parlist.sublist("General").set("Output Level",1);
     parlist.sublist("Step").sublist(stepname).sublist("Optimality System Solver").set("Nominal Relative Tolerance",1.e-4);
     parlist.sublist("Step").sublist(stepname).sublist("Optimality System Solver").set("Fix Tolerance",true);
     parlist.sublist("Step").sublist(stepname).sublist("Tangential Subproblem Solver").set("Iteration Limit",20);
@@ -502,21 +501,13 @@ int main(int argc, char *argv[]) {
     parlist.sublist("Status Test").set("Constraint Tolerance",1.e-12);
     parlist.sublist("Status Test").set("Step Tolerance",1.e-18);
     parlist.sublist("Status Test").set("Iteration Limit",100);
-    ROL::Ptr<ROL::Step<RealT>>
-      step = ROL::makePtr<ROL::CompositeStep<RealT>>(parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>>
-      status = ROL::makePtr<ROL::ConstraintStatusTest<RealT>>(parlist);
-    ROL::Algorithm<RealT> algo(step,status,false);
+    ROL::TypeE::CompositeStepAlgorithm<RealT> algo(parlist);
 
     // Run Algorithm
     vl.zero();
     //(*x_ptr)[0] = 3.0; (*x_ptr)[1] = 2.0; (*x_ptr)[2] = 2.0; (*x_ptr)[3] = 1.0; (*x_ptr)[4] = 1.0;
     //(*x_ptr)[0] = -5.0; (*x_ptr)[1] = -5.0; (*x_ptr)[2] = -5.0; (*x_ptr)[3] = -6.0; (*x_ptr)[4] = -6.0;
-
-    std::vector<std::string> output = algo.run(x, g, vl, vc, *obj, *constr, false);
-    for ( luint i = 0; i < output.size(); i++ ) {
-      *outStream << output[i];
-    }
+    algo.run(x, g, *obj, *constr, vl, vc, *outStream);
 
     // Compute Error
     *outStream << "\nReference solution x_r =\n";

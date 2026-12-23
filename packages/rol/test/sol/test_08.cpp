@@ -16,7 +16,7 @@
 #include "ROL_StdBoundConstraint.hpp"
 #include "ROL_Types.hpp"
 
-#include "ROL_OptimizationProblem.hpp"
+#include "ROL_StochasticProblem.hpp"
 #include "ROL_Solver.hpp"
 #include "ROL_Objective.hpp"
 #include "ROL_BatchManager.hpp"
@@ -73,21 +73,19 @@ RealT setUpAndSolve(ROL::ParameterList                    & list,
                     ROL::Ptr<ROL::Vector<RealT>>          & x,
                     ROL::Ptr<ROL::BoundConstraint<RealT>> & bnd,
                     std::ostream                          & outStream) {
-  ROL::OptimizationProblem<RealT> opt(pObj,x,bnd);
-  opt.setStochasticObjective(list,sampler);
-  ROL::Ptr<ROL::Problem<RealT>>
-    newprob = ROL::makePtr<ROL::Problem<RealT>>(opt.getObjective(),opt.getSolutionVector());
-  if (opt.getBoundConstraint()->isActivated())
-    newprob->addBoundConstraint(opt.getBoundConstraint());
+  const auto opt = ROL::makePtr<ROL::StochasticProblem<RealT>>(pObj,x);
+  opt->addBoundConstraint(bnd);
+  opt->makeObjectiveStochastic(list,sampler);
   outStream << "\nCheck Derivatives of Stochastic Objective Function\n";
-  newprob->check(true,outStream);
+  opt->finalize(false,true,outStream);
+  opt->check(true,outStream);
   // Run ROL algorithm
   list.sublist("Step").set("Type","Trust Region");
-  ROL::Solver<RealT> solver(newprob,list);
+  ROL::Solver<RealT> solver(opt,list);
   solver.solve(outStream);
-  ROL::Ptr<ROL::Objective<RealT>> robj = opt.getObjective();
+  const auto robj = opt->getObjective();
   RealT tol(1.e-8);
-  return robj->value(*(opt.getSolutionVector()),tol);
+  return robj->value(*(opt->getPrimalOptimizationVector()),tol);
 }
 
 void setRandomVector(std::vector<RealT> &x) {

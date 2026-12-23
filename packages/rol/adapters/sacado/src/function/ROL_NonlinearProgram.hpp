@@ -15,7 +15,7 @@
 #include "ROL_StdVector.hpp"
 #include "ROL_Bounds.hpp"
 #include "ROL_PartitionedVector.hpp"
-#include "ROL_OptimizationProblem.hpp"
+#include "ROL_Problem.hpp"
 #include "ROL_Sacado_StdObjective.hpp"
 #include "ROL_Sacado_StdConstraint.hpp"
 #include <cmath>
@@ -45,21 +45,21 @@ class NonlinearProgram {
  
 protected:
 
-  typedef Vector<Real>                V;
-  typedef StdVector<Real>             SV;
-  typedef PartitionedVector<Real>     PV;
+  typedef Vector<Real>            V;
+  typedef StdVector<Real>         SV;
+  typedef PartitionedVector<Real> PV;
 
-  typedef Objective<Real>             OBJ;
-  typedef Constraint<Real>            CON;
-  typedef Bounds<Real>                BND;
-  typedef OptimizationProblem<Real>   OPT;
+  typedef Objective<Real>         OBJ;
+  typedef Constraint<Real>        CON;
+  typedef BoundConstraint<Real>   BND;
+  typedef Problem<Real>           OPT;
 
   typedef typename vector<Real>::size_type size_type;
 
 private:
 
-  ROL::Ptr<vector<Real> > lp_;
-  ROL::Ptr<vector<Real> > up_;
+  ROL::Ptr<vector<Real>> lp_;
+  ROL::Ptr<vector<Real>> up_;
   ROL::Ptr<BND> bnd_;
 
 protected:
@@ -112,7 +112,7 @@ protected:
   const ROL::Ptr<V> getEqualityMultiplier() { 
     int n = dimension_ce();
     if( n > 0 ) {
-      ROL::Ptr<vector<Real> > l = ROL::makePtr<vector<Real>>(n,1.0);
+      auto l = ROL::makePtr<vector<Real>>(n,1.0);
       return ROL::makePtr<SV>(l);
     }
     else {
@@ -131,7 +131,7 @@ protected:
   const ROL::Ptr<V> getInequalityMultiplier() {
     int n = dimension_ci();
     if( n > 0 ) {
-      ROL::Ptr<vector<Real> > l = ROL::makePtr<vector<Real>>(n,1.0);
+      auto l = ROL::makePtr<vector<Real>>(n,1.0);
       return ROL::makePtr<SV>(l);
     }
     else {
@@ -149,7 +149,7 @@ protected:
                           ROL::makePtr<vector<Real>>(n,lval) );
       ROL::Ptr<V> u = ROL::makePtr<SV>(
                           ROL::makePtr<vector<Real>>(n,uval) );
-      return ROL::makePtr<BND>(l,u);
+      return ROL::makePtr<ROL::Bounds<Real>>(l,u);
     }
     else {
       return ROL::nullPtr;
@@ -158,9 +158,8 @@ protected:
 
   /* \brief Create vector */
   ROL::Ptr<V> createOptVector( const Real * const array ) {
-    ROL::Ptr<vector<Real> > x = 
-      ROL::makePtr<vector<Real>>(array,array+dimension_x());
-    return ROL::makePtr<SV>( x ); 
+    auto x = ROL::makePtr<vector<Real>>(array,array+dimension_x());
+    return ROL::makePtr<SV>( x );
   }
 
   // Create an ROL::Ptr to a std::vector with dimensionality of the optimization space
@@ -192,22 +191,28 @@ public:
      up_ = ROL::makePtr<vector<Real>>(n,ROL::ROL_INF<Real>());
      ROL::Ptr<V> l = ROL::makePtr<SV>( lp_ );
      ROL::Ptr<V> u = ROL::makePtr<SV>( up_ );
-     bnd_ = ROL::makePtr<BND>( l, u ); 
+     bnd_ = ROL::makePtr<ROL::Bounds<Real>>( l, u ); 
   }
 
    /* \brief Create the OptimizationProblem from the supplied components and 
              return it */
-  ROL::Ptr<OPT> getOptimizationProblem() {
-    ROL::Ptr<V> x = getInitialGuess()->clone();
+  ROL::Ptr<OPT> getOptimizationProblem(ROL::Ptr<V>& x) {
+    x = getInitialGuess()->clone();
     x->set(*getInitialGuess());
-    return ROL::makePtr<OPT>( getObjective(),
-                                   x,
-                                   getBoundConstraint(),
-                                   getEqualityConstraint(),
-                                   getEqualityMultiplier(),
-                                   getInequalityConstraint(),
-                                   getInequalityMultiplier(),
-                                   getInequalityBoundConstraint() );
+    auto problem = ROL::makePtr<OPT>( getObjective(), x );
+    const auto bnd = getBoundConstraint();
+    if (bnd != ROL::nullPtr)
+      problem->addBoundConstraint(bnd);
+    const auto econ = getEqualityConstraint();
+    const auto emul = getEqualityMultiplier();
+    if (econ != ROL::nullPtr && emul != ROL::nullPtr)
+      problem->addConstraint("Equality",econ,emul);
+    const auto icon = getInequalityConstraint();
+    const auto imul = getInequalityMultiplier();
+    const auto ibnd = getInequalityBoundConstraint();
+    if (icon != ROL::nullPtr && imul != ROL::nullPtr && ibnd != ROL::nullPtr)
+      problem->addConstraint("Inequality",icon,imul,ibnd);
+    return problem;
   }
 
   /* \brief Return the initial guess for the optimization vector */
@@ -229,31 +234,20 @@ public:
      return ROL_INF<Real>(); 
   };
    
-   /* \brief If the problem has known solutions, return whether ROL
-             has acceptibly solved problem */
+  /* \brief If the problem has known solutions, return whether ROL
+            has acceptibly solved problem */
   bool foundAcceptableSolution( const V &x, const Real &tolerance=std::sqrt(ROL_EPSILON<Real>()) ) {
     ROL::Ptr<const PV> sol = ROL::dynamicPtrCast<const PV>( getSolutionSet() );
-    ROL::Ptr<V> error;
-    ROL::Ptr<const V> xv;
-    if ( dimension_ci() > 0 ) {
-      xv = dynamic_cast<const PV&>(x).get(0);
-      error = xv->clone();
-    }
-    else {
-      xv = ROL::makePtrFromRef(x);
-      error = x.clone();
-    }
+    ROL::Ptr<V> error = x.clone();
  
     Real minerror = ROL::ROL_INF<Real>();
     for( size_type k=0; k<sol->numVectors(); ++k) {
-      error->set(*xv);
+      error->set(x);
       error->axpy(-1.0,*(sol->get(k)));
       minerror = std::min(minerror,error->norm());
     }
     return (minerror < tolerance);
   }
-  
-   
 
 }; // class NonlinearProgram
 

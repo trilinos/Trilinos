@@ -33,7 +33,7 @@ inline ROL::Ptr<const ROL::ParameterList> getValidROLParameters() {
     general.set("Inexact Gradient",                         false);
     general.set("Inexact Hessian-Times-A-Vector",           false);
     general.set("Scale for Epsilon Active Sets",            1.0  );
-    general.set("Print Verbosity",                          0    );
+    general.set("Output Level",                             1    );
     
     /* ----- BOUND CONSTRAINED CRITICALITY MEASURE --------------*/
     general.set("Projected Gradient Criticality Measure",   false);

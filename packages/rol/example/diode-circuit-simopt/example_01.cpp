@@ -12,11 +12,8 @@
 */
 
 #include "example_01.hpp"
-#include "ROL_Algorithm.hpp"
-#include "ROL_TrustRegionStep.hpp"
-#include "ROL_StatusTest.hpp"
-#include "ROL_CompositeStep.hpp"
-#include "ROL_ConstraintStatusTest.hpp"
+#include "ROL_TypeB_LinMoreAlgorithm.hpp"
+#include "ROL_TypeE_CompositeStepAlgorithm.hpp"
 #include "ROL_BoundConstraint.hpp"
 #include "ROL_ParameterList.hpp"
 
@@ -174,13 +171,9 @@ int main(int argc, char *argv[]) {
       
     if (!use_sqp){    
       // Trust Region
-      ROL::Ptr<ROL::Step<RealT>>
-        step = ROL::makePtr<ROL::TrustRegionStep<RealT>>(*parlist);
-      ROL::Ptr<ROL::StatusTest<RealT>>
-        status = ROL::makePtr<ROL::StatusTest<RealT>>(*parlist);
-      ROL::Algorithm<RealT> algo_tr(step,status,false);
+      ROL::TypeB::LinMoreAlgorithm<RealT> algo_tr(*parlist);
       std::clock_t timer_tr = std::clock();
-      algo_tr.run(z,robj,bcon,true,*outStream);
+      algo_tr.run(z,robj,bcon,*outStream);
       *outStream << "\n Solution " << (*z_ptr)[0] << " " << (*z_ptr)[1] << "\n" << std::endl;
       *outStream << "Trust-Region required " << (std::clock()-timer_tr)/(RealT)CLOCKS_PER_SEC
                  << " seconds.\n";
@@ -200,14 +193,10 @@ int main(int argc, char *argv[]) {
       ROL::StdVector<RealT> c(c_ptr);
       ROL::StdVector<RealT> l(l_ptr);
       
-      ROL::Ptr<ROL::Step<RealT>>
-        step = ROL::makePtr<ROL::CompositeStep<RealT>>(*parlist);
-      ROL::Ptr<ROL::StatusTest<RealT>>
-        status = ROL::makePtr<ROL::ConstraintStatusTest<RealT>>(*parlist);
-      ROL::Algorithm<RealT> algo_cs(step,status,false);
+      ROL::TypeE::CompositeStepAlgorithm<RealT> algo_cs(*parlist);
       //x.zero();
       std::clock_t timer_cs = std::clock();
-      algo_cs.run(x,g,l,c,obj,con,true,*outStream);
+      algo_cs.run(x,g,obj,con,l,c,*outStream);
       *outStream << "\n Solution " << (*z_ptr)[0] << " " << (*z_ptr)[1] << "\n" << std::endl;
       *outStream << "Composite Step required " << (std::clock()-timer_cs)/(RealT)CLOCKS_PER_SEC
 		 << " seconds.\n";

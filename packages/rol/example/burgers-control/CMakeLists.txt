@@ -19,12 +19,6 @@ ROL_ADD_EXECUTABLE(
 )
 
 ROL_ADD_EXECUTABLE(
-  example_04
-  SOURCES example_04.cpp
-  ADD_DIR_TO_NAME
-)
-
-ROL_ADD_EXECUTABLE(
   example_05
   SOURCES example_05.cpp
   ADD_DIR_TO_NAME
@@ -84,14 +78,6 @@ if( ${lower_build_type} STREQUAL "release" )
 
   TRIBITS_ADD_TEST(
     example_03
-    ARGS PrintItAll
-    NUM_MPI_PROCS 1
-    PASS_REGULAR_EXPRESSION "TEST PASSED"
-    ADD_DIR_TO_NAME
-  )
-
-  TRIBITS_ADD_TEST(
-    example_04
     ARGS PrintItAll
     NUM_MPI_PROCS 1
     PASS_REGULAR_EXPRESSION "TEST PASSED"

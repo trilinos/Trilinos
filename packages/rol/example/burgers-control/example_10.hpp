@@ -18,7 +18,8 @@
 // ROL_Types contains predefined constants and objects
 #include "ROL_Types.hpp"
 // ROL algorithmic information
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_StochasticProblem.hpp"
+#include "ROL_Solver.hpp"
 #include "ROL_PrimalDualRisk.hpp"
 // ROL vectors
 #include "ROL_StdVector.hpp"

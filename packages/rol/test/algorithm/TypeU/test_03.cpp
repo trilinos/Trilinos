@@ -52,10 +52,12 @@ int main(int argc, char *argv[]) {
     for ( ROL::ETestOptProblem objFunc = ROL::TESTOPTPROBLEM_ROSENBROCK;
           objFunc < ROL::TESTOPTPROBLEM_LAST; objFunc++ ) {
       std::vector<ROL::Ptr<ROL::Vector<RealT>>> z;
-      ROL::Ptr<ROL::OptimizationProblem<RealT>> problem;
-      ROL::GetTestProblem<RealT>(problem,x0,z,objFunc);
-      e = x0->clone();
-      x = x0->clone();
+      ROL::Ptr<ROL::Problem<RealT>> problem;
+      ROL::GetTestProblem<RealT>(problem,x,z,objFunc);
+      problem->finalize(false,true,*outStream);
+      e  = x->clone();
+      x0 = x->clone();
+      x0->set(*x);
       if (problem->getProblemType() == ROL::TYPE_U) {
         if (objFunc == ROL::TESTOPTPROBLEM_MINIMAX1
             || objFunc == ROL::TESTOPTPROBLEM_MINIMAX2
@@ -68,9 +70,7 @@ int main(int argc, char *argv[]) {
 
           // Run Solver
           x->set(*x0);
-          algo->run(*x,
-                    *problem->getObjective(),
-                    *outStream);
+          algo->run(*problem,*outStream);
 
           // Compute Error
           e->zero();

@@ -24,7 +24,7 @@
     
 #include "ROL_Teuchos_Objective.hpp"
 #include "ROL_Teuchos_Constraint.hpp"
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_Solver.hpp"
 
 #include "ROL_Stream.hpp"
 #include "Teuchos_GlobalMPISession.hpp"
@@ -229,13 +229,14 @@ int main( int argc, char *argv[] ) {
     // Constraint
     auto con = rcp( new LinearTestConstraint<OrdinalT,RealT>{C,d} );
      
-    ROL::OptimizationProblem<RealT> problem(obj,sol,con,mul);
+    const auto problem = ROL::makePtr<ROL::Problem<RealT>>(obj,sol);
+    problem->addLinearConstraint("Equality",con,mul);
 
-    problem.check(*outStream);
+    problem->check(true,*outStream);
 
     Teuchos::ParameterList emptyList;
 
-    ROL::OptimizationSolver<RealT> solver(problem,emptyList);
+    ROL::Solver<RealT> solver(problem,emptyList);
     solver.solve(*outStream);
 
 

@@ -140,7 +140,7 @@ public:
     return makePtr<Objective_HS24<Real>>();
   }
 
-  Ptr<Constraint<Real> > getInequalityConstraint( void ) const {
+  Ptr<Constraint<Real> > getLinearInequalityConstraint( void ) const {
     return makePtr<Constraint_HS24<Real>>();
   }
 
@@ -173,12 +173,12 @@ public:
     return makePtr<StdVector<Real>>(xp);
   }
 
-  Ptr<Vector<Real>> getInequalityMultiplier( void ) const {
+  Ptr<Vector<Real>> getLinearInequalityMultiplier( void ) const {
     Ptr<std::vector<Real> > lp = makePtr<std::vector<Real>>(3,0.0);
     return makePtr<StdVector<Real>>(lp);
   }
 
-  Ptr<BoundConstraint<Real>> getSlackBoundConstraint(void) const {
+  Ptr<BoundConstraint<Real>> getLinearInequalityBoundConstraint(void) const {
     // Lower bound is zero  
     Ptr<std::vector<Real> > lp = makePtr<std::vector<Real>>(3,0.0);
     
