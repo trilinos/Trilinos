@@ -29,12 +29,9 @@
            \f]
 */
 
-#include "ROL_Algorithm.hpp"
-#include "ROL_PrimalDualActiveSetStep.hpp"
-#include "ROL_TrustRegionStep.hpp"
-#include "ROL_CompositeStep.hpp"
-#include "ROL_StatusTest.hpp"
-#include "ROL_ConstraintStatusTest.hpp"
+#include "ROL_TypeB_PrimalDualActiveSetAlgorithm.hpp"
+#include "ROL_TypeB_LinMoreAlgorithm.hpp"
+#include "ROL_TypeE_CompositeStepAlgorithm.hpp"
 #include "ROL_Types.hpp"
 
 #include "ROL_StdVector.hpp"
@@ -925,8 +922,8 @@ int main(int argc, char *argv[]) {
     ROL::Ptr<V> cp = ROL::makePtrFromRef(c);
 
     // Initialize reduced objective function
-    ROL::Ptr<ROL::Objective_SimOpt<RealT> > pobj  = ROL::makePtrFromRef(obj);
-    ROL::Ptr<ROL::Constraint_SimOpt<RealT> > pcon = ROL::makePtrFromRef(con);
+    ROL::Ptr<ROL::Objective_SimOpt<RealT>> pobj  = ROL::makePtrFromRef(obj);
+    ROL::Ptr<ROL::Constraint_SimOpt<RealT>> pcon = ROL::makePtrFromRef(con);
     ROL::Reduced_Objective_SimOpt<RealT> robj(pobj,pcon,xup,xzp,cp);
 
     // Check deriatives.
@@ -963,46 +960,34 @@ int main(int argc, char *argv[]) {
     parlist->sublist("Step").sublist("Primal Dual Active Set").set("Dual Scaling",(alpha>0.0)?alpha:1.e-4);
     parlist->sublist("General").sublist("Secant").set("Use as Hessian",true);
     // Status test parameters.
-    parlist->sublist("Status Test").set("Gradient Tolerance",1.e-12);
+    parlist->sublist("Status Test").set("Gradient Tolerance",1.e-8);
+    parlist->sublist("Status Test").set("Constraint Tolerance",1.e-10);
     parlist->sublist("Status Test").set("Step Tolerance",1.e-14);
     parlist->sublist("Status Test").set("Iteration Limit",100);
     // Define algorithm.
-    ROL::Ptr<ROL::Step<RealT>>       step   = ROL::makePtr<ROL::PrimalDualActiveSetStep<RealT>>(*parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>> status = ROL::makePtr<ROL::StatusTest<RealT>>(*parlist);
-    ROL::Ptr<ROL::Algorithm<RealT>>  algo   = ROL::makePtr<ROL::Algorithm<RealT>>(step,status,false);
+    const auto algo_pd = ROL::makePtr<ROL::TypeB::PrimalDualActiveSetAlgorithm<RealT>>(*parlist);
     // Run algorithm.
     xz.zero();
     std::clock_t timer_pdas = std::clock();
-    algo->run(xz, robj, icon, true, *outStream);
+    algo_pd->run(xz, robj, icon, *outStream);
     *outStream << "Primal Dual Active Set required " << (std::clock()-timer_pdas)/(RealT)CLOCKS_PER_SEC 
                << " seconds.\n";
 
     // Projected Newton.
-    // re-load parameters
-    Teuchos::updateParametersFromXmlFile( filename, parlist.ptr() );
-    // Set algorithm.
-    step   = ROL::makePtr<ROL::TrustRegionStep<RealT>>(*parlist);
-    status = ROL::makePtr<ROL::StatusTest<RealT>>(*parlist);
-    algo   = ROL::makePtr<ROL::Algorithm<RealT>>(step,status,false);
+    const auto algo_tr = ROL::makePtr<ROL::TypeB::LinMoreAlgorithm<RealT>>(*parlist);
     // Run Algorithm
     xz.zero();
     std::clock_t timer_tr = std::clock();
-    algo->run(xz, robj, icon, true, *outStream);
+    algo_tr->run(xz, robj, icon, *outStream);
     *outStream << "Projected Newton required " << (std::clock()-timer_tr)/(RealT)CLOCKS_PER_SEC 
                << " seconds.\n";
 
     // Composite step.
-    parlist->sublist("Status Test").set("Gradient Tolerance",1.e-12);
-    parlist->sublist("Status Test").set("Constraint Tolerance",1.e-10);
-    parlist->sublist("Status Test").set("Step Tolerance",1.e-14);
-    parlist->sublist("Status Test").set("Iteration Limit",100);
-    // Set algorithm.
-    step   = ROL::makePtr<ROL::CompositeStep<RealT>>(*parlist);
-    status = ROL::makePtr<ROL::ConstraintStatusTest<RealT>>(*parlist);
-    algo   = ROL::makePtr<ROL::Algorithm<RealT>>(step,status,false);
+    const auto algo_cs = ROL::makePtr<ROL::TypeE::CompositeStepAlgorithm<RealT>>(*parlist);
+    // Run Algorithm
     x.zero();
     std::clock_t timer_cs = std::clock();
-    algo->run(x, g, l, c, obj, con, true, *outStream);
+    algo_cs->run(x, g, obj, con, l, c, *outStream);
     *outStream << "Composite Step required " << (std::clock()-timer_cs)/(RealT)CLOCKS_PER_SEC 
                << " seconds.\n";
   }

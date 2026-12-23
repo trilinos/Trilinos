@@ -129,7 +129,7 @@ namespace ZOO {
       return makePtr<DualScaledStdVector<Real>>(lp,scale);
     }
 
-    Ptr<BoundConstraint<Real>> getSlackBoundConstraint(void) const {
+    Ptr<BoundConstraint<Real>> getInequalityBoundConstraint(void) const {
       Ptr<std::vector<Real>> scale = makePtr<std::vector<Real>>(2,static_cast<Real>(1.0));
       Ptr<std::vector<Real>> up    = makePtr<std::vector<Real>>(2,static_cast<Real>(0.0)); 
       Ptr<Vector<Real>> u = makePtr<DualScaledStdVector<Real>>(up,scale);

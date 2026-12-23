@@ -11,9 +11,7 @@
     \brief Shows how to minimize a quadratic functional
 */
 
-#include "ROL_Algorithm.hpp"
-#include "ROL_TrustRegionStep.hpp"
-#include "ROL_StatusTest.hpp"
+#include "ROL_TypeU_TrustRegionAlgorithm.hpp"
 #include "ROL_ConjugateGradients.hpp"
 
 #include "ROL_LinearOperator.hpp"
@@ -124,11 +122,7 @@ int main(int argc, char *argv[]) {
     std::string paramfile = "input.xml";
     auto parlist = ROL::getParametersFromXmlFile(paramfile);
 
-    ROL::Ptr<ROL::Step<RealT>>
-      step = ROL::makePtr<ROL::TrustRegionStep<RealT>>(*parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>>
-      status = ROL::makePtr<ROL::StatusTest<RealT>>(*parlist);
-    ROL::Algorithm<RealT> algo(step,status,false);
+    ROL::TypeU::TrustRegionAlgorithm<RealT> algo(*parlist);
 
     // Test objective
     obj->checkGradient(*x, *d, true, *outStream);
@@ -141,7 +135,7 @@ int main(int argc, char *argv[]) {
     *outStream << "\n";
 
     // Run algorithm
-    algo.run(*x, *obj, true, *outStream);
+    algo.run(*x, *obj, *outStream);
 
     // Solve using Krylov
     RealT absTol = 1.e-4, relTol = 1.e-2;

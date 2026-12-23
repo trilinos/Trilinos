@@ -265,10 +265,10 @@ int main(int argc, char *argv[]) {
     if ( alphaZero ) {
       alpha.erase(alpha.begin()); --N;
       // Solve.
-      parlist->sublist("SOL").set("Type","Risk Neutral");
+      parlist->sublist("SOL").sublist("Objective").set("Type","Risk Neutral");
       opt = ROL::makePtr<ROL::StochasticProblem<RealT>>(objRed,zp);
       opt->addBoundConstraint(bnd);
-      parlist->sublist("SOL").set("Initial Statistic",one);
+      parlist->sublist("SOL").sublist("Objective").set("Initial Statistic",one);
       opt->makeObjectiveStochastic(*parlist,sampler);
       opt->finalize(false,true,*outStream);
       setUpAndSolve<RealT>(opt,*parlist,*outStream);
@@ -285,19 +285,19 @@ int main(int argc, char *argv[]) {
     /*************************************************************************/
     /***************** SOLVE MEAN PLUS CVAR **********************************/
     /*************************************************************************/
-    parlist->sublist("SOL").set("Type","Risk Averse");
-    parlist->sublist("SOL").sublist("Risk Measure").set("Name","CVaR");
-    parlist->sublist("SOL").sublist("Risk Measure").sublist("CVaR").set("Convex Combination Parameter",1.0);
-    parlist->sublist("SOL").sublist("Risk Measure").sublist("CVaR").set("Smoothing Parameter",1e-4);
-    parlist->sublist("SOL").sublist("Risk Measure").sublist("CVaR").sublist("Distribution").set("Name","Parabolic");
-    parlist->sublist("SOL").sublist("Risk Measure").sublist("CVaR").sublist("Distribution").sublist("Parabolic").set("Lower Bound",0.0);
-    parlist->sublist("SOL").sublist("Risk Measure").sublist("CVaR").sublist("Distribution").sublist("Parabolic").set("Upper Bound",1.0);
+    parlist->sublist("SOL").sublist("Objective").set("Type","Risk Averse");
+    parlist->sublist("SOL").sublist("Objective").sublist("Risk Measure").set("Name","CVaR");
+    parlist->sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist("CVaR").set("Convex Combination Parameter",1.0);
+    parlist->sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist("CVaR").set("Smoothing Parameter",1e-4);
+    parlist->sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist("CVaR").sublist("Distribution").set("Name","Parabolic");
+    parlist->sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist("CVaR").sublist("Distribution").sublist("Parabolic").set("Lower Bound",0.0);
+    parlist->sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist("CVaR").sublist("Distribution").sublist("Parabolic").set("Upper Bound",1.0);
     for (int i = 0; i < N; ++i) {
       // Solve.
-      parlist->sublist("SOL").sublist("Risk Measure").sublist("CVaR").set("Confidence Level",alpha[i]);
+      parlist->sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist("CVaR").set("Confidence Level",alpha[i]);
       opt = ROL::makePtr<ROL::StochasticProblem<RealT>>(objRed,zp);
       opt->addBoundConstraint(bnd);
-      parlist->sublist("SOL").set("Initial Statistic",one);
+      parlist->sublist("SOL").sublist("Objective").set("Initial Statistic",one);
       opt->makeObjectiveStochastic(*parlist,sampler);
       opt->finalize(false,true,*outStream);
       setUpAndSolve<RealT>(opt,*parlist,*outStream);

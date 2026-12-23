@@ -44,7 +44,7 @@ MoreauYosidaAlgorithm<Real>::MoreauYosidaAlgorithm(ParameterList &list, const Pt
   list_.sublist("Status Test").set("Iteration Limit",         maxit);
   list_.sublist("Status Test").set("Use Relative Tolerances", reltol);
   // Get step name from parameterlist
-  stepname_ = steplist.sublist("Subproblem").get("Step Type","Augmented Lagrangian");
+  stepname_ = steplist.sublist("Subproblem").get("Step Type","Composite Step");
   list_.sublist("Step").set("Type",stepname_);
 
   // Output settings

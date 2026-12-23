@@ -13,7 +13,7 @@
 
 #define OPTIMIZATION_PROBLEM_REFACTOR 
 
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_Solver.hpp"
 
 #include "ROL_RandomVector.hpp"
 #include "ROL_StdObjective.hpp"
@@ -114,7 +114,8 @@ int main(int argc, char *argv[]) {
   try {
  
     ROL::ParameterList parlist;
-    parlist.sublist("Step").set("Type","Augmented Lagrangian");
+    parlist.sublist("General").set("Output Level",1);
+    parlist.sublist("Step").set("Type","Trust Region");
     
 
     ROL::Ptr<std::vector<RealT> > l_ptr = ROL::makePtr<std::vector<RealT>>(5,-100.0);
@@ -138,7 +139,10 @@ int main(int argc, char *argv[]) {
     ROL::Ptr<ROL::Constraint<RealT> >            ineq = ROL::makePtr<InequalityQL<RealT>>();
     ROL::Ptr<ROL::BoundConstraint<RealT> >       ibnd = ROL::makePtr<ROL::Bounds<RealT>>(ll,lu);
 
-    ROL::OptimizationProblem<RealT> problem( obj, x, bnd, ineq, li, ibnd);    
+    const auto problem = ROL::makePtr<ROL::Problem<RealT>>( obj, x );
+    problem->addBoundConstraint( bnd );
+    problem->addLinearConstraint("Inequality", ineq, li, ibnd );
+    problem->finalize(false,true,*outStream);
 
     /* checkAdjointJacobianConsistency fails for the OptimizationProblem if we don't do this first... why? */
     ROL::Ptr<ROL::Vector<RealT> > u = x->clone(); 
@@ -146,24 +150,17 @@ int main(int argc, char *argv[]) {
     ineq->checkAdjointConsistencyJacobian(*li,*x,*u,true,*outStream);
     /*******************************************************************************************************/
 
-    problem.check(*outStream);
+    problem->check(true,*outStream);
 
-    ROL::OptimizationSolver<RealT> solver( problem, parlist );
+    ROL::Solver<RealT> solver( problem, parlist );
 
     solver.solve(*outStream); 
-
-
-
-     
-
 
     *outStream << "x_opt = [";
     for(int i=0;i<4;++i) {
       *outStream << (*x_ptr)[i] << ", " ;
     } 
     *outStream << (*x_ptr)[4] << "]" << std::endl;
-    
-
   }
   catch (std::logic_error& err) {
     *outStream << err.what() << "\n";

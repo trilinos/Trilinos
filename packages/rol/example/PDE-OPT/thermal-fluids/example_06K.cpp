@@ -231,9 +231,9 @@ int main(int argc, char *argv[]) {
     if ( lambdaZero ) {
       lambda.erase(lambda.begin()); --N;
       // Solve.
-      parlist->sublist("SOL").set("Type","Risk Neutral");
+      parlist->sublist("SOL").sublist("Objective").set("Type","Risk Neutral");
       opt = ROL::makePtr<ROL::StochasticProblem<RealT>>(robj,zp);
-      parlist->sublist("SOL").set("Initial Statistic",one);
+      parlist->sublist("SOL").sublist("Objective").set("Initial Statistic",one);
       opt->makeObjectiveStochastic(*parlist,sampler);
       setUpAndSolve<RealT>(opt,*parlist,*outStream);
       // Output.

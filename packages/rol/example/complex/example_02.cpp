@@ -20,7 +20,7 @@
 #include "ROL_GlobalMPISession.hpp"
 
 #include "ROL_LinearConstraint.hpp"
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_Solver.hpp"
 #include "ROL_SingletonVector.hpp"
 
 #include "ROL_ComplexStdVector.hpp"
@@ -72,6 +72,7 @@ int main(int argc, char *argv[]) {
                        << d[2] << "," << d[3] << "])" << std::endl;
  
     ParameterList parlist;
+    parlist.sublist("General").set("Output Level",1);
 //    auto& steplist = parlist.sublist("Step");
 //    steplist.set("Type", "");
 //
@@ -80,8 +81,10 @@ int main(int argc, char *argv[]) {
         
     z->randomize();
 
-    auto problem = OptimizationProblem<RealT>(obj,z,con,l);
-    auto solver  = OptimizationSolver<RealT>(problem,parlist);
+    const auto problem = makePtr<Problem<RealT>>(obj,z);
+    problem->addConstraint("Equality",con,l);
+    problem->finalize(false,true,*outStream);
+    auto solver = Solver<RealT>(problem,parlist);
     solver.solve(os); 
 
     os << "Optimal z:" << std::endl;

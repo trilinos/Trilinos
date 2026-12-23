@@ -117,7 +117,7 @@ ROL_ADD_EXECUTABLE_AND_TEST(
   )
 
 ROL_ADD_EXECUTABLE_AND_TEST(
-  BoundConstrained_LSecantB
+  BoxConstrained_LSecantB
   SOURCES test_14.cpp
   ARGS PrintItAll
   NUM_MPI_PROCS 1
@@ -135,7 +135,7 @@ ROL_ADD_EXECUTABLE_AND_TEST(
   )
 
 ROL_ADD_EXECUTABLE_AND_TEST(
-BoxConstrained_ColemanLi
+  BoxConstrained_ColemanLi
   SOURCES test_16.cpp
   ARGS PrintItAll
   NUM_MPI_PROCS 1

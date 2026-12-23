@@ -12,7 +12,6 @@
 
 #include "ROL_Objective.hpp"
 #include "ROL_Constraint.hpp"
-#include "ROL_QuadraticPenalty.hpp"
 #include "ROL_Vector.hpp"
 #include "ROL_Types.hpp"
 #include "ROL_Ptr.hpp"

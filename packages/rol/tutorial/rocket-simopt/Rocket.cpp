@@ -8,7 +8,7 @@
 // @HEADER
 
 #include "Rocket.hpp"
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_Solver.hpp"
 #include "ROL_Reduced_Objective_SimOpt.hpp"
 #include <iostream>
 #include <fstream>
@@ -49,7 +49,7 @@ int main( int argc, char* argv[] ) {
   auto e_ptr = ROL::makePtr<vector>(N,dt);
   auto e = ROL::makePtr<ROL::StdVector<double>>(e_ptr);
 
-  auto con = ROL::makePtr<Rocket::Constraint>( N, T, mt, mf, ve, g );
+  auto con = ROL::makePtr<Rocket::Constraint>( N, T, mt, ve, g );
 
   double tol = 1.e-7; // Needed for solve
 
@@ -64,14 +64,15 @@ int main( int argc, char* argv[] ) {
   //  u->print(std::cout); 
   double htarg = w->dot(*u);  // Final height 
 
-  auto obj  = ROL::makePtr<Rocket::Objective>( N, T, mt, htarg, mu, w );
+  auto obj  = ROL::makePtr<Rocket::Objective>( N, T, htarg, mu, w );
   auto robj = ROL::makePtr<ROL::Reduced_Objective_SimOpt<double>>( obj, con, u, z, l );
 
   // Full space problem
   //  auto x = ROL::makePtr<ROL::Vector_SimOpt<double>>(u,z);
   //  ROL::OptimizationProblem<double> opt( obj, x, con, l );
-  ROL::OptimizationProblem<double> opt( robj, z ); 
-  ROL::OptimizationSolver<double> solver( opt, *parlist );
+  const auto opt = ROL::makePtr<ROL::Problem<double>>( robj, z ); 
+  opt->finalize(false,true,std::cout);
+  ROL::Solver<double> solver( opt, *parlist );
   solver.solve( std::cout );
   con->update_2(*z);
   con->solve(*l, *u, *z, tol);

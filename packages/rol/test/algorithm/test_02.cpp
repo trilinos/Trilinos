@@ -100,8 +100,8 @@ int main(int argc, char *argv[]) {
     ROL::ZOO::getHS9<RealT> HS9;
     obj  = HS9.getObjective();
     sol  = HS9.getInitialGuess();
-    econ = HS9.getEqualityConstraint(); 
-    emul = HS9.getEqualityMultiplier();
+    econ = HS9.getLinearEqualityConstraint(); 
+    emul = HS9.getLinearEqualityMultiplier();
     x    = sol->clone();
     el   = emul->clone();
 
@@ -149,9 +149,9 @@ int main(int argc, char *argv[]) {
     obj  = HS21.getObjective();
     sol  = HS21.getInitialGuess();
     bnd  = HS21.getBoundConstraint();
-    icon = HS21.getInequalityConstraint();
-    imul = HS21.getInequalityMultiplier();
-    ibnd = HS21.getSlackBoundConstraint();
+    icon = HS21.getLinearInequalityConstraint();
+    imul = HS21.getLinearInequalityMultiplier();
+    ibnd = HS21.getLinearInequalityBoundConstraint();
     x    = sol->clone();
     il   = imul->clone();
 
@@ -177,8 +177,8 @@ int main(int argc, char *argv[]) {
     obj  = HS41.getObjective();
     sol  = HS41.getInitialGuess();
     bnd  = HS41.getBoundConstraint();
-    econ = HS41.getEqualityConstraint();
-    emul = HS41.getEqualityMultiplier();
+    econ = HS41.getLinearEqualityConstraint();
+    emul = HS41.getLinearEqualityMultiplier();
     x    = sol->clone();
     el   = emul->clone();
 
@@ -256,11 +256,11 @@ int main(int argc, char *argv[]) {
     ROL::ZOO::getHS14<RealT> HS14;
     obj  = HS14.getObjective();
     sol  = HS14.getInitialGuess();
-    econ = HS14.getEqualityConstraint();
-    emul = HS14.getEqualityMultiplier();
+    econ = HS14.getLinearEqualityConstraint();
+    emul = HS14.getLinearEqualityMultiplier();
     icon = HS14.getInequalityConstraint();
     imul = HS14.getInequalityMultiplier();
-    ibnd = HS14.getSlackBoundConstraint();
+    ibnd = HS14.getInequalityBoundConstraint();
     x    = sol->clone();
     el   = emul->clone();
     il   = imul->clone();
@@ -319,11 +319,11 @@ int main(int argc, char *argv[]) {
     obj  = HS32.getObjective();
     sol  = HS32.getInitialGuess();
     bnd  = HS32.getBoundConstraint();
-    econ = HS32.getEqualityConstraint();
-    emul = HS32.getEqualityMultiplier();
+    econ = HS32.getLinearEqualityConstraint();
+    emul = HS32.getLinearEqualityMultiplier();
     icon = HS32.getInequalityConstraint();
     imul = HS32.getInequalityMultiplier();
-    ibnd = HS32.getSlackBoundConstraint();
+    ibnd = HS32.getInequalityBoundConstraint();
     x    = sol->clone();
     el   = emul->clone();
     il   = imul->clone();

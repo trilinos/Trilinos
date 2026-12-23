@@ -16,8 +16,7 @@
 
 #include "HS_ProblemFactory.hpp"
 
-#include "ROL_OptimizationSolver.hpp"
-#include "ROL_Algorithm.hpp"
+#include "ROL_Solver.hpp"
 #include "ROL_RandomVector.hpp"
 #include "ROL_ValidParameters.hpp"
 
@@ -37,10 +36,10 @@ int main(int argc, char *argv[]) {
   
   typedef Teuchos::ParameterList PL;
 
-  typedef Vector<RealT>              V;
-  typedef OptimizationProblem<RealT> OPT;
-  typedef NonlinearProgram<RealT>    NLP;
-  typedef AlgorithmState<RealT>      STATE;
+  typedef Vector<RealT>           V;
+  typedef Problem<RealT>          OPT;
+  typedef NonlinearProgram<RealT> NLP;
+  typedef AlgorithmState<RealT>   STATE;
 
   ROL::GlobalMPISession mpiSession(&argc, &argv);
 
@@ -93,7 +92,7 @@ int main(int argc, char *argv[]) {
       *outStream << "\nHock & Schittkowski Problem " << std::to_string(n) << std::endl;
 
       nlp = factory.getProblem(n);
-      opt = nlp->getOptimizationProblem();
+      opt = nlp->getOptimizationProblem(x);
       EProblem problemType = opt->getProblemType();
 
       std::string str;
@@ -113,7 +112,7 @@ int main(int argc, char *argv[]) {
         break;
 
         case TYPE_EB:
-          str = test->get("Type-EB Step","Augmented Lagrangian");
+          str = test->get("Type-G Step","Augmented Lagrangian");
         break;
 
         case TYPE_LAST:
@@ -126,20 +125,20 @@ int main(int argc, char *argv[]) {
 
       parlist->sublist("Step").set("Type",str);
 
-      OptimizationSolver<RealT> solver( *opt, *parlist );
+      Solver<RealT> solver( opt, *parlist );
 
       solver.solve(*outStream);
 
       algo_state = solver.getAlgorithmState();
 
-      x = opt->getSolutionVector();       
+      //x = opt->getPrimalOptimizationVector();       
      
       problemSolved = nlp->foundAcceptableSolution( *x, errtol );
 
       RealT tol = std::sqrt(ROL_EPSILON<RealT>()); 
 
       *outStream << "Target objective value   = " << nlp->getSolutionObjectiveValue()   << std::endl;
-      *outStream << "Attained objective value = " << opt->getObjective()->value(*x,tol) << std::endl;
+      *outStream << "Attained objective value = " << opt->getObjective()->value(*opt->getPrimalOptimizationVector(),tol) << std::endl;
 
       if( problemSolved ) {
         *outStream << "Computed an acceptable solution" << std::endl;        
@@ -147,9 +146,15 @@ int main(int argc, char *argv[]) {
         converged.push_back(std::to_string(algo_state->nfval));
       }
       else {
-        *outStream << "Failed to converge" << std::endl;
+        if ( !problemSolved && algo_state->statusFlag != EXITSTATUS_CONVERGED ) {
+          *outStream << "Failed to converge" << std::endl;
+          converged.push_back("Failed");
+        }
+        else {
+          *outStream << "Found potential local minimum" << std::endl;
+          converged.push_back("Failed");
+	}
         failedTests.push_back(n);
-        converged.push_back("Failed");
       }
 
     } // end for loop over HS problems  

@@ -7,14 +7,13 @@
 // *****************************************************************************
 // @HEADER
 
-/*! \file  example_04.hpp
+/*! \file  example_03.hpp
     \brief Provides definitions of equality constraint and objective for
-           example_04.
+           example_03.
 */
 
-#include "ROL_Algorithm.hpp"
-#include "ROL_TrustRegionStep.hpp"
-#include "ROL_CompositeStep.hpp"
+#include "ROL_TypeU_TrustRegionAlgorithm.hpp"
+#include "ROL_TypeE_CompositeStepAlgorithm.hpp"
 #include "ROL_Types.hpp"
 
 #include "ROL_StdVector.hpp"

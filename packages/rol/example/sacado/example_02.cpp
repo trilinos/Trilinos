@@ -23,9 +23,7 @@
 #include "ROL_Sacado_Objective.hpp"
 #include "ROL_Sacado_Constraint.hpp"
 
-#include "ROL_Algorithm.hpp"
-#include "ROL_CompositeStep.hpp"
-#include "ROL_ConstraintStatusTest.hpp"
+#include "ROL_TypeE_CompositeStepAlgorithm.hpp"
 #include "ROL_Constraint.hpp"
 #include "ROL_ParameterList.hpp"
 
@@ -38,9 +36,7 @@ using namespace ROL;
 
 typedef double RealT;
 
-int main(int argc, char **argv)
-{
-
+int main(int argc, char **argv) {
 
   ROL::GlobalMPISession mpiSession(&argc, &argv);
 
@@ -63,15 +59,15 @@ int main(int argc, char **argv)
     int dim = 5;
     int nc = 3;
 
-    ROL::Ptr< Sacado_Objective<RealT,Example_Objective> > obj = 
-        ROL::makePtr<Sacado_Objective<RealT,Example_Objective>>();
+    ROL::Ptr<Sacado_Objective<RealT,Example_Objective>> obj = 
+      ROL::makePtr<Sacado_Objective<RealT,Example_Objective>>();
 
-    ROL::Ptr< Sacado_Constraint<RealT,Example_Constraint > > constr =
-        ROL::makePtr<Sacado_Constraint<RealT,Example_Constraint >>(nc);
+    ROL::Ptr<Sacado_Constraint<RealT,Example_Constraint>> constr =
+      ROL::makePtr<Sacado_Constraint<RealT,Example_Constraint >>(nc);
 
-    ROL::Ptr<std::vector<RealT> > x_ptr = ROL::makePtr<std::vector<RealT>>(dim, 0.0);
+    const auto x_ptr = ROL::makePtr<std::vector<RealT>>(dim, 0.0);
 
-    ROL::Ptr<std::vector<RealT> > sol_ptr = ROL::makePtr<std::vector<RealT>>(dim, 0.0);
+    const auto sol_ptr = ROL::makePtr<std::vector<RealT>>(dim, 0.0);
     ROL::StdVector<RealT> x(x_ptr);      // Iteration vector.
     ROL::StdVector<RealT> sol(sol_ptr);  // Reference solution vector.
 
@@ -122,8 +118,8 @@ int main(int argc, char **argv)
     constr->checkApplyAdjointJacobian(xtest, vl, vc, xtest, true, *outStream);  *outStream << "\n";
     constr->checkApplyAdjointHessian(xtest, vl, d, xtest, true, *outStream);    *outStream << "\n";
 
-    ROL::Ptr<std::vector<RealT> > v1_ptr = ROL::makePtr<std::vector<RealT>>(dim, 0.0);
-    ROL::Ptr<std::vector<RealT> > v2_ptr = ROL::makePtr<std::vector<RealT>>(nc, 0.0);
+    const auto v1_ptr = ROL::makePtr<std::vector<RealT>>(dim, 0.0);
+    const auto v2_ptr = ROL::makePtr<std::vector<RealT>>(nc, 0.0);
     ROL::StdVector<RealT> v1(v1_ptr);
     ROL::StdVector<RealT> v2(v2_ptr);
     RealT augtol = 1e-8;
@@ -132,15 +128,11 @@ int main(int argc, char **argv)
     // Define algorithm.
     std::string paramfile = "parameters.xml";
     auto parlist = ROL::getParametersFromXmlFile(paramfile);
-    ROL::Ptr<ROL::Step<RealT>>
-      step = ROL::makePtr<ROL::CompositeStep<RealT>>(*parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>>
-      status = ROL::makePtr<ROL::ConstraintStatusTest<RealT>>(*parlist);
-    ROL::Algorithm<RealT> algo(step,status,false);
+    ROL::TypeE::CompositeStepAlgorithm<RealT> algo(*parlist);
 
     // Run algorithm.
     vl.zero();
-    algo.run(x, g, vl, vc, *obj, *constr, true, *outStream);
+    algo.run(x, g, *obj, *constr, vl, vc, *outStream);
 
     // Compute Error
     *outStream << "\nReference solution x_r =\n";

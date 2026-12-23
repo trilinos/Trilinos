@@ -34,8 +34,6 @@
 */
 
 #include "example_01.hpp"
-#include "ROL_ConstraintStatusTest.hpp"
-#include "ROL_CompositeStep.hpp"
 
 typedef double RealT;
 
@@ -67,14 +65,14 @@ int main(int argc, char **argv) {
     RealT dx = 1.0/(nx+1);
 
     // Pointer to linspace type vector \f$x_i = \frac{i+1}{n_x+1}\f$ where \f$i=0,\hdots,n_x\f$
-    ROL::Ptr<std::vector<RealT> > xi_ptr = ROL::makePtr<std::vector<RealT>>(nx, 0.0);
+    ROL::Ptr<std::vector<RealT>> xi_ptr = ROL::makePtr<std::vector<RealT>>(nx, 0.0);
     
     for(int i=0; i<nx; ++i) {
         (*xi_ptr)[i] = RealT(i+1)/(nx+1);
     }
     
     // Pointer to potential vector (quadratic centered at x=0.5)
-    ROL::Ptr<std::vector<RealT> > V_ptr = ROL::makePtr<std::vector<RealT>>(nx, 0.0);
+    ROL::Ptr<std::vector<RealT>> V_ptr = ROL::makePtr<std::vector<RealT>>(nx, 0.0);
     for(int i=0; i<nx; ++i) {
        (*V_ptr)[i] = 100.0*pow((*xi_ptr)[i]-0.5,2);
     }
@@ -82,7 +80,7 @@ int main(int argc, char **argv) {
     StdVector<RealT> V(V_ptr);
         
     // Iteration Vector (pointer to optimzation vector)
-    ROL::Ptr<std::vector<RealT> > psi_ptr = ROL::makePtr<std::vector<RealT>>(nx, 0.0);
+    ROL::Ptr<std::vector<RealT>> psi_ptr = ROL::makePtr<std::vector<RealT>>(nx, 0.0);
 
        
     // Set Initial Guess (normalized)
@@ -95,15 +93,15 @@ int main(int argc, char **argv) {
     StdVector<RealT> psi(psi_ptr);
 
     // Constraint value (scalar)  
-    ROL::Ptr<std::vector<RealT> > c_ptr = ROL::makePtr<std::vector<RealT>>(1, 0.0);
+    ROL::Ptr<std::vector<RealT>> c_ptr = ROL::makePtr<std::vector<RealT>>(1, 0.0);
     StdVector<RealT> c(c_ptr);
 
     // Lagrange multiplier value (scalar)   
-    ROL::Ptr<std::vector<RealT> > lam_ptr = ROL::makePtr<std::vector<RealT>>(1, 0.0);
+    ROL::Ptr<std::vector<RealT>> lam_ptr = ROL::makePtr<std::vector<RealT>>(1, 0.0);
     StdVector<RealT> lam(lam_ptr);
 
     // Gradient   
-    ROL::Ptr<std::vector<RealT> > g_ptr = ROL::makePtr<std::vector<RealT>>(nx, 0.0);
+    ROL::Ptr<std::vector<RealT>> g_ptr = ROL::makePtr<std::vector<RealT>>(nx, 0.0);
     StdVector<RealT> g(g_ptr);
 
     // Instantiate objective function  
@@ -114,6 +112,7 @@ int main(int argc, char **argv) {
 
     // Define algorithm.
     std::string stepname = "Composite Step";
+    parlist.sublist("General").set("Output Level",1);
     parlist.sublist("Step").sublist(stepname).sublist("Optimality System Solver").set("Nominal Relative Tolerance",1e-4);
     parlist.sublist("Step").sublist(stepname).sublist("Optimality System Solver").set("Fix Tolerance",true);
     parlist.sublist("Step").sublist(stepname).sublist("Tangential Subproblem Solver").set("Iteration Limit",20);
@@ -123,19 +122,15 @@ int main(int argc, char **argv) {
     parlist.sublist("Status Test").set("Constraint Tolerance",1.e-12);
     parlist.sublist("Status Test").set("Step Tolerance",1.e-14);
     parlist.sublist("Status Test").set("Iteration Limit",100);
-    ROL::Ptr<ROL::StatusTest<RealT>>
-      status = ROL::makePtr<ROL::ConstraintStatusTest<RealT>>(parlist);
-    ROL::Ptr<ROL::Step<RealT>>
-      step = ROL::makePtr<ROL::CompositeStep<RealT>>(parlist);
-    ROL::Algorithm<RealT> algo(step,status,false);
+    ROL::TypeE::CompositeStepAlgorithm<RealT> algo(parlist);
 
     // Run algorithm.
-    algo.run(psi, g, lam, c, obj, constr, true, *outStream);
+    algo.run(psi, g, obj, constr, lam, c, *outStream);
 
 
    if(algo.getState()->gnorm>1e-6) {
-        errorFlag += 1; 
-    }
+     errorFlag += 1; 
+   }
 
     if (errorFlag != 0)
         std::cout << "End Result: TEST FAILED\n";

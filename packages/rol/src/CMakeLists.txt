@@ -123,33 +123,20 @@ APPEND_GLOB(HEADERS ${DIR}/*.hpp
                     ${DIR}/std/*.hpp)
 
 #
-# step headers
+# secant headers
 #
-TRIBITS_SET_AND_INC_DIRS(DIR ${CMAKE_CURRENT_SOURCE_DIR}/step)
-TRIBITS_INCLUDE_DIRECTORIES(${DIR}
-                    ${DIR}/linesearch
-                    ${DIR}/trustregion
-                    ${DIR}/secant
-                    ${DIR}/krylov
-                    ${DIR}/bundle
-                    ${DIR}/augmentedlagrangian
-                    ${DIR}/moreauyosidapenalty
-                    ${DIR}/interiorpoint
-                    ${DIR}/nonlinearcg
-                    ${DIR}/fletcher
-                   )
-APPEND_GLOB(HEADERS ${DIR}/*.hpp
-                    ${DIR}/linesearch/*.hpp
-                    ${DIR}/trustregion/*.hpp
-                    ${DIR}/secant/*.hpp
-                    ${DIR}/krylov/*.hpp
-                    ${DIR}/bundle/*.hpp
-                    ${DIR}/augmentedlagrangian/*.hpp
-                    ${DIR}/moreauyosidapenalty/*.hpp
-                    ${DIR}/interiorpoint/*.hpp
-                    ${DIR}/nonlinearcg/*.hpp
-		    ${DIR}/fletcher/*.hpp
-                   )
+
+TRIBITS_SET_AND_INC_DIRS(DIR ${CMAKE_CURRENT_SOURCE_DIR}/secant)
+TRIBITS_INCLUDE_DIRECTORIES(${DIR})
+APPEND_GLOB(HEADERS ${DIR}/*.hpp)
+
+#
+# krylov headers
+#
+
+TRIBITS_SET_AND_INC_DIRS(DIR ${CMAKE_CURRENT_SOURCE_DIR}/krylov)
+TRIBITS_INCLUDE_DIRECTORIES(${DIR})
+APPEND_GLOB(HEADERS ${DIR}/*.hpp)
 
 #
 # algorithm headers

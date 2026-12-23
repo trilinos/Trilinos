@@ -13,8 +13,7 @@
 
 #define USE_HESSVEC 1
 
-#include "ROL_Algorithm.hpp"
-#include "ROL_TrustRegionStep.hpp"
+#include "ROL_TypeU_TrustRegionAlgorithm.hpp"
 #include "ROL_RandomVector.hpp"
 #include "ROL_StatusTest.hpp"
 #include "ROL_StdVector.hpp"
@@ -51,11 +50,7 @@ int main(int argc, char *argv[]) {
     auto parlist = ROL::getParametersFromXmlFile( paramfile );
 
    // Define algorithm.
-    ROL::Ptr<ROL::Step<RealT>>
-      step = ROL::makePtr<ROL::TrustRegionStep<RealT>>(*parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>>
-      status = ROL::makePtr<ROL::StatusTest<RealT>>(*parlist);
-    ROL::Algorithm<RealT> algo(step,status,false);
+    ROL::TypeU::TrustRegionAlgorithm<RealT> algo(*parlist);
 
     // Iteration vector.
     ROL::Ptr<vector> x_ptr = ROL::makePtr<vector>(dim, 0.0);
@@ -93,9 +88,12 @@ int main(int argc, char *argv[]) {
 
     ROL::ZOO::Objective_Zakharov<RealT> obj(k);
 
-    obj.checkGradient(xtest, d, true, *outStream);                             *outStream << "\n"; 
-    obj.checkHessVec(xtest, v, true, *outStream);                              *outStream << "\n";
-    obj.checkHessSym(xtest, d, v, true, *outStream);                           *outStream << "\n";
+    obj.checkGradient(xtest, d, true, *outStream);
+    *outStream << "\n"; 
+    obj.checkHessVec(xtest, v, true, *outStream);
+    *outStream << "\n";
+    obj.checkHessSym(xtest, d, v, true, *outStream);
+    *outStream << "\n";
    
     // Check inverse Hessian.
     RealT tol=0;
@@ -105,15 +103,13 @@ int main(int argc, char *argv[]) {
     *outStream << "Checking inverse Hessian" << std::endl;
     *outStream << "||H^{-1}Hv-v|| = " << ihhv.norm() << std::endl;
      
-
     // Run algorithm.
-    algo.run(x, obj, true, *outStream);
+    algo.run(x, obj, *outStream);
 
     // Get True Solution
     ROL::Ptr<vector> xtrue_ptr = ROL::makePtr<vector>(dim, 0.0);
     SV xtrue(xtrue_ptr);
 
-        
     // Compute Error
     x.axpy(-1.0, xtrue);
     RealT abserr = x.norm();

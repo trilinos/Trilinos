@@ -156,7 +156,7 @@ namespace ZOO {
       return nullPtr;
     }
 
-    Ptr<BoundConstraint<Real>> getSlackBoundConstraint(void) const {
+    Ptr<BoundConstraint<Real>> getInequalityBoundConstraint(void) const {
       if (type_ == 2) {
         Ptr<Vector<Real>> l = makePtr<StdVector<Real>>(1,-0.01);
         Ptr<Vector<Real>> u = makePtr<StdVector<Real>>(1, 0.01);

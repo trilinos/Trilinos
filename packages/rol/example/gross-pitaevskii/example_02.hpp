@@ -54,9 +54,6 @@
 #include "ROL_StdVector.hpp"
 #include "ROL_Objective.hpp"
 #include "ROL_Constraint.hpp"
-#include "ROL_Algorithm.hpp"
-#include "ROL_CompositeStep.hpp"
-#include "ROL_ConstraintStatusTest.hpp"
 
 #include "numerics/FiniteDifference.hpp"
 

@@ -16,10 +16,9 @@
 #include "ROL_StdBoundConstraint.hpp"
 #include "ROL_StdConstraint.hpp"
 #include "ROL_Types.hpp"
-#include "ROL_Algorithm.hpp"
 
-#include "ROL_OptimizationProblem.hpp"
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_StochasticProblem.hpp"
+#include "ROL_Solver.hpp"
 #include "ROL_StdObjective.hpp"
 #include "ROL_BatchManager.hpp"
 #include "ROL_UserInputGenerator.hpp"
@@ -129,24 +128,28 @@ public:
 };
 
 template<class Real>
-Real setUpAndSolve(ROL::ParameterList                    &list,
-                   ROL::Ptr<ROL::Objective<Real> >       &obj,
-                   ROL::Ptr<ROL::Vector<Real> >          &x,
-                   ROL::Ptr<ROL::BoundConstraint<Real> > &bnd,
-                   ROL::Ptr<ROL::Constraint<Real> >      &con,
-                   ROL::Ptr<ROL::Vector<Real> >          &mul,
-                   ROL::Ptr<ROL::BoundConstraint<Real> > &ibnd,
-                   ROL::Ptr<ROL::SampleGenerator<Real> > &sampler,
+Real setUpAndSolve(ROL::ParameterList                   &list,
+                   ROL::Ptr<ROL::Objective<Real>>       &obj,
+                   ROL::Ptr<ROL::Vector<Real>>          &x,
+                   ROL::Ptr<ROL::BoundConstraint<Real>> &bnd,
+                   ROL::Ptr<ROL::Constraint<Real>>      &con,
+                   ROL::Ptr<ROL::Vector<Real>>          &mul,
+                   ROL::Ptr<ROL::BoundConstraint<Real>> &ibnd,
+                   ROL::Ptr<ROL::SampleGenerator<Real>> &sampler,
                    std::ostream & outStream) {
-  ROL::OptimizationProblem<Real> optProblem(obj,x,bnd,con,mul,ibnd);
-  optProblem.setAlmostSureInequality(sampler);
-  optProblem.check(outStream);
+  const auto optProblem = ROL::makePtr<ROL::StochasticProblem<Real>>(obj,x);
+  optProblem->addBoundConstraint(bnd);
+  optProblem->addLinearConstraint("Almost Sure",con,mul,ibnd);
+  ROL::ParameterList clist;
+  clist.sublist("SOL").sublist("Almost Sure").set("Type","Almost Sure");
+  optProblem->makeLinearConstraintStochastic("Almost Sure",clist,sampler,sampler->getBatchManager());
+  optProblem->finalize(true,true,outStream);
+  optProblem->check(true,outStream);
   // Run ROL algorithm
-  ROL::OptimizationSolver<Real> optSolver(optProblem, list);
+  ROL::Solver<Real> optSolver(optProblem, list);
   optSolver.solve(outStream);
-  ROL::Ptr<ROL::Objective<Real> > robj = optProblem.getObjective();
   Real tol(1.e-8);
-  return robj->value(*(optProblem.getSolutionVector()),tol);
+  return obj->value(*x,tol);
 }
 
 template<class Real>
@@ -190,35 +193,32 @@ int main(int argc, char* argv[]) {
     // Build vectors
     const RealT zero(0), half(0.5), one(1), two(2);
     unsigned dim = 7;
-    ROL::Ptr<std::vector<RealT> > x_ptr;
-    x_ptr = ROL::makePtr<std::vector<RealT>>(dim,zero);
-    ROL::Ptr<ROL::Vector<RealT> > x;
-    x = ROL::makePtr<ROL::StdVector<RealT>>(x_ptr);
+    auto x_ptr = ROL::makePtr<std::vector<RealT>>(dim,zero);
+    ROL::Ptr<ROL::Vector<RealT>> x = ROL::makePtr<ROL::StdVector<RealT>>(x_ptr);
     // Build samplers
     int nSamp = 50;
     unsigned sdim = dim + 1;
-    ROL::Ptr<ROL::BatchManager<RealT> > bman
-      = ROL::makePtr<ROL::BatchManager<RealT>>();
-    ROL::Ptr<ROL::SampleGenerator<RealT> > sampler
+    auto bman = ROL::makePtr<ROL::BatchManager<RealT>>();
+    ROL::Ptr<ROL::SampleGenerator<RealT>> sampler
       = ROL::makePtr<ROL::UserInputGenerator<RealT>>("points.txt","weights.txt",nSamp,sdim,bman);
     // Build objective function
-    ROL::Ptr<ROL::Objective<RealT> > obj
+    ROL::Ptr<ROL::Objective<RealT>> obj
       = ROL::makePtr<ObjectiveEx10<RealT>>();
     // Build bound constraints
     std::vector<RealT> lx(dim,half);
     std::vector<RealT> ux(dim,two);
-    ROL::Ptr<ROL::BoundConstraint<RealT> > bnd
+    ROL::Ptr<ROL::BoundConstraint<RealT>> bnd
       = ROL::makePtr<ROL::StdBoundConstraint<RealT>>(lx,ux);
     // Build inequality constraint
     std::vector<RealT> zeta(dim,one/static_cast<RealT>(std::sqrt(3.)));
     zeta[0] *= half;
     zeta[1] *= half;
-    ROL::Ptr<ROL::Constraint<RealT> > con
+    ROL::Ptr<ROL::Constraint<RealT>> con
       = ROL::makePtr<ConstraintEx10<RealT>>(zeta);
     // Build inequality bound constraint
     std::vector<RealT> lc(dim,ROL::ROL_NINF<RealT>());
     std::vector<RealT> uc(dim,zero);
-    ROL::Ptr<ROL::BoundConstraint<RealT> > ibnd
+    ROL::Ptr<ROL::BoundConstraint<RealT>> ibnd
       = ROL::makePtr<ROL::StdBoundConstraint<RealT>>(lc,uc);
     ibnd->deactivateLower();
     // Build multipliers
@@ -231,8 +231,7 @@ int main(int argc, char* argv[]) {
       }
     }
     sampler->sumAll(&mean[0],&gmean[0],sdim);
-    ROL::Ptr<std::vector<RealT> > scaling_vec
-      = ROL::makePtr<std::vector<RealT>>(dim,zero);
+    auto scaling_vec = ROL::makePtr<std::vector<RealT>>(dim,zero);
     for (unsigned i = 0; i < dim; ++i) {
       RealT cl = std::abs(gmean[dim]/zeta[i] - gmean[i]*lx[i]);
       RealT cu = std::abs(gmean[dim]/zeta[i] - gmean[i]*ux[i]);
@@ -240,9 +239,8 @@ int main(int argc, char* argv[]) {
       (*scaling_vec)[i] = (scale > std::sqrt(ROL::ROL_EPSILON<RealT>()))
                             ? scale : one;
     }
-    ROL::Ptr<std::vector<RealT> > l_ptr
-      = ROL::makePtr<std::vector<RealT>>(dim,one);
-    ROL::Ptr<ROL::Vector<RealT> > l
+    auto l_ptr = ROL::makePtr<std::vector<RealT>>(dim,one);
+    ROL::Ptr<ROL::Vector<RealT>> l
       = ROL::makePtr<ROL::DualScaledStdVector<RealT>>(l_ptr,scaling_vec);
 
     /**********************************************************************************************/
@@ -253,9 +251,8 @@ int main(int argc, char* argv[]) {
     printSolution<RealT>(*x_ptr,*outStream);
 
     // Compute exact solution
-    ROL::Ptr<std::vector<RealT> > xmax, gmax;
-    xmax = ROL::makePtr<std::vector<RealT>>(dim,half);
-    gmax = ROL::makePtr<std::vector<RealT>>(dim);
+    auto xmax = ROL::makePtr<std::vector<RealT>>(dim,half);
+    auto gmax = ROL::makePtr<std::vector<RealT>>(dim);
     for (int i = 0; i < sampler->numMySamples(); ++i) {
       std::vector<RealT> pt = sampler->getMyPoint(i);
       for (unsigned j = 0; j < dim; ++j) {
@@ -264,8 +261,7 @@ int main(int argc, char* argv[]) {
       }
     }
     bman->reduceAll(&(*xmax)[0],&(*gmax)[0],dim,ROL::Elementwise::ReductionMax<RealT>());
-    ROL::Ptr<ROL::Vector<RealT> > xtrue
-      = ROL::makePtr<ROL::StdVector<RealT>>(gmax);
+    auto xtrue = ROL::makePtr<ROL::StdVector<RealT>>(gmax);
     *outStream << "True Solution" << std::endl;
     printSolution<RealT>(*gmax,*outStream);
     xtrue->axpy(-one,*x);

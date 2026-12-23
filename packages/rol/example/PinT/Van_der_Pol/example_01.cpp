@@ -18,7 +18,7 @@
 #include "ROL_SerialObjective.hpp"
 #include "ROL_SerialConstraint.hpp"
 #include "ROL_ParameterList.hpp"
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_Solver.hpp"
 
 #include "VdP_DynamicConstraint.hpp"
 
@@ -167,11 +167,13 @@ int main( int argc, char* argv[] ) {
   U->setScalar(1.0);
   Z->setScalar(1.0);
   
-  auto x       = make_Vector_SimOpt( U, Z );
-  auto problem = make_OptimizationProblem( serial_obj, x, serial_con, W ); 
-  auto solver  = make_OptimizationSolver( problem, VdP_params );
+  auto x = make_Vector_SimOpt( U, Z );
+  const auto problem = makePtr<Problem<RealT>>( serial_obj, x);
+  problem->addConstraint("Dynamics", serial_con, W ); 
+  problem->finalize(false,true,*outStream);
+  Solver<RealT> solver( problem, *VdP_params );
 
-  solver->solve(*outStream);
+  solver.solve(*outStream);
   
   *outStream << "Optimal Solution\n\n";
   *outStream << std::setw(13) << "Time Step (k)"

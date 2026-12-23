@@ -6,9 +6,12 @@
   <Parameter name="Initial Velocity"     type="double" value="1.0"  />
   <Parameter name="Control Penalty"      type="double" value="1e-6" />
   <!-- ===========  ROL PARAMETERS  =========== -->
+  <ParameterList name="General">
+    <Parameter name="Output Level" type="int" value="1" />
+  </ParameterList>
   <!-- =========== STEP  =========== -->
   <ParameterList name="Step">
-    <Parameter name="Output Level" type="int" value="0" />
+    <Parameter name="Type" type="string" value="Composite Step" />
     <!-- ===========  COMPOSITE STEP  =========== -->
     <ParameterList name="Composite Step">
       <Parameter name="Initial Radius"         type="double" value="1e2"  />

@@ -10,7 +10,6 @@
 #ifndef ROL_PROGRESSIVEHEDGING_H
 #define ROL_PROGRESSIVEHEDGING_H
 
-#include "ROL_OptimizationSolver.hpp"
 #include "ROL_Solver.hpp"
 #include "ROL_PH_Objective.hpp"
 #include "ROL_PH_StatusTest.hpp"

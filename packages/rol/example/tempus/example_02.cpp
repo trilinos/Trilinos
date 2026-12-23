@@ -14,8 +14,8 @@
 */
 
 #include "example_02.hpp"
-#include "ROL_OptimizationProblem.hpp"
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_Problem.hpp"
+#include "ROL_Solver.hpp"
 
 typedef double RealT;
 
@@ -77,9 +77,11 @@ int main(int argc, char *argv[]) {
 
     // Solve in reduced space.
     z.zero();
-    ROL::OptimizationProblem<RealT> problem_rs(probj, zp);
-    problem_rs.check(*outStream);
-    ROL::OptimizationSolver<RealT> solver_rs(problem_rs, *parlist);
+    const auto problem_rs = ROL::makePtr<ROL::Problem<RealT>>(probj, zp);
+    problem_rs->finalize(false,true,*outStream);
+    problem_rs->check(true,*outStream);
+    parlist->sublist("Step").set("Type","Trust Region");
+    ROL::Solver<RealT> solver_rs(problem_rs, *parlist);
     std::clock_t timer_rs = std::clock();
     solver_rs.solve(*outStream);
     *outStream << "Reduced-space formulation required " << (std::clock()-timer_rs)/(RealT)CLOCKS_PER_SEC
@@ -92,9 +94,12 @@ int main(int argc, char *argv[]) {
     ROL::Ptr<ROL::Vector<RealT> > xp = ROL::makePtrFromRef(x);
     ROL::Elementwise::Fill<RealT> setFunc(0.25);
     x.applyUnary(setFunc);
-    ROL::OptimizationProblem<RealT> problem_fs(pobj, xp, pcon, lp);
-    problem_fs.check(*outStream);
-    ROL::OptimizationSolver<RealT> solver_fs(problem_fs, *parlist);
+    const auto problem_fs = ROL::makePtr<ROL::Problem<RealT>>(pobj, xp);
+    problem_fs->addConstraint("Dynamics", pcon, lp);
+    problem_fs->finalize(false,true,*outStream);
+    problem_fs->check(true,*outStream);
+    parlist->sublist("Step").set("Type","Composite Step");
+    ROL::Solver<RealT> solver_fs(problem_fs, *parlist);
     std::clock_t timer_fs = std::clock();
     solver_fs.solve(*outStream);
     *outStream << "Full-space formulation required " << (std::clock()-timer_fs)/(RealT)CLOCKS_PER_SEC

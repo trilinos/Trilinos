@@ -45,6 +45,7 @@ InteriorPointAlgorithm<Real>::InteriorPointAlgorithm(ParameterList &list, const 
   minctol_  = static_cast<Real>(1e-2)*list.sublist("Status Test").get("Constraint Tolerance", 1e-8);
   // Get step name from parameterlist
   stepname_ = steplist.sublist("Subproblem").get("Step Type","Augmented Lagrangian");
+  list_.sublist("Step").set("Type",stepname_);
 
   // Output settings
   verbosity_   = list.sublist("General").get("Output Level", 0);

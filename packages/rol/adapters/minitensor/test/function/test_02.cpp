@@ -9,12 +9,10 @@
 
 #include <gtest/gtest.h>
 #include <MiniTensor_FunctionSet.h>
-#include "ROL_Algorithm.hpp"
-#include "ROL_LineSearchStep.hpp"
+#include "ROL_TypeU_LineSearchAlgorithm.hpp"
 #include "ROL_MiniTensor_EqualityConstraint.hpp"
 #include "ROL_MiniTensor_Function.hpp"
 #include "ROL_NonlinearLeastSquaresObjective.hpp"
-#include "ROL_StatusTest.hpp"
 
 using Real = double;
 
@@ -73,12 +71,8 @@ TEST(MiniTensor_ROL, Paraboloid)
   params.sublist("Status Test").set("Iteration Limit", 128);
 
   // Define algorithm.
-  ROL::Ptr<ROL::Step<Real>>
-  step = ROL::makePtr<ROL::LineSearchStep<Real>>(params);
-  ROL::Ptr<ROL::StatusTest<Real>>
-  status = ROL::makePtr<ROL::StatusTest<Real>>(params);
-  ROL::Algorithm<Real>
-  algo(step,status,false);
+  ROL::TypeU::LineSearchAlgorithm<Real>
+  algo(params);
 
   // Set Initial Guess
   minitensor::Vector<Real, DIM>
@@ -87,7 +81,7 @@ TEST(MiniTensor_ROL, Paraboloid)
   ROL::MiniTensorVector<Real, DIM> x(xval);
 
   // Run Algorithm
-  algo.run(x, obj, true, os);
+  algo.run(x, obj, os);
 
   minitensor::Vector<Real, DIM> const
   sol = ROL::MTfromROL<Real, DIM>(x);
@@ -144,12 +138,8 @@ TEST(MiniTensor_ROL, Rosenbrock)
   params.sublist("Status Test").set("Iteration Limit", 128);
 
   // Define algorithm.
-  ROL::Ptr<ROL::Step<Real>>
-  step = ROL::makePtr<ROL::LineSearchStep<Real>>(params);
-  ROL::Ptr<ROL::StatusTest<Real>>
-  status = ROL::makePtr<ROL::StatusTest<Real>>(params);
-  ROL::Algorithm<Real>
-  algo(step,status,false);
+  ROL::TypeU::LinearSearchAlgorithm<Real>
+  algo(params);
 
   // Set Initial Guess
   minitensor::Vector<Real, DIM>
@@ -159,7 +149,7 @@ TEST(MiniTensor_ROL, Rosenbrock)
   x(xval);
 
   // Run Algorithm
-  algo.run(x, obj, true, os);
+  algo.run(x, obj, os);
 
   minitensor::Vector<Real, DIM> const
   sol = ROL::MTfromROL<Real, DIM>(x);

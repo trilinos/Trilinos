@@ -12,7 +12,6 @@
 
 #include "ROL_DescentDirection_U.hpp"
 #include "ROL_Types.hpp"
-#include "ROL_Step.hpp"
 
 /** @ingroup step_group
     \class ROL::Gradient_U

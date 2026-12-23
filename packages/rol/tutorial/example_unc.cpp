@@ -86,6 +86,7 @@ int main(int argc, char *argv[]) {
     ROL::Ptr<ROL::Objective<RealT> > obj = ROL::makePtr<ObjectiveRosenbrock<RealT>>();
 
     ROL::Ptr<ROL::Problem<RealT> > problem = ROL::makePtr<ROL::Problem<RealT>>( obj, x );
+    problem->finalize(false,true,*outStream);
     problem->check(true, *outStream);
 
     ROL::Solver<RealT> solver( problem, parlist );

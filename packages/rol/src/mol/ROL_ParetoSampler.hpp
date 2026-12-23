@@ -1,11 +1,20 @@
+// @HEADER
+// *****************************************************************************
+//               Rapid Optimization Library (ROL) Package
+//
+// Copyright 2014 NTESS and the ROL contributors.
+// SPDX-License-Identifier: BSD-3-Clause
+// *****************************************************************************
+// @HEADER
 
 #ifndef ROL_PARETOSAMPLER_HPP
 #define ROL_PARETOSAMPLER_HPP
 
-#include <ctime>
-#include <random>
-#include <numeric>
 #include <algorithm>
+#include <ctime>
+#include <numeric>
+#include <random>
+#include <vector>
 
 #include "ROL_StatusTest.hpp"
 #include "ROL_MultiObjectiveFactory.hpp"
