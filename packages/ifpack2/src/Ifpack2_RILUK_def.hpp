@@ -17,6 +17,7 @@
 #include "Ifpack2_LocalSparseTriangularSolver.hpp"
 #include "Ifpack2_Details_getParamTryingTypes.hpp"
 #include "Ifpack2_Details_getCrsMatrix.hpp"
+#include "Ifpack2_Details_updateDiagonalBlockValues.hpp"
 #include "Ifpack2_Details_Behavior.hpp"
 #include "Kokkos_Sort.hpp"
 #include "KokkosSparse_spiluk.hpp"
@@ -1164,7 +1165,14 @@ void RILUK<MatrixType>::compute() {
     } else {
       // If streams are on, we potentially have to refresh A_local_diagblks_values_v_
       auto lclMtx = A_local_crs_->getLocalMatrixDevice();
-      if (!hasStreamsWithRCB_) {
+      if (!hasStreamsWithRCB_ && !hasStreamReordered_) {
+        // Contiguous diagonal blocks (no RCB, no in-stream reordering): the block structure was fixed in
+        // initialize() and only the values of A can have changed, so refresh the block values on device
+        // instead of re-extracting the blocks (which copies A device->host->device).
+        Details::updateDiagonalBlockValues(execution_space(), lclMtx, A_local_diagblks_v_);
+        // The numeric factorizations below run on the stream instances in exec_space_instances_.
+        execution_space().fence("Ifpack2::RILUK::compute: diagonal block values update");
+      } else if (!hasStreamsWithRCB_) {
 #if KOKKOS_VERSION >= 50100
         KokkosSparse::Experimental::kk_extract_diagonal_blocks_crsmatrix_sequential(lclMtx, A_local_diagblks_v_, hasStreamReordered_);
 #else

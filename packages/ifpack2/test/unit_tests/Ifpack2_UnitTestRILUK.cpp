@@ -135,9 +135,83 @@ TEUCHOS_UNIT_TEST_TEMPLATE_3_DECL(Ifpack2RILUK, ParallelReuse, Scalar, LocalOrdi
   }
 }
 
-#define UNIT_TEST_GROUP_SC_LO_GO(SC, LO, GO)                               \
-  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2RILUK, Parallel, SC, LO, GO) \
-  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2RILUK, ParallelReuse, SC, LO, GO)
+// Plain (contiguous-block, non-RCB) streams: after the matrix VALUES change, compute() must
+// refresh the diagonal blocks so that the result equals a freshly initialized preconditioner on
+// the new matrix (bitwise). Exercises the device-side value refresh of the plain stream path.
+TEUCHOS_UNIT_TEST_TEMPLATE_3_DECL(Ifpack2RILUK, PlainStreamValueRefresh, Scalar, LocalOrdinal, GlobalOrdinal) {
+  using row_matrix_type = Tpetra::RowMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
+  using crs_matrix_type = Tpetra::CrsMatrix<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
+  using MV              = Tpetra::MultiVector<Scalar, LocalOrdinal, GlobalOrdinal, Node>;
+  using STS             = Teuchos::ScalarTraits<Scalar>;
+  using mag_type        = typename STS::magnitudeType;
+
+  // RILUK's stream path builds its diagonal-block maps on the matrix's communicator, which is only
+  // consistent on a communicator of size 1 (as when RILUK is the AdditiveSchwarz subdomain solver).
+  if (Tpetra::getDefaultComm()->getSize() != 1) {
+    out << "Skipped: streams need a communicator of size 1" << std::endl;
+    return;
+  }
+
+  Teuchos::ParameterList params;
+  params.set("fact: iluk level-of-fill", 1);
+  params.set("fact: type", "KSPILUK");
+  params.set("fact: kspiluk number-of-streams", 2);
+  params.set("fact: kspiluk streams use rcb", false);
+  params.set("fact: kspiluk reordering in streams", false);
+
+  auto apply = [&](Ifpack2::RILUK<row_matrix_type>& prec) {
+    MV x(prec.getMatrix()->getDomainMap(), 1), y(prec.getMatrix()->getRangeMap(), 1);
+    x.putScalar(STS::one());
+    prec.apply(x, y);
+    return y;
+  };
+  auto diffNorm = [](const MV& a_in, const MV& b) {
+    MV a(a_in, Teuchos::Copy);  // Tpetra MV copy-construction is shallow; do not modify the input
+    a.update(-STS::one(), b, STS::one());
+    Teuchos::Array<mag_type> n(1);
+    a.normInf(n());
+    return n[0];
+  };
+
+  auto prec = setupTest<Scalar, LocalOrdinal, GlobalOrdinal>(IlukImplTypeDetails::KSPILUK);
+  prec->setParameters(params);
+  prec->initialize();
+  prec->compute();
+  auto y0 = apply(*prec);
+
+  // Change the values (not the structure): scale, then make the diagonal row-dependent.
+  auto A = Teuchos::rcp_const_cast<crs_matrix_type>(
+      Teuchos::rcp_dynamic_cast<const crs_matrix_type>(prec->getMatrix(), true));
+  A->resumeFill();
+  A->scale(STS::one() + STS::one());
+  for (size_t l = 0; l < A->getLocalNumRows(); ++l) {
+    const GlobalOrdinal g = A->getRowMap()->getGlobalElement(static_cast<LocalOrdinal>(l));
+    Teuchos::Array<GlobalOrdinal> c(1, g);
+    Teuchos::Array<Scalar> v(1, static_cast<Scalar>(5.0 + static_cast<double>(l)));
+    A->replaceGlobalValues(g, c(), v());
+  }
+  A->fillComplete();
+
+  prec->compute();  // values-only refresh
+  auto y1 = apply(*prec);
+
+  auto fresh = Teuchos::rcp(new Ifpack2::RILUK<row_matrix_type>(Teuchos::rcp_const_cast<const crs_matrix_type>(A)));
+  fresh->setParameters(params);
+  fresh->initialize();
+  fresh->compute();
+  auto y2 = apply(*fresh);
+
+  const mag_type refreshVsFresh = diffNorm(y1, y2);
+  const mag_type refreshVsOld   = diffNorm(y1, y0);
+  TEST_EQUALITY(refreshVsFresh, Teuchos::ScalarTraits<mag_type>::zero());
+  // Sanity: the value change must actually be visible in the preconditioner.
+  TEST_INEQUALITY(refreshVsOld, Teuchos::ScalarTraits<mag_type>::zero());
+}
+
+#define UNIT_TEST_GROUP_SC_LO_GO(SC, LO, GO)                                    \
+  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2RILUK, Parallel, SC, LO, GO)      \
+  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2RILUK, ParallelReuse, SC, LO, GO) \
+  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT(Ifpack2RILUK, PlainStreamValueRefresh, SC, LO, GO)
 
 #include "Ifpack2_ETIHelperMacros.h"
 
