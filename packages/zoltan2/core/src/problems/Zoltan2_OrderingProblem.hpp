@@ -14,6 +14,7 @@
 #ifndef _ZOLTAN2_ORDERINGPROBLEM_HPP_
 #define _ZOLTAN2_ORDERINGPROBLEM_HPP_
 
+#include <Zoltan2_config.h>
 #include <Zoltan2_Problem.hpp>
 #include <Zoltan2_OrderingAlgorithms.hpp>
 #include <Zoltan2_OrderingSolution.hpp>
@@ -25,9 +26,9 @@
 #include <ovis.h>
 #endif
 
-
-
-
+#ifdef INCLUDE_ZOLTAN2_EXPERIMENTAL
+#include <Zoltan2_AlgND.hpp>
+#endif
 
 #include <bitset>
 
