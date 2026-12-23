@@ -60,7 +60,7 @@ std::vector<std::string> wrapped(const std::string & text, const std::string & p
 void append_lines(std::string & out, const std::vector<std::string> & lines)
 {
   for (const std::string & line : lines)
-    out += line + "\n";
+    out += line + '\n';
 }
 
 std::string bounds_summary(const InputKeyword & keyword)
@@ -339,7 +339,7 @@ std::string input_reference_rst(const InputReference & reference, const std::str
 {
   std::string out;
   for (const std::string & line : wrapped(header, ".. ", helpLineWidth))
-    out += line + "\n";
+    out += line + '\n';
   out += "\n";
   std::set<std::string> labels;
   append_rst_sections(out, reference.root(), labels);

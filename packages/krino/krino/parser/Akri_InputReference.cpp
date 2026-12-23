@@ -198,7 +198,7 @@ std::vector<InputKeyword> keywords_from_yaml(const std::string & parentPath, con
   {
     InputKeyword keyword;
     keyword.name = entry.first.as<std::string>();
-    keyword.path = parentPath.empty() ? keyword.name : parentPath + "/" + keyword.name;
+    keyword.path = parentPath.empty() ? keyword.name : parentPath + '/' + keyword.name;
     if (!names.insert(keyword.name).second)
       throw_reference_error(keyword.path, "it is documented twice.");
     read_entry(keyword, entry.second, true);

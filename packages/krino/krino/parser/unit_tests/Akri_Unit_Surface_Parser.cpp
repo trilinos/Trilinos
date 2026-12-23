@@ -1075,7 +1075,7 @@ TEST_F(SurfaceParserTest, everyReferenceValueAccepted_anotherRejected)
       [&](const std::string & value)
       {
         const unsigned oldDoomedCount = stk::get_doomed_count();
-        const std::shared_ptr<Surface> surface = parse_surface(value + "\n");
+        const std::shared_ptr<Surface> surface = parse_surface(value + '\n');
         return surface && stk::get_doomed_count() == oldDoomedCount;
       });
   expect_parser_accepts_the_reference_values(facets + "format",

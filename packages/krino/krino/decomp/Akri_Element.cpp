@@ -665,7 +665,7 @@ void Mesh_Element::add_to_journal(CubitJournal & journal,
     }
     else
     {
-      const std::string group = prefix + "_" + phaseName(leaf->get_phase());
+      const std::string group = prefix + '_' + phaseName(leaf->get_phase());
       auto iter = std::find(phaseGroups.begin(), phaseGroups.end(), group);
       if (iter == phaseGroups.end())
         iter = phaseGroups.insert(phaseGroups.end(), group);

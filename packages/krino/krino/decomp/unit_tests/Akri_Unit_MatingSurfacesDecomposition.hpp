@@ -199,7 +199,7 @@ public:
         std::sort(vertices.begin(), vertices.end());
         std::string key = blockName;
         for (const auto & v : vertices)
-          for (const long long c : v) key += " " + std::to_string(c);
+          for (const long long c : v) key += ' ' + std::to_string(c);
         digest += std::hash<std::string>{}(key);
       }
     }

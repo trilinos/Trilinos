@@ -118,7 +118,7 @@ TEST(InputReferenceOutput, krinoReference_everyKeywordInTheHelpAndOnceInTheManua
       EXPECT_EQ(1u, count) << child.path;
       if (!child.described().removed)
       {
-        EXPECT_NE(std::string::npos, help.find(child.name + ":")) << child.path;
+        EXPECT_NE(std::string::npos, help.find(child.name + ':')) << child.path;
       }
       if (!child.sameAs)
         check(child);

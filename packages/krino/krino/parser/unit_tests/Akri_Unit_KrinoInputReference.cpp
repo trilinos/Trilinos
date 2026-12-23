@@ -42,8 +42,8 @@ TEST(KrinoInputReference, reads)
 
 bool is_keyword_or_above_it(const InputKeyword & keyword, const std::string & name)
 {
-  const std::string path = "/" + keyword.path + "/";
-  return path.find("/" + name + "/") != std::string::npos;
+  const std::string path = '/' + keyword.path + '/';
+  return path.find('/' + name + '/') != std::string::npos;
 }
 
 std::string number_text(const double number)

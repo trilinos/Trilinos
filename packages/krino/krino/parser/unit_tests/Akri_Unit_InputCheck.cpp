@@ -60,7 +60,7 @@ std::string all(const InputCheck & check)
   std::string text;
   for (const auto * messages : {&check.errors, &check.unknownKeywords, &check.warnings})
     for (const std::string & message : *messages)
-      text += message + "\n";
+      text += message + '\n';
   return text;
 }
 
