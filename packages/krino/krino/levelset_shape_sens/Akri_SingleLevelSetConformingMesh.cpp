@@ -11,8 +11,9 @@
 #include <utility>
 #include <vector>
 
-#include <Ioss_Decomposition.h>
+#include <Ioss_CodeTypes.h>
 #include <Ioss_Utils.h>
+#include <ioss_export.h>
 #include <stk_mesh/base/BulkData.hpp>
 #include <stk_mesh/base/ExodusTranslator.hpp>
 #include <stk_mesh/base/MetaData.hpp>
@@ -34,6 +35,12 @@
 #include <Akri_MeshParts.hpp>
 #include <Akri_NodalSurfaceDistance.hpp>
 #include <Akri_OutputUtils.hpp>
+
+// Ioss declares this in Ioss_Decomposition.h, which includes parmetis.h and zoltan_cpp.h unless Ioss's own private
+// NO_PARMETIS_SUPPORT / NO_ZOLTAN_SUPPORT definitions are set, so it is not safe to include from outside Ioss.
+namespace Ioss {
+IOSS_EXPORT const Ioss::NameList & valid_decomp_methods();
+}
 
 namespace krino {
 
