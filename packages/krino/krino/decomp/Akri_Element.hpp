@@ -21,6 +21,8 @@
 #include <Akri_DiagWriter.hpp>
 #include <Akri_FieldRef.hpp>
 #include <Akri_InterfaceID.hpp>
+#include <Akri_Intersection_Points.hpp>
+#include <Akri_MultipleCrossingSettings.hpp>
 #include <Akri_ParametricElement.hpp>
 #include <Akri_TypeDefs.hpp>
 #include <stk_math/StkVector.hpp>
@@ -167,10 +169,12 @@ public:
   std::pair<int, double> interface_edge_crossing_sign_and_position(const InterfaceID interface, const SubElementNode * node1, const SubElementNode * node2) const;
   // The positions along the edge from node1 of the crossings of the interface, if there are some
   // that the signs at its ends do not show (see
-  // ElementCutter::fill_multiple_edge_crossing_positions).
+  // ElementCutter::fill_multiple_edge_crossing_positions); with an end on the interface (EndsOnInterface::SOME), all of
+  // them.
   void fill_multiple_edge_crossing_positions(const InterfaceID interface,
       const SubElementNode * node1,
       const SubElementNode * node2,
+      const EndsOnInterface endsOnInterface,
       std::vector<double> & positions) const;
   void fill_face_interior_intersections(const DomainInfo & domainInfo, const NodeVec & faceNodes, std::vector<ElementIntersection> & faceIntersectionPoints) const;
   double interface_crossing_position(const InterfaceID interface, const SubElementNode * node1, const SubElementNode * node2) const;
@@ -197,7 +201,7 @@ public:
   bool triangulate(const CDMesh & mesh, const InterfaceGeometry & interfaceGeometry); //return value indicates if any changes were made
   void create_cutter(const CDMesh & mesh, const InterfaceGeometry & interfaceGeometry);
   void create_base_subelement();
-  void determine_node_signs(const CDMesh & mesh, const InterfaceID interface_key);
+  void determine_node_signs(const CDMesh & mesh, const InterfaceID interface_key, const MultipleCrossingSettings & settings);
   void determine_node_scores(const CDMesh & mesh, const InterfaceID interface_key);
   void decompose(CDMesh & mesh, const InterfaceID interface_key);
   void handle_hanging_children(CDMesh & mesh, const InterfaceID & interface);
@@ -235,16 +239,37 @@ public:
   // measured on this element, onto the entity of the element it is near, in canonical form, without
   // those within the edge tolerance of a node of a leaf whose domains capture them.
   std::vector<IntersectionPoint> get_edge_intersection_points(const CDMesh & mesh) const;
-  // The crossings of the element's leaf edges that the signs at their ends do not show, as points
-  // with the interface's domains, reduced only to roundoff (so each stays on its leaf edge), in
-  // canonical form.  Within the edge tolerance, times the diameter of the mesh entity holding it
-  // (the mesh nodes the edge's nodes come from), two neighboring crossings are close crossings, where the edge crosses the surface and
-  // back, and are dropped.  A crossing near an end is at that end: that end node, unless it already
-  // has the interface's domains.  Near is within the edge tolerance for a surface with sharp
-  // features, and within 0.33, times the same size, for one without.  An edge whose ends both
-  // have the interface's domains (a chord of it) has none.  The crossings and the tolerance depend
-  // only on the edge, so every element with the edge finds the same points.
-  std::vector<IntersectionPoint> get_multiple_edge_crossing_points(const CDMesh & mesh) const;
+  // For merge_thin_features, the points (as the element found them, in the stencil of its vertices) merged with the
+  // geometry near them (decide_thin_feature_merge): a point absorbed into a leaf node with domains on its stencil
+  // entity becomes a point at that node, with the point's domains, which the node takes when it is inserted; a point
+  // with nearby geometry of higher priority is dropped, as is one nearer geometry that doesn't meet it across a gap wider
+  // than the tolerance (can_node_be_on_domains_beside_nearest_geometry).  The candidates are the leaf nodes on the point's stencil
+  // entity, so that every element with a face or edge point decides the same, from the domains of the nodes before
+  // any point is inserted.
+  void merge_thin_feature_points(const CDMesh & mesh,
+      const MultipleCrossingSettings & settings,
+      std::vector<IntersectionPoint> & points) const;
+  // The crossings of the element's leaf edges that the signs at their ends do not show, as points with the interface's
+  // domains, reduced only to roundoff (so each stays on its leaf edge), in canonical form.  Every element with an edge
+  // finds the same points: the decisions depend only on the edge, with tolerances relative to the mesh entity holding
+  // it.
+  // - An edge whose ends both have the interface's domains (a chord of it) has none.
+  // - Two neighboring crossings within the capture tolerance are close crossings (across the surface and back), and
+  //   are dropped.
+  // - A crossing within the end tolerance of an end (multiple_crossing_end_tolerance) is at that end: that end node,
+  //   unless it already has the interface's domains.
+  // - An end on the interface within the capture tolerance has no side, so its edges' crossings are all ones the signs
+  //   don't show.  Those the signs at the ends by distance do show are ordinary crossings: one within the end tolerance
+  //   of that end is the end; the others are cut with the capture tolerance only.
+  // - With the geometry to query (merge_thin_features, or an end on the interface), a crossing at an end already within
+  //   the capture tolerance of the crossing's geometry is that end.
+  // - A crossing at an end only by the end tolerance (the crossing found farther than the capture tolerance) is marked
+  //   absorbed from beyond it (DomainsWithin::ABSORBED_FROM_BEYOND).
+  // Only for the elements cut by rank (is_cut_by_rank: tets and triangles, linear or quadratic): others have none, and
+  // their subelements cut their multiple crossings without these rules (SubElement::cut_first_multiple_edge_crossing),
+  // so merge_thin_features requires the decomposed blocks to be cut by rank.
+  std::vector<IntersectionPoint> get_multiple_edge_crossing_points(const CDMesh & mesh,
+      const MultipleCrossingSettings & settings) const;
   // Insert the points in canonical order (insert_intersection_point), without repeats: a point is
   // a repeat of one before it on the same entity whose domains contain its own, and whose weights
   // are at the same place within repeatTolerance.
@@ -289,13 +314,13 @@ private:
   // The multiple crossings of the leaf edge to cut (multiple_crossing_positions_to_insert), of each
   // interface it is not a chord of, appended as points in the stencil of the vertices.  The end
   // tolerance is that of a surface with sharp features only if they are cut (sharpFeaturesAreCut) and
-  // some were identified (Surface::has_identified_sharp_features).
+  // some were identified (Surface::has_identified_sharp_features), else the one chosen (endTolerance,
+  // multiple_crossing_end_tolerance).
   void append_multiple_crossing_points_of_leaf_edge(const DomainInfo & domainInfo,
       const SubElementNode * node0,
       const SubElementNode * node1,
       const std::vector<stk::mesh::Entity> & elementNodes,
-      const CaptureTolerance & captureTolerance,
-      const bool sharpFeaturesAreCut,
+      const MultipleCrossingSettings & settings,
       std::vector<IntersectionPoint> & crossings) const;
   void replace_tet_leaves(const std::vector<const SubElement *> & oldLeaves,
       const std::vector<std::array<const SubElementNode *, 4>> & tets);

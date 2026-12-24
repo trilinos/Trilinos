@@ -141,6 +141,9 @@ public:
   // Whether any of the decomposed blocks is quadratic, from the parts of their selector (the same
   // on every processor), so that this needs no communication.
   bool has_quadratic_decomposed_blocks() const;
+  // Whether every decomposed block is of the elements cut by rank (Mesh_Element::is_cut_by_rank: tets, and triangles
+  // in 2D, linear or quadratic), from the parts of their selector, needing no communication.
+  bool are_all_decomposed_blocks_cut_by_rank() const;
   bool is_decomposed(const stk::mesh::Part & part) const;
 
   void register_blocks_for_level_set(const Surface_Identifier levelSetIdentifier,

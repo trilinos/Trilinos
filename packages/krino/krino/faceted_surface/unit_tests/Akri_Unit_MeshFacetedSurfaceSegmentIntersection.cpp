@@ -478,8 +478,10 @@ TEST(MeshFacetedSurfaceSegmentIntersection, windingNumberBoxInLatticePlanesAndCu
   const auto cubeSegments = segments_from_points_on_and_beside_facets(3, cube, outward_cube_facets(), directions_on_sphere(20), {0.1, 0.37});
 
   const BoundingBox box(stk::math::Vector3d(-2., -2., -2.), stk::math::Vector3d(3., 3., 3.));
-  for (const auto & [vertices, segments] :
-      {std::make_pair(&latticeBox, &latticeSegments), std::make_pair(&cube, &cubeSegments)})
+  using Segments = std::vector<std::pair<stk::math::Vector3d, stk::math::Vector3d>>;
+  const std::array<std::pair<const std::vector<stk::math::Vector3d> *, const Segments *>, 2> boxesAndSegments{
+      {{&latticeBox, &latticeSegments}, {&cube, &cubeSegments}}};
+  for (const auto & [vertices, segments] : boxesAndSegments)
   {
     for (auto & surface : build_split_connected_and_soup_surfaces(3, *vertices, outward_cube_facets()))
     {

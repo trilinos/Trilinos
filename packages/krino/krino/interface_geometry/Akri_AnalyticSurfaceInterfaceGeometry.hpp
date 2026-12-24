@@ -27,12 +27,14 @@ class FieldRef;
 // Every crossing of the surface along the segment (see Surface::fill_segment_crossings), if it
 // crosses more often than the signs of the distances at its ends show (once if they are opposite,
 // otherwise not at all); none otherwise.  An end within edgeCrossingTol times the length of the
-// segment of the surface is on it.  Depends only on the geometry, so it is the same for every
-// element with the edge.
+// segment of the surface is on it.  With an end on the surface by its domains (EndsOnInterface::SOME), as a node captured
+// on it, the signs show no crossing.  Depends only on the geometry and the ends, so it is the same for every element
+// with the edge.
 void fill_multiple_segment_crossings(const Surface & surface,
     const stk::math::Vector3d & x0,
     const stk::math::Vector3d & x1,
     const double edgeCrossingTol,
+    const EndsOnInterface endsOnInterface,
     std::vector<double> & crossingPositions);
 
 class SurfaceElementCutter : public ElementCutter
@@ -66,6 +68,7 @@ public:
   virtual std::pair<int, double> interface_edge_crossing_sign_and_position(const InterfaceID interface, const std::array<stk::math::Vector3d,2> & edgeNodeCoords) const override;
   virtual void fill_multiple_edge_crossing_positions(const InterfaceID interface,
       const std::array<stk::math::Vector3d, 2> & edgeNodeGlobalCoords,
+      const EndsOnInterface endsOnInterface,
       std::vector<double> & positions) const override;
   virtual bool interface_has_identified_sharp_features(const InterfaceID interface) const override;
   // The patch of the interface's surface at the crossing (patch_of_point_on_surface).
@@ -133,6 +136,16 @@ public:
   virtual std::optional<double> distance_from_sharp_featured_interface(const stk::mesh::BulkData & mesh,
       const stk::mesh::Entity node,
       const InterfaceID interface) const override;
+  // Of the surfaces (geometry_of_point_on_surfaces, nearest_geometry_with_priority_over in Akri_ThinFeatureGeometry).
+  virtual std::optional<GeometryOfDomains> geometry_of_point(const DomainsOfPoint & domains,
+      const stk::math::Vector3d & x,
+      const double searchDistance) const override;
+  virtual std::optional<GeometryOfDomains> nearest_geometry_with_priority_over(const DomainsOfPoint & pointDomains,
+      const stk::math::Vector3d & x,
+      const double searchDistance) const override;
+  virtual std::optional<GeometryOfDomains> nearest_geometry_of_domains(const std::function<bool(DomainId)> & isIncluded,
+      const stk::math::Vector3d & x,
+      const double searchDistance) const override;
   virtual void append_element_intersection_points(const stk::mesh::BulkData & mesh,
     const NodeToCapturedDomainsMap & nodesToSnappedDomains,
     const std::vector<stk::mesh::Entity> & elementsToIntersect,

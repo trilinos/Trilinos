@@ -1,5 +1,5 @@
-#ifndef KRINO_KRINO_MESH_UTILS_AKRI_ALLREDUCE_HPP_
-#define KRINO_KRINO_MESH_UTILS_AKRI_ALLREDUCE_HPP_
+#ifndef KRINO_KRINO_PARALLEL_UTILS_AKRI_ALLREDUCE_HPP_
+#define KRINO_KRINO_PARALLEL_UTILS_AKRI_ALLREDUCE_HPP_
 
 #include <stk_util/parallel/ParallelReduce.hpp>
 #include <stk_util/parallel/Parallel.hpp>
@@ -63,4 +63,4 @@ void all_reduce_max(stk::ParallelMachine comm, Args&&... args)
 
 
 
-#endif /* KRINO_KRINO_MESH_UTILS_AKRI_ALLREDUCE_HPP_ */
+#endif /* KRINO_KRINO_PARALLEL_UTILS_AKRI_ALLREDUCE_HPP_ */

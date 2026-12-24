@@ -81,10 +81,6 @@ parse_sphere(const Parser::Node & ic_node)
   {
     stk::RuntimeDoomedAdHoc() << "Missing radius for sphere.\n";
   }
-  else if (radius <= 0.0)
-  {
-    stk::RuntimeDoomedAdHoc() << "Radius for sphere must be > 0.\n";
-  }
 
   if (had_new_parse_error(oldDoomedCount))
     return nullptr;
@@ -331,11 +327,6 @@ parse_cylinder(const Parser::Node & ic_node)
   if (!ic_node.get_if_present("radius", radius))
   {
     stk::RuntimeDoomedAdHoc() << "Missing radius for cylinder.\n";
-
-  }
-  else if (radius <= 0.0)
-  {
-    stk::RuntimeDoomedAdHoc() << "Radius for cylinder must be > 0.\n";
   }
 
   double sign = 1.0;
@@ -408,13 +399,7 @@ static std::shared_ptr<Surface> parse_facets(const Parser::Node & ic_node,
   bool scaleSpecified = false;
   double scale = 1.0;
   if (ic_node.get_if_present("scale", scale))
-  {
     scaleSpecified = true;
-    if (scale <= 0.0)
-    {
-      stk::RuntimeDoomedAdHoc() << "Scale for facets must be > 0.\n";
-    }
-  }
 
   stk::math::Vector3d scaleVec{scale, scale, scale};
   std::vector<std::string> scaleComponents = {"scaleX","scaleY","scaleZ"};
@@ -424,8 +409,6 @@ static std::shared_ptr<Surface> parse_facets(const Parser::Node & ic_node,
     {
       if (scaleSpecified)
         stk::RuntimeDoomedAdHoc() << "Cannot specify both scale and " << scaleComponents[i] << "\n";
-      if (scaleVec[i] <= 0.0)
-        stk::RuntimeDoomedAdHoc() << scaleComponents[i] << " for facets must be > 0.\n";
     }
   }
 

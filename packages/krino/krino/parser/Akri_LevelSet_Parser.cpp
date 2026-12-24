@@ -79,8 +79,6 @@ std::string parse_level_set_or_bounding_surface_name(const Parser::Node & surfac
   int index = -1;
   if (!nameNode.get_if_present("index", index))
     stk::RuntimeDoomedAdHoc() << "Missing index for a name given by prefix and index.\n";
-  else if (index < 0)
-    stk::RuntimeDoomedAdHoc() << "The index " << index << " of the name with prefix " << prefix << " must not be negative.\n";
 
   int digits = 0;
   int maxIndex = -1;
@@ -93,9 +91,7 @@ std::string parse_level_set_or_bounding_surface_name(const Parser::Node & surfac
   }
   else if (hasDigits)
   {
-    if (digits < 1)
-      stk::RuntimeDoomedAdHoc() << "The digits " << digits << " of the name with prefix " << prefix << " must be positive.\n";
-    else if (index >= 0 && num_decimal_digits(index) > size_t(digits))
+    if (index >= 0 && num_decimal_digits(index) > size_t(digits))
       stk::RuntimeDoomedAdHoc() << "The index " << index << " of the name with prefix " << prefix << " has more than " << digits << " digits.\n";
     width = digits;
   }
@@ -149,11 +145,7 @@ LevelSet_Parser::parse(const Parser::Node & region_node, stk::mesh::MetaData & m
       double narrow_band_multiplier = 0.0;
       if (ls_node.get_if_present("narrow_band_element_size_multiplier", narrow_band_multiplier))
       {
-        if( narrow_band_multiplier < 0. )
-        {
-          stk::RuntimeDoomedAdHoc() << "Error: Narrow band element size multiplier must be >= 0.\n";
-        }
-        else if ( narrow_band_multiplier < 1. )
+        if ( narrow_band_multiplier < 1. )
         {
           stk::RuntimeWarningAdHoc() << "Narrow band element size multiplier is less than 1.  "
               << "Except in certain cases of adaptive refinement around the interface, this will produce errors in the distance field."
@@ -174,7 +166,7 @@ LevelSet_Parser::parse(const Parser::Node & region_node, stk::mesh::MetaData & m
         else if (redistance_method_name == "FAST_ITERATIVE")
           redistance_method = FAST_ITERATIVE;
         else
-          stk::RuntimeWarningAdHoc() << "Unrecognized redistance method:  " << redistance_method_name << std::endl;
+          stk::RuntimeDoomedAdHoc() << "Unrecognized redistance_method: " << redistance_method_name << "\n";
 
         ls.set_redistance_method(redistance_method);
       }
@@ -191,38 +183,32 @@ LevelSet_Parser::parse(const Parser::Node & region_node, stk::mesh::MetaData & m
         else if (semilagrangianMethodName == "ADAPTIVE_PREDICTOR_CORRECTOR")
           algType = ADAPTIVE_PREDICTOR_CORRECTOR;
         else
-          stk::RuntimeWarningAdHoc() << "Unrecognized redistance method:  " << redistance_method_name << std::endl;
+          stk::RuntimeDoomedAdHoc() << "Unrecognized semilagrangian_algorithm: " << semilagrangianMethodName << "\n";
 
         ls.set_semilagrangian_algorithm(algType);
       }
 
-      bool perform_initial_redistance;
+      bool perform_initial_redistance{};
       if (ls_node.get_if_present("perform_initial_redistance", perform_initial_redistance))
       {
         ls.perform_initial_redistance(perform_initial_redistance);
       }
 
-      double initial_offset_distance = 0.0;
+      double initial_offset_distance{};
       if (ls_node.get_if_present("initial_offset_distance", initial_offset_distance))
       {
         ls.set_ic_offset(initial_offset_distance);
       }
 
-      double initial_scale_factor = 1.0;
+      double initial_scale_factor{};
       if (ls_node.get_if_present("initial_scale_factor", initial_scale_factor))
       {
         ls.set_ic_scale(initial_scale_factor);
       }
 
-      double narrow_band_size = 0.0;
+      double narrow_band_size{};
       if (ls_node.get_if_present("narrow_band_size", narrow_band_size))
-      {
-        if( narrow_band_size < 0. )
-        {
-          stk::RuntimeDoomedAdHoc() << "Error: Narrow band size must be >= 0.\n";
-        }
         ls.narrow_band_size(narrow_band_size);
-      }
 
       const Parser::Node comp_dist_surfs = ls_node.get_sequence_if_present("compute_surface_distance");
       if ( comp_dist_surfs )

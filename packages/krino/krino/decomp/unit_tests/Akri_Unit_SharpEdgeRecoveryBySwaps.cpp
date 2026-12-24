@@ -51,7 +51,7 @@ public:
           const stk::math::Vector3d crossingCoords = (1. - faceCoords[0] - faceCoords[1]) * myCoords[face[0]] +
               faceCoords[0] * myCoords[face[1]] + faceCoords[1] * myCoords[face[2]];
           return CaptureTolerance::relative_to_length_scale(edgeTol, 1.)
-              .is_near_line_through_segment({{myCoords[p], myCoords[q]}}, crossingCoords, std::nullopt);
+              .is_near_line_through_segment(CaptureStencil(std::vector<stk::math::Vector3d>{myCoords[p], myCoords[q]}), crossingCoords, std::nullopt);
         },
         [this](const int node) { return myCoords[node]; },
         [this](const int node, const DomainsOfPoint & domains)
@@ -95,7 +95,7 @@ private:
   // A face as its own mesh entity, as the tests' tets are.
   TetFaceInMeshEntity face_in_mesh_entity(const Recovery::Face & face) const
   {
-    return {{myCoords[face[0]], myCoords[face[1]], myCoords[face[2]]}, std::nullopt};
+    return {{{myCoords[face[0]], myCoords[face[1]], myCoords[face[2]]}, {}}, std::nullopt};
   }
 
   std::vector<Recovery::FaceCrossing> crossings(const Recovery::Face & face) const

@@ -11,7 +11,7 @@
 
 #include <Akri_InitialMeshSmoothing.hpp>
 
-namespace krino { class Simulation; }
+namespace krino { class Simulation; class RefinementSupport; }
 #include <optional>
 
 namespace krino { namespace Parser { class Node; } }
@@ -19,6 +19,10 @@ namespace krino { namespace Parser { class Node; } }
 namespace krino {
 namespace Region_Parser {
  void parse(const Parser::Node & node, Simulation & simulation);
+
+ // The region's refinement options (initial, level set and interface refinement, and rebalancing), each set only if
+ // given.
+ void parse_refinement(const Parser::Node & regionNode, RefinementSupport & refinementSupport);
 
  // The region's smooth_initial_mesh: absent or false, no smoothing; true, or a block whose options are
  // all optional (boundary_nodes: fixed, slide_respecting_domain_junctions (the default), or

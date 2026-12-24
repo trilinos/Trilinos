@@ -13,6 +13,9 @@
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_CDFEM_Parent_Edges.hpp>
 #include <Akri_CDMesh.hpp>
+#include <Akri_MultipleCrossingSettings.hpp>
+#include <Akri_NodalEdgeRms.hpp>
+#include <Akri_ThinFeatureGeometry.hpp>
 #include <Akri_CubitJournal.hpp>
 #include <Akri_Surface_Manager.hpp>
 #include <Akri_CDMesh_Debug.hpp>
@@ -434,7 +437,8 @@ void CDMesh::snap_and_update_fields_and_captured_domains(const InterfaceGeometry
       get_capture_tolerance(),
       my_cdfem_support.get_max_edge_snap(),
       get_capture_tolerance(),
-      my_cdfem_support.get_snap_selection());
+      my_cdfem_support.get_snap_selection(),
+      my_cdfem_support.does_merge_thin_features());
 
   linearize_quadratic_edges_with_snapped_vertex_nodes(stk_bulk(), snapFields, potentialParentElementSelector, nodesToCapturedDomains);
 
@@ -463,6 +467,26 @@ void CDMesh::set_domain_info(const InterfaceGeometry & interfaceGeometry)
   myDomainInfo = interfaceGeometry.get_shared_domain_info();
 }
 
+// A nodal capture length scale at the child nodes, interpolated from the mesh nodes they are made from, for the
+// decisions at them when deciding whether the decomposition has changed (the at-node test of sharp-featured
+// interfaces).  Not an interpolation field, which snapping would also change at the mesh nodes.
+void CDMesh::set_nodal_capture_lengths_at_child_nodes() const
+{
+  const FieldRef sizeField = get_cdfem_support().get_nodal_capture_length_field();
+  std::map<const SubElementNode *, double> stencil;
+  for (auto && node : nodes)
+  {
+    if (node->is_mesh_node() || !stk_bulk().is_valid(node->entity())) continue;
+    stencil.clear();
+    node->build_stencil(stencil);
+    double size = 0.;
+    for (const auto & [meshNode, weight] : stencil)
+      size += weight * *field_data<double>(sizeField, meshNode->entity());
+    *field_data<double>(sizeField, node->entity()) = size;
+  }
+  stk::mesh::communicate_field_data(stk_bulk(), {&sizeField.field()});
+}
+
 int
 CDMesh::decompose_mesh(const InterfaceGeometry & interfaceGeometry, const int stashStepCount)
 {
@@ -480,6 +504,13 @@ CDMesh::decompose_mesh(const InterfaceGeometry & interfaceGeometry, const int st
 
     stk::diag::TimeBlock timer__(my_timer_decompose);
 
+    // A nodal capture length scale: the sizes of the nodes of the parent elements, before snapping moves them.
+    if (cdfemSupport.has_nodal_capture_length_scale())
+      compute_nodal_edge_rms(mesh,
+          get_potential_cdfem_parent_element_selector(get_active_part(), cdfemSupport),
+          cdfemSupport.get_coords_field(),
+          cdfemSupport.get_nodal_capture_length_field());
+
     if (cdfemSupport.get_cdfem_edge_degeneracy_handling() == SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE)
       snap_and_update_fields_and_captured_domains(interfaceGeometry, nodesToCapturedDomains);
 
@@ -491,8 +522,9 @@ CDMesh::decompose_mesh(const InterfaceGeometry & interfaceGeometry, const int st
     stk::diag::TimeBlock timer__(my_timer_decompose);
 
     generate_nonconformal_elements();
-    if (cdfemSupport.get_cdfem_edge_degeneracy_handling() == SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE)
-      snap_nearby_intersections_to_nodes(interfaceGeometry, nodesToCapturedDomains);
+    // Cutting only too: the nodes within the capture tolerance of the geometry are on its domains before cutting, so
+    // that a node captured by one patch is known to be on the interface when the crossings of others are cut.
+    snap_nearby_intersections_to_nodes(interfaceGeometry, nodesToCapturedDomains);
     set_phase_of_uncut_elements(interfaceGeometry);
     triangulate(interfaceGeometry);
     decompose(interfaceGeometry);
@@ -503,6 +535,9 @@ CDMesh::decompose_mesh(const InterfaceGeometry & interfaceGeometry, const int st
   const bool mesh_modified = modify_mesh();
 
   prolongation();
+
+  if (cdfemSupport.has_nodal_capture_length_scale())
+    set_nodal_capture_lengths_at_child_nodes();
 
   // debugging
   if ( krinolog.shouldPrint(LOG_DEBUG) )
@@ -1832,11 +1867,38 @@ CDMesh::triangulate(const InterfaceGeometry & interfaceGeometry)
 
 //--------------------------------------------------------------------------------
 
-void
-CDMesh::cut_sharp_features(const InterfaceGeometry & interfaceGeometry)
+void CDMesh::capture_nodes_beside_thin_geometry(const InterfaceGeometry & interfaceGeometry)
 {
-  set_domain_info(interfaceGeometry);
-  if (!interfaceGeometry.might_have_interior_or_face_intersections())
+  const CaptureTolerance & tolerance = get_capture_tolerance();
+  STK_ThrowRequireMsg(tolerance.farthest_distance_near_geometry_for_every_stencil() || tolerance.is_nodal(),
+      "Merging thin features needs a capture tolerance relative to a length scale or nodal sizes.");
+  // Decided by each node's location and the geometry's queries alone, so the same on every processor with the node.
+  for (auto && node : nodes)
+  {
+    // At a mesh node, its own length; at a child node, the length of the mesh entity holding it.
+    double searchDistance = 0.;
+    if (node->is_mesh_node())
+      searchDistance = tolerance.farthest_distance_near_geometry_at_node(node->entity());
+    else
+    {
+      const std::optional<OwnedCaptureStencil> meshEntity = mesh_entity_holding({node.get()});
+      searchDistance = tolerance.farthest_distance_near_geometry(*meshEntity);
+    }
+    const auto domains = domains_capturing_node_beside_thin_geometry(interfaceGeometry, node->coordinates(), searchDistance);
+    if (domains)
+    {
+      if (krinolog.shouldPrint(LOG_DEBUG))
+        krinolog << "Thin feature: node at " << node->coordinates() << " captured beside thin geometry." << stk::diag::dendl;
+      node->add_node_domains(get_domain_info(), *domains);
+    }
+  }
+}
+
+void
+CDMesh::cut_sharp_features(const MultipleCrossingSettings & settings)
+{
+  set_domain_info(settings.geometry);
+  if (!settings.geometry.might_have_interior_or_face_intersections())
     return;
 
   // Tets, and tris in 2D, are cut by rank (Mesh_Element::is_cut_by_rank): corners, then in 3D the
@@ -1848,7 +1910,7 @@ CDMesh::cut_sharp_features(const InterfaceGeometry & interfaceGeometry)
   // With the sharp features captured only during snapping, only the multiple edge crossings are cut.
   if (my_cdfem_support.capture_sharp_features_only_during_snapping())
   {
-    cut_multiple_edge_crossings_of_elements();
+    cut_multiple_edge_crossings_of_elements(settings);
     return;
   }
 
@@ -1858,7 +1920,7 @@ CDMesh::cut_sharp_features(const InterfaceGeometry & interfaceGeometry)
       elem->cut_interior_intersection_points(aux_meta().parametric_element_library(), *this);
   }
   const int spatialDim = my_spatial_dim;
-  cut_sharp_feature_points(spatialDim);
+  cut_sharp_feature_points(spatialDim, settings);
   if (spatialDim == 3)
   {
     // The crossings of the sharp edges are cut and their segments recovered by swaps, in rounds:
@@ -1870,7 +1932,7 @@ CDMesh::cut_sharp_features(const InterfaceGeometry & interfaceGeometry)
     bool madeNewNodes = true;
     for (int round = 0; round < maxNumRounds && madeNewNodes; ++round)
     {
-      madeNewNodes = cut_sharp_feature_points(2);
+      madeNewNodes = cut_sharp_feature_points(2, settings);
       for (auto && elem : elements)
         elem->recover_sharp_edges_in_tet_by_swaps(*this);
     }
@@ -1884,12 +1946,12 @@ CDMesh::cut_sharp_features(const InterfaceGeometry & interfaceGeometry)
       elem->recover_sharp_edges_in_tet_by_swaps(*this);
   }
 
-  cut_multiple_edge_crossings_of_elements();
+  cut_multiple_edge_crossings_of_elements(settings);
 }
 
-void CDMesh::cut_multiple_edge_crossings_of_elements()
+void CDMesh::cut_multiple_edge_crossings_of_elements(const MultipleCrossingSettings & settings)
 {
-  cut_multiple_edge_crossings_in_rounds();
+  cut_multiple_edge_crossings_in_rounds(settings);
   for (auto && elem : elements)
   {
     if (!elem->is_cut_by_rank()) elem->cut_multiple_edge_crossings(*this);
@@ -1937,7 +1999,7 @@ CDMesh::snap_nearby_intersections_to_nodes(const InterfaceGeometry & interfaceGe
   stk::diag::TimeBlock timer__(my_timer_snap);
 
   const stk::mesh::Selector parentElementSelector = get_decomposed_cdfem_parent_element_selector(get_active_part(), my_cdfem_support, my_phase_support);
-  snap_to_node(stk_bulk(), parentElementSelector, interfaceGeometry, get_capture_tolerance(), domainsAtNodes);
+  snap_to_node(stk_bulk(), parentElementSelector, interfaceGeometry, get_capture_tolerance(), my_cdfem_support.does_merge_thin_features(), domainsAtNodes);
   for (auto && entry : domainsAtNodes)
   {
     const SubElementNode * node = get_mesh_node(stk_bulk().identifier(entry.first));
@@ -1955,7 +2017,14 @@ CDMesh::decompose(const InterfaceGeometry & interfaceGeometry)
 { /* %TRACE[ON]% */ Trace trace__("krino::Mesh::decompose(void)"); /* %TRACE% */
   set_domain_info(interfaceGeometry);
 
-  if (my_cdfem_support.cut_sharp_features_before_surfaces()) cut_sharp_features(interfaceGeometry);
+  myNumMultipleCrossingRounds = 0;
+  const MultipleCrossingSettings settings = multiple_crossing_settings(my_cdfem_support, interfaceGeometry);
+  // The merging, like the captured-end rules, is done only where the elements are cut by rank (tets and triangles).
+  STK_ThrowRequireMsg(!settings.doesMergeThinFeatures || my_phase_support.are_all_decomposed_blocks_cut_by_rank(),
+      "merge_thin_features (also on with unresolved_feature_handling: max_capture) needs every decomposed block to be "
+      "of tetrahedra, or triangles in 2D (linear or quadratic).");
+  if (settings.doesMergeThinFeatures) capture_nodes_beside_thin_geometry(interfaceGeometry);
+  if (my_cdfem_support.cut_sharp_features_before_surfaces()) cut_sharp_features(settings);
 
   // With the sharp features cut first (where three or more phases meet), every leaf of an element
   // with more than one cutting surface starts with the signs of the interfaces that cross it, so
@@ -1978,7 +2047,10 @@ CDMesh::decompose(const InterfaceGeometry & interfaceGeometry)
   // TODO: N^2 in number of phases
   for (auto && interface : active_interface_ids(surfaceIDs))
   {
-    determine_node_signs(interface);
+    // The nodes cut for the interfaces before (in surface order, so of higher priority first) are captured beside thin
+    // geometry too, so that a later interface within the tolerance of them is on them, not cut beside them.
+    if (settings.doesMergeThinFeatures) capture_nodes_beside_thin_geometry(interfaceGeometry);
+    determine_node_signs(interface, settings);
     decompose_edges(interface);
     determine_node_scores(interface);
     handle_hanging_children(interface);
@@ -2016,7 +2088,7 @@ CDMesh::decompose(const InterfaceGeometry & interfaceGeometry)
   if(krinolog.shouldPrint(LOG_DEBUG)) krinolog << stk::diag::dendl;
 }
 
-bool CDMesh::cut_sharp_feature_points(const int codimension)
+bool CDMesh::cut_sharp_feature_points(const int codimension, const MultipleCrossingSettings & settings)
 {
   const int spatialDim = my_spatial_dim;
   STK_ThrowRequire(codimension == spatialDim || (spatialDim == 3 && codimension == 2));
@@ -2024,9 +2096,11 @@ bool CDMesh::cut_sharp_feature_points(const int codimension)
   for (auto && elem : elements)
   {
     if (!elem->is_cut_by_rank()) continue;
-    const std::vector<IntersectionPoint> elemPoints = (codimension == spatialDim) ?
+    std::vector<IntersectionPoint> elemPoints = (codimension == spatialDim) ?
         elem->get_corner_intersection_points(*this) :
         elem->get_edge_intersection_points(*this);
+    if (settings.doesMergeThinFeatures)
+      elem->merge_thin_feature_points(*this, settings, elemPoints);
     foundPoints.insert(foundPoints.end(), elemPoints.begin(), elemPoints.end());
   }
   // Points of one feature found more than once, as a sharp edge's crossings of two faces of a tet
@@ -2037,7 +2111,7 @@ bool CDMesh::cut_sharp_feature_points(const int codimension)
   return stk::is_true_on_any_proc(stk_bulk().parallel(), nodes.size() != numNodesBefore);
 }
 
-void CDMesh::cut_multiple_edge_crossings_in_rounds()
+void CDMesh::cut_multiple_edge_crossings_in_rounds(const MultipleCrossingSettings & settings)
 {
   // Each round's cuts can make leaf edges with crossings of their own, as a chord of a curved
   // surface; the at-end tolerance stops these chains, and the cap is only a safeguard.
@@ -2047,18 +2121,23 @@ void CDMesh::cut_multiple_edge_crossings_in_rounds()
     std::vector<IntersectionPoint> foundPoints;
     for (auto && elem : elements)
     {
-      const std::vector<IntersectionPoint> elemPoints =
-          elem->get_multiple_edge_crossing_points(*this);
+      std::vector<IntersectionPoint> elemPoints = elem->get_multiple_edge_crossing_points(*this, settings);
+      if (settings.doesMergeThinFeatures) elem->merge_thin_feature_points(*this, settings, elemPoints);
       foundPoints.insert(foundPoints.end(), elemPoints.begin(), elemPoints.end());
     }
     const size_t localNumPoints = foundPoints.size();
     size_t globalNumPoints = 0;
     stk::all_reduce_sum(stk_bulk().parallel(), &localNumPoints, &globalNumPoints, 1);
-    if (0 == globalNumPoints) return;
+    if (0 == globalNumPoints)
+    {
+      myNumMultipleCrossingRounds = std::max(myNumMultipleCrossingRounds, round);
+      return;
+    }
     // A multiple edge crossing is a repeat only to roundoff, so that none is moved off its leaf
     // edge.
     share_and_insert_intersection_points(foundPoints, CaptureTolerance::roundoff());
   }
+  myNumMultipleCrossingRounds = maxNumRounds;
   if (0 == stk_bulk().parallel_rank())
     stk::RuntimeWarningAdHoc() << "Multiple edge crossings remain after " << maxNumRounds
                                << " rounds of cutting them.";
@@ -2117,6 +2196,7 @@ void CDMesh::share_and_insert_intersection_points(
               buffer.pack(point.get_domains().get_sorted_domains().size());
               for (const DomainId domain : point.get_domains().get_sorted_domains())
                 buffer.pack(domain);
+              buffer.pack(point.is_absorbed_from_beyond_capture_tolerance());
             }
           }
         });
@@ -2145,7 +2225,11 @@ void CDMesh::share_and_insert_intersection_points(
             std::vector<DomainId> domains(numDomains);
             for (auto & domain : domains)
               buffer.unpack(domain);
-            give_to_elements_with_its_nodes(IntersectionPoint(false, pointNodes, weights, DomainsOfPoint(domains, codimension)));
+            bool isAbsorbedFromBeyondCaptureTolerance = false;
+            buffer.unpack(isAbsorbedFromBeyondCaptureTolerance);
+            give_to_elements_with_its_nodes(IntersectionPoint(
+                false, pointNodes, weights, DomainsOfPoint(domains, codimension),
+                isAbsorbedFromBeyondCaptureTolerance ? DomainsWithin::ABSORBED_FROM_BEYOND : DomainsWithin::CAPTURE_TOLERANCE));
           }
         });
   }
@@ -2225,7 +2309,7 @@ CDMesh::build_parallel_hanging_edge_nodes()
 }
 
 void
-CDMesh::determine_node_signs(const InterfaceID & interface)
+CDMesh::determine_node_signs(const InterfaceID & interface, const MultipleCrossingSettings & settings)
 {
   for (auto && node : nodes)
   {
@@ -2233,7 +2317,7 @@ CDMesh::determine_node_signs(const InterfaceID & interface)
   }
   for (auto && elem : elements)
   {
-    elem->determine_node_signs(*this, interface);
+    elem->determine_node_signs(*this, interface, settings);
   }
   sync_node_signs_on_constrained_nodes();
   parallel_sync_node_signs_on_shared_nodes();

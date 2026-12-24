@@ -21,6 +21,8 @@ namespace krino {
 // - less_by_coordinates_because_it_impacts_structure: for choices that change a decomposition (its
 //   nodes, elements or phases).  By location in single precision, x then y then z, so the same for
 //   any ids and any parallel decomposition; by id only where locations tie exactly.
+// - less_by_mesh_node_coordinates_because_it_impacts_structure: the same, exactly, for the stored
+//   coordinates of mesh nodes, which are the same bits everywhere, so that distinct nodes never tie.
 // - less_conditionally_by_coordinates_because_it_impacts_structure: for such choices made by id
 //   (less_by_global_id_because_ids_are_parallel_consistent) where the global ids are parallel
 //   consistent (CDFEM_Support::get_global_ids_are_parallel_consistent: the same mesh has the same ids
@@ -38,6 +40,12 @@ bool less_by_coordinates_because_it_impacts_structure(const stk::math::Vector3d 
     const stk::mesh::EntityId idA,
     const stk::math::Vector3d & xB,
     const stk::mesh::EntityId idB);
+
+// For the stored coordinates of mesh nodes, which are the same bits on every processor: exactly, x then y then z, so
+// that distinct nodes never tie (as they could in single precision).  Not for computed coordinates (child nodes),
+// which can differ by roundoff between processors.
+bool less_by_mesh_node_coordinates_because_it_impacts_structure(const stk::math::Vector3d & a,
+    const stk::math::Vector3d & b);
 
 // For std::sort and the like, which cannot take the overloaded name.
 struct LessByCoordinatesBecauseItImpactsStructure

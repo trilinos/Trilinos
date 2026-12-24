@@ -12,6 +12,7 @@
 #include <Akri_DomainInfo.hpp>
 #include <Akri_Element_Cutter.hpp>
 #include <Akri_Intersection_Points.hpp>
+#include <Akri_ThinFeatureMerge.hpp>
 #include <stk_mesh/base/BulkData.hpp>
 #include <string>
 
@@ -57,8 +58,11 @@ public:
   // crossing of the interface, if there are crossings that the signs at its ends do not show, as
   // where it crosses the surface twice, with or without sharp features; none otherwise, and by
   // default.  Global coordinates, so that every element with the edge gets the same answer.
+  // With an end on the interface (EndsOnInterface::SOME), the signs at the ends show no crossing: every crossing is
+  // one they do not show.
   virtual void fill_multiple_edge_crossing_positions(const InterfaceID /*interface*/,
       const std::array<stk::math::Vector3d, 2> & /*edgeNodeGlobalCoords*/,
+      const EndsOnInterface /*endsOnInterface*/,
       std::vector<double> & positions) const
   {
     positions.clear();
@@ -122,6 +126,29 @@ public:
   virtual std::optional<double> distance_from_sharp_featured_interface(const stk::mesh::BulkData & /*mesh*/,
       const stk::mesh::Entity /*node*/,
       const InterfaceID /*interface*/) const
+  {
+    return std::nullopt;
+  }
+
+  // For the thin-feature rules (decide_thin_feature_merge), the geometry of a point on these domains at x, and the
+  // nearest geometry of higher priority that does not meet them, each within searchDistance (see
+  // Akri_ThinFeatureGeometry).  By default none: level sets are not queried at points.
+  virtual std::optional<GeometryOfDomains> geometry_of_point(const DomainsOfPoint & /*domains*/,
+      const stk::math::Vector3d & /*x*/,
+      const double /*searchDistance*/) const
+  {
+    return std::nullopt;
+  }
+  virtual std::optional<GeometryOfDomains> nearest_geometry_with_priority_over(const DomainsOfPoint & /*pointDomains*/,
+      const stk::math::Vector3d & /*x*/,
+      const double /*searchDistance*/) const
+  {
+    return std::nullopt;
+  }
+  // The nearest geometry, within searchDistance, of the domains that isIncluded accepts.
+  virtual std::optional<GeometryOfDomains> nearest_geometry_of_domains(const std::function<bool(DomainId)> & /*isIncluded*/,
+      const stk::math::Vector3d & /*x*/,
+      const double /*searchDistance*/) const
   {
     return std::nullopt;
   }

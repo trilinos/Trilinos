@@ -21,6 +21,7 @@
 #include <stk_util/parallel/Parallel.hpp>
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -202,6 +203,28 @@ public:
   // The patch (an index of domains()) of the local facet closest to x, ties broken as the distance breaks them (by
   // facet centroid), so the same for any decomposition; -1 if the domains were not built or no facet is near.
   int patch_of_closest_facet(const stk::math::Vector3d & x) const;
+  // The closest point on a domain of the surface: the domain (an index of domains()), the point, its distance, and the
+  // direction of the domain there: the normal of the closest facet on a patch, the direction of the closest feature
+  // edge on a curve, zero at a corner.
+  struct ClosestPointOnDomain
+  {
+    int domain;
+    stk::math::Vector3d closestPoint;
+    double distance;
+    stk::math::Vector3d direction;
+  };
+  // The closest point to x, closer than maxDistance, on the domains that isDomainIncluded accepts, after
+  // prepare_to_compute; nullopt if there is none, or the domains were not built.  On a patch it is on its closest facet,
+  // on a curve (3D) on its closest feature edge, at a corner the corner.  Ties in distance go to the lower dimension,
+  // then the lower domain, then the facet or edge with the lower centroid (x, then y, then z), so that the result
+  // depends on neither the decomposition nor the order of the facets, as long as every facet and feature within
+  // maxDistance of x is here: for x in the query box, maxDistance at most the minimum query padding.
+  std::optional<ClosestPointOnDomain> closest_point_on_domains(const stk::math::Vector3d & x,
+      const double maxDistance,
+      const std::function<bool(int)> & isDomainIncluded) const;
+  // Each prepare_to_compute copies here the facets and sharp features within at least this distance of its query box
+  // (more, as the distances need), for closest_point_on_domains.
+  void set_minimum_query_padding(const double padding);
   // The sharp features near this processor's query points, after prepare_to_compute.
   const FacetMeshSharpFeatures & local_sharp_features() const { return myLocalSharpFeatures; }
   // The patches, curves and corners of a connected surface (merged vertices), after prepare_to_compute, else
@@ -299,6 +322,13 @@ private:
   template <class FACET>
   int patch_of_closest_facet_for_facets(const stk::math::Vector3d & x) const;
   template <class FACET>
+  std::optional<ClosestPointOnDomain> closest_point_on_patches(const stk::math::Vector3d & x,
+      const double maxDistance,
+      const std::function<bool(int)> & isDomainIncluded) const;
+  std::optional<ClosestPointOnDomain> closest_point_on_curves_or_corners(const stk::math::Vector3d & x,
+      const double maxDistance,
+      const std::function<bool(int)> & isDomainIncluded) const;
+  template <class FACET>
   std::pair<int, double> compute_intersection_with_segment_for_facets(
       const stk::math::Vector3d & pt0, const stk::math::Vector3d & pt1) const;
   template <class FACET>
@@ -378,6 +408,7 @@ private:
   FacetVertexIds myGivenFacetVertexIds;
   std::vector<stk::math::Vector3d> myGivenVertexVelocities;
   size_t myNumSearchedFacets{0};
+  double myMinimumQueryPadding{0.};
 
   std::optional<double> myCosSharpFeatureAngle;
   bool myAreOpenBoundaryEdgesFeatures{false};

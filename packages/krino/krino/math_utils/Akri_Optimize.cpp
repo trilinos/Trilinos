@@ -2,7 +2,7 @@
 #include <Akri_DistributedVector.hpp>
 #include <Akri_Optimize.hpp>
 #include <Akri_OptimizeTypes.hpp>
-#include <krino/mesh_utils/Akri_AllReduce.hpp>
+#include <krino/parallel_utils/Akri_AllReduce.hpp>
 #include <Akri_ObjectiveInterface.hpp>
 #include <stk_math/StkVector.hpp>
 #include <stk_util/util/ReportHandler.hpp>
@@ -57,6 +57,25 @@ void rescale(double & scale, double & f, VEC & grad, double & gradMag)
     g *= invScale;
 
   gradMag *= invScale;
+}
+
+static void record_recent_objective(std::deque<double> & recentObjectives, const double objective, const unsigned window)
+{
+  recentObjectives.push_back(objective);
+  while (recentObjectives.size() > window + 1)
+    recentObjectives.pop_front();
+}
+
+static bool has_objective_stalled(const std::deque<double> & recentObjectives,
+    const double initialObjective,
+    const double stallTol,
+    const unsigned window)
+{
+  if (recentObjectives.size() < window + 1)
+    return false;
+  const double decreaseOverWindow = recentObjectives.front() - recentObjectives.back();
+  const double totalDecrease = initialObjective - recentObjectives.back();
+  return decreaseOverWindow < stallTol * totalDecrease;
 }
 
 template<typename Objective, typename VEC>
@@ -385,8 +404,12 @@ void lbfgs(const Objective & objFn,
     const double scale0,
     const unsigned maxIter,
     const unsigned maxLevels,
-    const bool doOutput)
+    const bool doOutput,
+    const double objectiveStallTol,
+    const unsigned objectiveStallWindow)
 {
+    STK_ThrowRequireMsg(objectiveStallTol <= 0. || objectiveStallWindow > 0, "L-BFGS objective stall window must be positive when the stall tolerance is enabled.");
+
     double scale = scale0;
     std::deque<VEC> sList, yList;
     std::deque<double> rhoList;
@@ -394,6 +417,9 @@ void lbfgs(const Objective & objFn,
     double f = compute_scaled_value(objFn, scale, x);
     VEC grad;
     fill_scaled_gradient(objFn, scale, x, grad);
+
+    const double initialUnscaledObjective = f*scale;
+    std::deque<double> recentUnscaledObjectives{initialUnscaledObjective};
 
     double gradMag = std::sqrt(Dot(grad, grad));
     double dxMag = 0.;
@@ -445,6 +471,14 @@ void lbfgs(const Objective & objFn,
         {
           if (doOutput)
             krinolog << "Solution converged at iteration " << stk::diag::dendl;
+          return;
+        }
+
+        record_recent_objective(recentUnscaledObjectives, f*scale, objectiveStallWindow);
+        if (objectiveStallTol > 0. && has_objective_stalled(recentUnscaledObjectives, initialUnscaledObjective, objectiveStallTol, objectiveStallWindow))
+        {
+          if (doOutput)
+            krinolog << "Objective stalled at iteration " << iter << ", |f|= " << std::abs(f*scale/scale0) << stk::diag::dendl;
           return;
         }
 
@@ -565,7 +599,9 @@ void lbfgs(const Objective3DInterface & objFn,
     const double scale,
     const unsigned maxIter,
     const unsigned maxLevels,
-    const bool doOutput);
+    const bool doOutput,
+    const double objectiveStallTol,
+    const unsigned objectiveStallWindow);
 
 template
 void lbfgs(const ObjectiveInterface & objFn,
@@ -575,7 +611,9 @@ void lbfgs(const ObjectiveInterface & objFn,
     const double scale,
     const unsigned maxIter,
     const unsigned maxLevels,
-    const bool doOutput);
+    const bool doOutput,
+    const double objectiveStallTol,
+    const unsigned objectiveStallWindow);
 
 }
 

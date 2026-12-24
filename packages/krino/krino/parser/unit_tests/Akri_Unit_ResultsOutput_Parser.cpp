@@ -11,6 +11,8 @@
 #include <Akri_Simulation.hpp>
 #include <Akri_ResultsOutputOptions.hpp>
 #include <Akri_Parser.hpp>
+#include "Akri_ReferenceDefaultsCheck.hpp"
+#include <Akri_Simulation_Parser.hpp>
 
 #include <stk_util/environment/RuntimeDoomed.hpp>
 
@@ -18,6 +20,7 @@
 #include <Akri_YAML.hpp>
 
 #include <string>
+#include <vector>
 
 namespace krino {
 namespace {
@@ -315,6 +318,62 @@ surface_shell_output:
   EXPECT_EQ(1u, names.count("surface_1"));
   EXPECT_EQ(1u, names.count("surface_2"));
   EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+}
+
+// -----------------------------------------------------------------------------
+// The library's defaults, as the reference documents them
+// -----------------------------------------------------------------------------
+
+// The steps 0 to 4 (at times 0 to 4) a scheduler writes, the region having set its termination time to the stop time
+// 4 (as it does for the results) or not (as for the surface shells).
+std::vector<int> written_steps(stk::util::Scheduler & scheduler, const bool isTerminationTimeSet)
+{
+  const int lastStep = 4;
+  if (isTerminationTimeSet) scheduler.set_termination_time(double(lastStep));
+  std::vector<int> writtenSteps;
+  for (int step = 0; step <= lastStep; ++step)
+    if (scheduler.is_it_time(double(step), step)) writtenSteps.push_back(step);
+  return writtenSteps;
+}
+
+TEST_F(ResultsOutputParserTest, keywordsLeftOut_libraryHoldsTheReferenceDefaults)
+{
+  Region & region = make_region();
+  const Parser::Node regionNode = load_node(
+      "output: {database_name: results.e}\nsurface_shell_output: {database_name: shells.e}\n");
+  ResultsOutput_Parser::parse(regionNode, region);
+  ResultsSurfaceShellOutput_Parser::parse(regionNode, region);
+  ResultsOutputOptions & options = *region.get_results_options();
+
+  expect_library_defaults_are_the_reference_defaults("simulation/regions/output",
+      {{"compose_results", options.get_properties().exists("COMPOSE_RESULTS")}},
+      {"output_frequency"});
+  const std::vector<int> shellSteps = written_steps(options.get_surface_output_scheduler(), false);
+  expect_library_defaults_are_the_reference_defaults("simulation/regions/surface_shell_output",
+      {{"output_frequency", shellSteps == std::vector<int>{0, 1, 2, 3, 4} ? 1. : 0.}},
+      {});
+}
+
+// Without output_frequency, the results are written at the stop time only.
+TEST_F(ResultsOutputParserTest, outputFrequencyLeftOut_resultsWrittenAtTheStopTimeOnly)
+{
+  Region & region = make_region();
+  ResultsOutput_Parser::parse(load_node("output: {database_name: results.e}\n"), region);
+  EXPECT_EQ(std::vector<int>{4}, written_steps(region.get_results_options()->get_scheduler(), true));
+}
+
+TEST(SimulationParserDefaults, keywordsLeftOut_libraryHoldsTheReferenceDefaults)
+{
+  Simulation simulation("SimulationParserDefaults");
+  Simulation_Parser::parse(simulation, Parser::Node(YAML::Load("simulation: {}\n")));
+
+  expect_library_defaults_are_the_reference_defaults("simulation",
+      {
+          {"start_time", simulation.get_current_time()},
+          {"stop_time", simulation.get_stop_time()},
+          {"time_step", simulation.get_time_step()},
+      },
+      {});
 }
 
 #else

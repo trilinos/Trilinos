@@ -112,6 +112,24 @@ TEST(HeavyFacetedDomainsSharpFeaturesDecomposition, halvesOfRotatedRectangleWith
   }
 }
 
+// Cutting only, the mesh node at (-0.5, -1/6) has two crossings of the second half on an edge from it, at 0.26 and 0.28
+// of the edge: the multiple-crossing end tolerance (0.33 of the edge, as no feature angle is set) puts them at the
+// node, though beyond the capture tolerance.  The node is on them in its domains, but not in its domains within the
+// capture tolerance.
+TEST(FacetedDomainsSharpFeaturesDecomposition, halvesOfRotatedRectangleWithoutFeatureAngle_cuttingOnly_nodeAbsorbedByEndToleranceOnlyInItsDomains)
+{
+  const auto halves = halves_respecting_where_domains_meet(true, std::nullopt);
+  MatingSurfacesDecomposition decomposition(matingSquareDomain, 0.2, 2, SNAP_TO_NODE, stk::topology::TRIANGLE_3_2D);
+  decomposition.decompose_and_measure({halves[0].get(), halves[1].get()});
+  const SubElementNode * node = decomposition.decomposed_mesh_node_at(stk::math::Vector3d(-0.5, -1./6., 0.));
+  if (node)
+  {
+    EXPECT_FALSE(node->get_node_domains().is_empty());
+    EXPECT_LT(node->get_node_domains_within_capture_tolerance().get_sorted_domains().size(),
+        node->get_node_domains().get_sorted_domains().size());
+  }
+}
+
 TEST(HeavyFacetedDomainsSharpFeaturesDecomposition, halvesOfRotatedRectangleWithFeatureAngle_exactAreasAndLengths)
 {
   expect_halves_of_rectangle(

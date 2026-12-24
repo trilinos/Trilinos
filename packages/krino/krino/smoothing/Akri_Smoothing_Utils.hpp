@@ -22,6 +22,12 @@
 namespace krino {
 
 using DistributedEntityVector = DistributedQuantities<stk::mesh::Entity>;
+// A mesh objective's filter of the gradient at a node (as to hold it, or let it slide on its geometry) and its projector
+// of a node's coordinates (as onto its geometry).  Both are called for every owned or shared copy of each of the
+// objective's nodes, on each processor, and then every copy is given its owner's result
+// (make_shared_node_values_match_owners), so that the copies of a node stay the same during an optimization even when
+// the processors would give it different results (a geometry evaluated from different facets, say): the owner's
+// decides.
 using GradientFilter = std::function<void(const stk::mesh::Entity, const stk::math::Vector3d &, stk::math::Vector3d &)>;
 using SolutionProjector = std::function<void(const stk::mesh::Entity, stk::math::Vector3d &)>;
 using SolutionRejector = std::function<bool()>;
@@ -98,6 +104,7 @@ unsigned get_index_of_node_in_sorted_owned_or_shared_nodes(const stk::mesh::Bulk
     const DistributedEntityVector & nodes,
     const stk::mesh::Entity node);
 
+// Collective.  The coordinates of the nodes (each shared copy given its owner's).
 DistributedVector gather_node_coordinates(
     const stk::mesh::BulkData & mesh,
     const CoordinatesFieldRef coordsField,
@@ -128,6 +135,11 @@ void apply_projection(const unsigned dim,
     const SolutionProjector & solutionProjector,
     const DistributedEntityVector & nodes,
     DistributedVector & x);
+
+// Collective.  Gives every shared copy of the nodes its owner's values (dim per node, in the order of nodes).
+void make_shared_node_values_match_owners(const stk::mesh::BulkData & mesh,
+    const DistributedEntityVector & nodes,
+    DistributedVector & values);
 
 void set_node_coordinates(const stk::mesh::BulkData &mesh,
     const CoordinatesFieldRef coordsField,

@@ -15,7 +15,7 @@ namespace krino
 
 static std::string make_flag(const stk::CommandLineOption &option)
 {
-    return option.name+","+option.abbreviation;
+    return option.name+','+option.abbreviation;
 }
 
 bool MeshAdaptParser::read_command_line( int argc, char *argv[], stk::ParallelMachine comm)

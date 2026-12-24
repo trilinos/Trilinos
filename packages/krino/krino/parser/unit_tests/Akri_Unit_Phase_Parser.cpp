@@ -299,7 +299,7 @@ subdomains:
   EXPECT_TRUE(phaseInput.generatedSubdomains.empty());
 
   SurfaceNames surfaceNames = phaseInput.surfaceNames;
-  const auto padded = [](const unsigned i) { return (i < 10) ? "0" + std::to_string(i) : std::to_string(i); };
+  const auto padded = [](const unsigned i) { return (i < 10) ? '0' + std::to_string(i) : std::to_string(i); };
   for (unsigned k=1; k<=10; ++k)
   {
     const NamedPhase & layer = phases[k];

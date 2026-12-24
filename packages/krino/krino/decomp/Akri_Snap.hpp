@@ -17,6 +17,8 @@
 #include <stk_mesh/base/Part.hpp>
 #include <stk_math/StkVector.hpp>
 
+#include <functional>
+
 namespace krino
 {
 class InterfaceGeometry;
@@ -36,16 +38,21 @@ snap_as_much_as_possible_while_maintaining_quality(const stk::mesh::BulkData & m
     const CaptureTolerance & cutQualityTolerance,
     const double maxEdgeSnap,
     const CaptureTolerance & captureTolerance,
-    const Snap_Selection snapSelection);
+    const Snap_Selection snapSelection,
+    const bool doMergeThinFeatures);
 
 void undo_previous_snaps_using_interpolation(const stk::mesh::BulkData & mesh, const stk::mesh::Part & activePart, const FieldRef coordsField, FieldRef cdfemSnapField, const FieldSet & snapFields);
 void snap_fields_using_interpolation(const stk::mesh::BulkData & mesh, const stk::mesh::Part & activePart, const FieldRef coordsField, FieldRef cdfemSnapField, const FieldSet & interpFields);
+
+// Whether an intersection point is no snap candidate at all, as one with nearby geometry of higher priority.
+using IsNoSnapCandidate = std::function<bool(const IntersectionPoint &)>;
 
 mapFromEntityToIntPtIndexAndSnapAllowed get_node_to_intersection_point_indices_and_which_snaps_allowed(const stk::mesh::BulkData & mesh,
     const SharpFeatureInfo * sharpFeatureInfo,
     const double maxEdgeSnap,
     const CaptureTolerance & captureTolerance,
-    const std::vector<IntersectionPoint> & intersectionPoints);
+    const std::vector<IntersectionPoint> & intersectionPoints,
+    const IsNoSnapCandidate & isNoSnapCandidate = {});
 
 }
 

@@ -41,13 +41,30 @@ void fill_entity_of_weights_above_tolerance(const std::vector<double> & weights,
     std::vector<int> & entityOrdinals,
     std::vector<double> & entityWeights);
 
-// A tet face of leaves: the coordinates of its nodes, and those of the mesh entity holding it (none if
-// its nodes are mesh nodes, so it is the entity), what the capture tolerance of a point on it is
-// relative to (CaptureTolerance::is_near_facet_of_simplex).
+// The entity of a leaf (a node, an edge, a face or the leaf itself) that the point at x is on, with the weights of x's
+// projection onto it, decided the same way in every element that has the entity.
+// - The weights above weightTol (fill_entity_of_weights_above_tolerance) give a first entity.
+// - A node is then dropped while x is within distanceTol of the entity of the rest, by its distance from that entity,
+//   and inside it; each time the node whose drop leaves x nearest.
+// - Distances, and the weights where a node was dropped, are computed from the entity's own nodes, in coordinate order,
+//   never from the leaf.
+// So two elements with the entity, whose leaves differ beside it, agree on it even where a leaf is nearly degenerate and
+// its weights are not accurate (a weight is a distance over the leaf's height).
+void fill_entity_of_point_on_leaf(const std::vector<stk::math::Vector3d> & leafNodeCoords,
+    const std::vector<double> & leafWeights,
+    const stk::math::Vector3d & x,
+    const double weightTol,
+    const double distanceTol,
+    std::vector<int> & entityOrdinals,
+    std::vector<double> & entityWeights);
+
+// A tet face of leaves: the coordinates of its nodes, and the mesh entity holding it (mesh_entity_holding: none if
+// its nodes are mesh nodes, so it is the entity, but for a nodal tolerance), what the capture tolerance of a point on
+// it is relative to (CaptureTolerance::is_near_facet_of_simplex).
 struct TetFaceInMeshEntity
 {
-  std::vector<stk::math::Vector3d> nodeCoords;
-  std::optional<std::vector<stk::math::Vector3d>> meshEntityCoords;
+  OwnedCaptureStencil face; // its nodes' coordinates, and mesh nodes if they are (capture_stencil_of)
+  std::optional<OwnedCaptureStencil> meshEntity;
 };
 
 // Where on a tet face a crossing at these face parametric coordinates is: inside, within the capture

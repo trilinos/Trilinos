@@ -8,6 +8,9 @@
 
 #include <Akri_Parser.hpp>
 #include <Akri_DiagWriter.hpp>
+#include <Akri_InputCheck.hpp>
+#include <Akri_InputReference.hpp>
+#include <Akri_KrinoInputReference.hpp>
 #include <Akri_MeshInput_Parser.hpp>
 #include <Akri_Simulation_Parser.hpp>
 #include <Akri_YAML.hpp>
@@ -15,6 +18,7 @@
 #include <stk_util/environment/Env.hpp>
 #include <stk_util/environment/EnvData.hpp>
 #include <stk_util/environment/RuntimeDoomed.hpp>
+#include <stk_util/environment/RuntimeWarning.hpp>
 #include <stk_util/parallel/mpi_filebuf.hpp>
 
 #include <algorithm>
@@ -220,7 +224,7 @@ static void log_input_provenance(const std::string & inputFileName, const bool u
       << "End of input file " << inputFileName << std::endl << std::endl;
 }
 
-static Node parse_yaml_file(const std::string & inputFileName)
+static YAML::Node parse_yaml_file(const std::string & inputFileName)
 {
   const std::string &aprepro = sierra::Env::get_param("aprepro");
   const bool use_aprepro = aprepro.empty() || aprepro != "off";
@@ -257,7 +261,22 @@ static Node parse_yaml_file(const std::string & inputFileName)
   }
 
 
-  return Node(doc);
+  return doc;
+}
+
+// Reports what the input reference finds wrong with the input: errors and unknown keywords doom the run,
+// deprecated keywords are warnings.  Returns whether there are errors, in which case the input is not parsed further.
+static bool report_input_check(const YAML::Node & doc)
+{
+  const InputCheck check = check_input(doc, krino_input_reference());
+  for (const std::string & warning : check.warnings)
+    stk::RuntimeWarningAdHoc() << warning << "\n";
+  for (const std::string & error : check.errors)
+    stk::RuntimeDoomedAdHoc() << error << "\n";
+  for (const std::string & unknown : check.unknownKeywords)
+    stk::RuntimeDoomedAdHoc() << unknown << "\n";
+  constexpr bool unknownKeywordsAreErrors = true;
+  return check.has_errors(unknownKeywordsAreErrors);
 }
 
 bool Node::is_scalar() const { return Type() == YAML::NodeType::Scalar; }
@@ -273,13 +292,37 @@ bool Node::is_empty_scalar() const
   return mNode.as<std::string>().empty();
 }
 
+// The keyword of the reference for key in this node's keyword; a key the reference does not describe throws, as
+// the parser must not read an undocumented keyword.
+const InputKeyword * Node::child_keyword(const std::string & key) const
+{
+  if (mKeyword == nullptr)
+    return nullptr;
+  const InputKeyword * keyword = krino::child_keyword(*mKeyword, key);
+  if (keyword == nullptr)
+    throw std::logic_error("Developer error: the parser reads keyword '" + key + "' in '" +
+        (mKeyword->path.empty() ? std::string("(the top of the input)") : mKeyword->path) +
+        "', which is not in krino's input reference (parser/Akri_KrinoInputReference.cpp).  Add it there, with its "
+        "type and description.");
+  return &keyword->described();
+}
+
+const InputKeyword * Node::item_keyword() const
+{
+  return mKeyword ? items_keyword(*mKeyword) : nullptr;
+}
+
 Node Node::get_if_present(const std::string& key) const
 {
   std::ostringstream err_msg;
 
+  // Checked whether or not the node is there, so that every lookup the parser can make is checked.
+  const InputKeyword * keyword = child_keyword(key);
+  const Node absent(YAML::Node(YAML::NodeType::Undefined), keyword);
+
   if (!*this)
   {
-    return Node();
+    return absent;
   }
 
   // A Null or Scalar node cannot be indexed by key.  (An Undefined node is
@@ -298,17 +341,17 @@ Node Node::get_if_present(const std::string& key) const
       << " at " << line_info()
       << " node= " << err_msg.str() << std::endl;
 
-    return Node();
+    return absent;
   }
 
   YAML::Node child = mNode[key];
 
   if (!child.IsDefined())
   {
-    return Node();
+    return absent;
   }
 
-  return Node(child);
+  return Node(child, keyword);
 }
 
 Node Node::get_null_if_present(const std::string& key) const { return get_type_if_present(key, YAML::NodeType::Null); }
@@ -331,7 +374,7 @@ Node Node::get_options_if_present(const std::string& key) const
 
   if (!keywordNode)
   {
-    return Node();
+    return keywordNode;
   }
 
   // Nested syntax:
@@ -354,7 +397,8 @@ Node Node::get_options_if_present(const std::string& key) const
   // as Null or as an empty scalar.
   if (keywordNode.is_null() || keywordNode.is_empty_scalar())
   {
-    return *this;
+    // This node's map, whose other keys are the keyword's options.
+    return Node(mNode, keywordNode.mKeyword);
   }
 
   stk::RuntimeDoomedAdHoc()
@@ -362,7 +406,7 @@ Node Node::get_options_if_present(const std::string& key) const
       << "Expected either its options nested under it (a map) or no value with its options beside it. "
       << info();
 
-  return Node();
+  return Node(YAML::Node(YAML::NodeType::Undefined), keywordNode.mKeyword);
 }
 
 template<>
@@ -417,7 +461,7 @@ Node Node::get_type_if_present(
 
   if (!value)
   {
-    return Node();
+    return value;
   }
 
   if (value.Type() != expectedType)
@@ -442,16 +486,51 @@ Node Node::get_type_if_present(
 }
 
 #else
-static Node parse_yaml_file(const std::string & inputFileName) { throw std::runtime_error("YAML parser not enabled in krino build."); }
+static void parse_yaml_file(const std::string & /*inputFileName*/) { throw std::runtime_error("YAML parser not enabled in krino build."); }
 #endif
+
+bool check_input_file(std::ostream & out)
+{
+#ifdef KRINO_HAVE_YAML
+  const std::string inputFileName = stk::EnvData::getInputFileName();
+  const InputCheck check = check_input(parse_yaml_file(inputFileName), krino_input_reference());
+  if (0 == stk::EnvData::parallel_rank())
+  {
+    for (const std::string & error : check.errors)
+      out << "Error: " << error << "\n";
+    for (const std::string & unknown : check.unknownKeywords)
+      out << "Error: " << unknown << "\n";
+    for (const std::string & warning : check.warnings)
+      out << "Warning: " << warning << "\n";
+    const size_t numErrors = check.errors.size() + check.unknownKeywords.size();
+    if (numErrors == 0)
+      out << inputFileName << " is valid by krino's input reference.\n";
+    else
+      out << inputFileName << " has " << numErrors << " error" << (numErrors == 1 ? "" : "s") << ".\n";
+  }
+  constexpr bool unknownKeywordsAreErrors = true;
+  return !check.has_errors(unknownKeywordsAreErrors);
+#else
+  out << "Checking the input needs krino built with YAML.\n";
+  return false;
+#endif
+}
 
 void parse(Simulation & simulation)
 {/* %TRACE% */ Trace trace__("krino::YAML_Parser::parse()"); /* %TRACE% */
   const std::string inputFileName = stk::EnvData::getInputFileName();
-  const Node doc = parse_yaml_file(inputFileName);
-
-  MeshInput_Parser::parse(doc);
-  Simulation_Parser::parse(simulation, doc);
+#ifdef KRINO_HAVE_YAML
+  const YAML::Node inputDoc = parse_yaml_file(inputFileName);
+  if (!report_input_check(inputDoc))
+  {
+    const Node doc(inputDoc, &krino_input_reference().root());
+    MeshInput_Parser::parse(doc);
+    Simulation_Parser::parse(simulation, doc);
+  }
+#else
+  parse_yaml_file(inputFileName);
+  (void)simulation;
+#endif
 
   unsigned local_num_doomed = stk::get_doomed_count();
   unsigned num_doomed = 0;

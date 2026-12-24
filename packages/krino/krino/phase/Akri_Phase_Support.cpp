@@ -117,7 +117,7 @@ std::string describe_phase_name(const std::string & phaseName)
 {
   if (phaseName.empty())
     return "\"\" (the unnamed alive phase of CDFEM death)";
-  return "\"" + phaseName + "\"";
+  return '"' + phaseName + '"';
 }
 
 std::vector<std::pair<std::string, PhaseTagToBlockDecompositions>>
@@ -503,7 +503,7 @@ Phase_Support::create_interface_phase_parts(
       // form phase intersection
       const auto & phase0 = (name_compare < 0) ? ls_phases[interface_phases[i].first] : ls_phases[interface_phases[i].second];
       const auto & phase1 = (name_compare < 0) ? ls_phases[interface_phases[i].second] : ls_phases[interface_phases[i].first];
-      std::string superset_interface_phase_name = phase0.name() + "_" + phase1.name();
+      std::string superset_interface_phase_name = phase0.name() + '_' + phase1.name();
       const std::string superset_phase_part_name = interface_name_gen.interface_superset_name(superset_interface_phase_name);
 
       // assumes all sides have same topology
@@ -532,7 +532,7 @@ Phase_Support::create_interface_phase_parts(
           // only handle blocks for now -> creating interfacial surface "phases"
           if (ioPart.primary_entity_rank() == stk::topology::ELEMENT_RANK)
           {
-            std::string subset_interface_phase_name = phase_pair.first.name() + "_" + phase_pair.second.name();
+            std::string subset_interface_phase_name = phase_pair.first.name() + '_' + phase_pair.second.name();
             const std::string subset_phase_part_name = interface_name_gen.interface_subset_name(ioPart.name(), subset_interface_phase_name);
             const bool restartOnlyIOPart = true; // Subset part is only output for restart
             stk::mesh::Part &subset_phase_part = aux_meta().declare_io_part_with_topology(subset_phase_part_name, interface_topology(ioPart.topology()), restartOnlyIOPart);
@@ -731,7 +731,7 @@ Phase_Support::subset_and_alias_surface_phase_parts(const PhaseVec& phases,
 
           for (auto && touchingBlockOrdinal : my_input_block_surface_connectivity.get_blocks_touching_surface(partSubset->mesh_meta_data_ordinal()))
           {
-            const std::string conformingPartAlias = conformingSuperset.name() + "_" + meta().get_part(touchingBlockOrdinal).name();
+            const std::string conformingPartAlias = conformingSuperset.name() + '_' + meta().get_part(touchingBlockOrdinal).name();
             if(krinolog.shouldPrint(LOG_PARTS)) krinolog << "Adding alias " << conformingPartAlias << " for conforming part " << conformingSubset.name() << stk::diag::dendl;
             aux_meta().define_part_alias(conformingSubset, conformingPartAlias);
           }
@@ -794,7 +794,7 @@ Phase_Support::determine_block_phases(const std::set<std::string> & FEmodel_bloc
       for(unsigned phase_index=0; phase_index<myMeshPhases.size(); ++phase_index)
       {
         const std::string & phase_name = myMeshPhases[phase_index].name();
-        std::string phase_part_name = part->name() + "_" + phase_name;
+        std::string phase_part_name = part->name() + '_' + phase_name;
         std::transform(phase_part_name.begin(), phase_part_name.end(), phase_part_name.begin(), ::tolower);
         if (FEmodel_block_names.find(phase_part_name) != FEmodel_block_names.end() )
         {
@@ -1103,6 +1103,29 @@ void Phase_Support::set_all_decomposed_blocks_selector()
     if (part->primary_entity_rank() == stk::topology::ELEMENT_RANK && is_decomposed(*part))
       decomposedParts.push_back(part);
   all_decomposed_blocks_selector = stk::mesh::selectUnion(decomposedParts);
+}
+
+static bool is_element_topology_cut_by_rank(const stk::topology topology)
+{
+  return topology.base() == stk::topology::TETRAHEDRON_4 || topology.base() == stk::topology::TRIANGLE_3_2D;
+}
+
+bool Phase_Support::are_all_decomposed_blocks_cut_by_rank() const
+{
+  stk::mesh::PartVector decomposedParts;
+  // force_cdfem_use_case_for_minimal_unit_tests decomposes the universal part: any element part may be decomposed.
+  if (all_decomposed_blocks_selector == stk::mesh::Selector(meta().universal_part()))
+    decomposedParts = meta().get_parts();
+  else
+    all_decomposed_blocks_selector.get_parts(decomposedParts);
+  for (const stk::mesh::Part * part : decomposedParts)
+  {
+    const stk::topology topology = part->topology();
+    if (topology.rank() == stk::topology::ELEMENT_RANK && !stk::mesh::is_topology_root_part(*part) &&
+        !is_element_topology_cut_by_rank(topology))
+      return false;
+  }
+  return true;
 }
 
 bool Phase_Support::has_quadratic_decomposed_blocks() const
