@@ -34,6 +34,23 @@ void trilinos_rattle_fad_mul_soa8_opt(const double* a_val_ptr, size_t a_val_len,
                                       double* o_dx_ptr, size_t o_dx_len);
 
 // ============================================================================
+// 1b. Sacado SFad<double, 8> SoA exponential (plane-major dx[k * n + i])
+//     o_val[i] = exp(a_val[i])
+//     o_dx[k*n+i] = o_val[i] * a_dx[k*n+i]
+// Precondition: a_val_len == o_val_len = n,
+//               a_dx_len == o_dx_len == 8 * n, non-aliasing.
+// ============================================================================
+void trilinos_rattle_fad_exp_soa8_base(const double* a_val_ptr, size_t a_val_len,
+                                       const double* a_dx_ptr, size_t a_dx_len,
+                                       double* o_val_ptr, size_t o_val_len,
+                                       double* o_dx_ptr, size_t o_dx_len);
+
+void trilinos_rattle_fad_exp_soa8_opt(const double* a_val_ptr, size_t a_val_len,
+                                      const double* a_dx_ptr, size_t a_dx_len,
+                                      double* o_val_ptr, size_t o_val_len,
+                                      double* o_dx_ptr, size_t o_dx_len);
+
+// ============================================================================
 // 2. Intrepid2 batched 3x3 Jacobian determinant & inverse (row-major J[r*3+c])
 // Precondition: j_len == invs_len == 9 * dets_len, non-aliasing.
 // ============================================================================

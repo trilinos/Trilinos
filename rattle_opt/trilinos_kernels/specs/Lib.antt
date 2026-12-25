@@ -1,9 +1,217 @@
 -- SPDX-License-Identifier: LGPL-2.1-or-later
--- Specifications for `trilinos_kernels`.
+-- Specifications for `trilinos_kernels`: exact IEEE-754 binary64 specs and exact ℚ algebraic models.
 
-pub from Rattle.dsp_core.specs.Lanes use clane_f64, lane_f64
-from RattleIeee.Arithmetic use add, mul
-from RattleIeee.Float use Float, binary64
+pub mod Lemmas
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+pub from Rattle.dsp_core.specs.Lanes use clane_f64, lane_f64, zero64
+pub from Rattle.math_f64.specs use exp64_spec
+from RattleIeee.Arithmetic use add, div, mul, sub
+from RattleIeee.Float use Float, binary64, canonical_nan, neg
+from native.List use get_or
+from reals.Rational.Rat use ℚ, 𝟘, ◌*◌ as ◌*ℚ◌, ◌+◌ as ◌+ℚ◌, ◌-◌ as ◌-ℚ◌, ◌/◌ as ◌/ℚ◌, neg as neg_q
+from std.List use List
+
+-- ============================================================================
+-- 0. IEEE-754 binary64 helpers
+-- ============================================================================
+
+abbrev pub select9 : ℕ → Float → Float → Float → Float → Float → Float → Float → Float → Float → Float
+select9 zero x0 _ _ _ _ _ _ _ _ = x0
+select9 (suc zero) _ x1 _ _ _ _ _ _ _ = x1
+select9 (suc (suc zero)) _ _ x2 _ _ _ _ _ _ = x2
+select9 (suc (suc (suc zero))) _ _ _ x3 _ _ _ _ _ = x3
+select9 (suc (suc (suc (suc zero)))) _ _ _ _ x4 _ _ _ _ = x4
+select9 (suc (suc (suc (suc (suc zero))))) _ _ _ _ _ x5 _ _ _ = x5
+select9 (suc (suc (suc (suc (suc (suc zero)))))) _ _ _ _ _ _ x6 _ _ = x6
+select9 (suc (suc (suc (suc (suc (suc (suc zero))))))) _ _ _ _ _ _ _ x7 _ = x7
+select9 (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) _ _ _ _ _ _ _ _ x8 = x8
+select9 _ _ _ _ _ _ _ _ _ _ = canonical_nan
+
+-- ============================================================================
+-- 1. Sacado SFad<double, 8> SoA multiplication specs (IEEE-754 binary64 & ℚ)
+-- ============================================================================
+
+abbrev pub fad_mul_val_spec : Float → Float → Float
+fad_mul_val_spec a b = mul binary64 a b
+
+abbrev pub fad_mul_dx_spec : Float → Float → Float → Float → Float
+fad_mul_dx_spec a adx b bdx = add binary64 (mul binary64 a bdx) (mul binary64 adx b)
+
+abbrev pub fad_mul_val_q : ℚ → ℚ → ℚ
+fad_mul_val_q a b = a *ℚ b
+
+abbrev pub fad_mul_dx_q : ℚ → ℚ → ℚ → ℚ → ℚ
+fad_mul_dx_q a da b db = a *ℚ db +ℚ da *ℚ b
+
+abbrev pub fad_exp_val_spec : Float → Float
+fad_exp_val_spec a = exp64_spec a
+
+abbrev pub fad_exp_dx_spec : Float → Float → Float
+fad_exp_dx_spec a da = mul binary64 (exp64_spec a) da
+
+-- ============================================================================
+-- 2. Intrepid2 3x3 Jacobian determinant & inverse specs (IEEE-754 binary64 & ℚ)
+-- ============================================================================
+
+abbrev pub det2_spec : Float → Float → Float → Float → Float
+det2_spec a b c d = sub binary64 (mul binary64 a d) (mul binary64 b c)
+
+abbrev pub sub_mul_div_spec : Float → Float → Float → Float → Float → Float
+sub_mul_div_spec a b c d det = div binary64 (sub binary64 (mul binary64 a b) (mul binary64 c d)) det
+
+abbrev pub neg_mul_add_div_spec : Float → Float → Float → Float → Float → Float
+neg_mul_add_div_spec a b c d det = div binary64 (add binary64 (mul binary64 (neg a) b) (mul binary64 c d)) det
+
+abbrev pub det3_spec :
+    Float → Float → Float → Float → Float → Float → Float → Float → Float → Float
+det3_spec m00 m01 m02 m10 m11 m12 m20 m21 m22 =
+    add binary64
+        (sub binary64
+            (mul binary64 m00 (det2_spec m11 m12 m21 m22))
+            (mul binary64 m01 (det2_spec m10 m12 m20 m22)))
+        (mul binary64 m02 (det2_spec m10 m11 m20 m21))
+
+abbrev pub inv3_entry_spec :
+    ℕ → Float → Float → Float → Float → Float → Float → Float → Float → Float → Float
+inv3_entry_spec k m00 m01 m02 m10 m11 m12 m20 m21 m22 =
+    let d = det3_spec m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    select9 k
+        (div binary64 (sub binary64 (mul binary64 m11 m22) (mul binary64 m21 m12)) d)
+        (div binary64 (sub binary64 (mul binary64 m21 m02) (mul binary64 m01 m22)) d)
+        (div binary64 (sub binary64 (mul binary64 m01 m12) (mul binary64 m11 m02)) d)
+        (div binary64 (add binary64 (mul binary64 (neg m10) m22) (mul binary64 m20 m12)) d)
+        (div binary64 (sub binary64 (mul binary64 m00 m22) (mul binary64 m20 m02)) d)
+        (div binary64 (add binary64 (mul binary64 (neg m00) m12) (mul binary64 m10 m02)) d)
+        (div binary64 (sub binary64 (mul binary64 m10 m21) (mul binary64 m20 m11)) d)
+        (div binary64 (add binary64 (mul binary64 (neg m00) m21) (mul binary64 m20 m01)) d)
+        (div binary64 (sub binary64 (mul binary64 m00 m11) (mul binary64 m10 m01)) d)
+
+abbrev pub jac_det_at : List Float → ℕ → Float
+jac_det_at j_in c =
+    det3_spec
+        (lane_f64 j_in (c * 9))     (lane_f64 j_in (c * 9 + 1)) (lane_f64 j_in (c * 9 + 2))
+        (lane_f64 j_in (c * 9 + 3)) (lane_f64 j_in (c * 9 + 4)) (lane_f64 j_in (c * 9 + 5))
+        (lane_f64 j_in (c * 9 + 6)) (lane_f64 j_in (c * 9 + 7)) (lane_f64 j_in (c * 9 + 8))
+
+abbrev pub jac_inv_at : List Float → ℕ → ℕ → Float
+jac_inv_at j_in c k =
+    inv3_entry_spec k
+        (lane_f64 j_in (c * 9))     (lane_f64 j_in (c * 9 + 1)) (lane_f64 j_in (c * 9 + 2))
+        (lane_f64 j_in (c * 9 + 3)) (lane_f64 j_in (c * 9 + 4)) (lane_f64 j_in (c * 9 + 5))
+        (lane_f64 j_in (c * 9 + 6)) (lane_f64 j_in (c * 9 + 7)) (lane_f64 j_in (c * 9 + 8))
+
+-- Exact ℚ 3x3 determinant, adjugate, and inverse entries matching `jac3x3_one` / `jac3x3_det_inv_opt`.
+abbrev pub det3_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+det3_q m00 m01 m02 m10 m11 m12 m20 m21 m22 =
+    m00 *ℚ (m11 *ℚ m22 -ℚ m12 *ℚ m21)
+    -ℚ m01 *ℚ (m10 *ℚ m22 -ℚ m12 *ℚ m20)
+    +ℚ m02 *ℚ (m10 *ℚ m21 -ℚ m11 *ℚ m20)
+
+abbrev pub adj3_00_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj3_00_q m00 m01 m02 m10 m11 m12 m20 m21 m22 = m11 *ℚ m22 -ℚ m21 *ℚ m12
+
+abbrev pub adj3_01_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj3_01_q m00 m01 m02 m10 m11 m12 m20 m21 m22 = m21 *ℚ m02 -ℚ m01 *ℚ m22
+
+abbrev pub adj3_02_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj3_02_q m00 m01 m02 m10 m11 m12 m20 m21 m22 = m01 *ℚ m12 -ℚ m11 *ℚ m02
+
+abbrev pub adj3_10_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj3_10_q m00 m01 m02 m10 m11 m12 m20 m21 m22 = neg_q m10 *ℚ m22 +ℚ m20 *ℚ m12
+
+abbrev pub adj3_11_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj3_11_q m00 m01 m02 m10 m11 m12 m20 m21 m22 = m00 *ℚ m22 -ℚ m20 *ℚ m02
+
+abbrev pub adj3_12_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj3_12_q m00 m01 m02 m10 m11 m12 m20 m21 m22 = neg_q m00 *ℚ m12 +ℚ m10 *ℚ m02
+
+abbrev pub adj3_20_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj3_20_q m00 m01 m02 m10 m11 m12 m20 m21 m22 = m10 *ℚ m21 -ℚ m20 *ℚ m11
+
+abbrev pub adj3_21_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj3_21_q m00 m01 m02 m10 m11 m12 m20 m21 m22 = neg_q m00 *ℚ m21 +ℚ m20 *ℚ m01
+
+abbrev pub adj3_22_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj3_22_q m00 m01 m02 m10 m11 m12 m20 m21 m22 = m00 *ℚ m11 -ℚ m10 *ℚ m01
+
+abbrev pub dot3_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+dot3_q a0 a1 a2 b0 b1 b2 = a0 *ℚ b0 +ℚ a1 *ℚ b1 +ℚ a2 *ℚ b2
+
+-- ============================================================================
+-- 3. Tpetra MultiVector dot & axpby specs (IEEE-754 binary64 & ℚ)
+-- ============================================================================
+
+unfoldable pub dot_stride_acc : Float → List Float → List Float → ℕ → ℕ → ℕ → Float
+dot_stride_acc init _ _ _ _ zero = init
+dot_stride_acc init x y off stride (suc t) =
+    add binary64
+        (dot_stride_acc init x y off stride t)
+        (mul binary64 (lane_f64 x (off + t * stride)) (lane_f64 y (off + t * stride)))
+
+abbrev pub dot_step_spec : Float → Float → Float → Float
+dot_step_spec acc a b = add binary64 acc (mul binary64 a b)
+
+abbrev pub hsum4_spec : Float → Float → Float → Float → Float → Float → Float → Float → Float
+hsum4_spec a0 a1 a2 a3 b0 b1 b2 b3 =
+    add binary64
+        (add binary64 (add binary64 a0 b0) (add binary64 a1 b1))
+        (add binary64 (add binary64 a2 b2) (add binary64 a3 b3))
+
+abbrev pub mv_dot_base_spec : List Float → List Float → ℕ → ℕ → Float
+mv_dot_base_spec x y col n = dot_stride_acc zero64 x y col 1 n
+
+abbrev pub mv_dot_opt_lane : List Float → List Float → ℕ → ℕ → ℕ → Float
+mv_dot_opt_lane x y col blocks l =
+    add binary64
+        (dot_stride_acc zero64 x y (col + l) 8 blocks)
+        (dot_stride_acc zero64 x y (col + 4 + l) 8 blocks)
+
+abbrev pub mv_dot_opt_hsum : List Float → List Float → ℕ → ℕ → Float
+mv_dot_opt_hsum x y col blocks =
+    add binary64
+        (add binary64 (mv_dot_opt_lane x y col blocks 0) (mv_dot_opt_lane x y col blocks 1))
+        (add binary64 (mv_dot_opt_lane x y col blocks 2) (mv_dot_opt_lane x y col blocks 3))
+
+abbrev pub mv_dot_opt_spec : List Float → List Float → ℕ → ℕ → Float
+mv_dot_opt_spec x y col n =
+    let blocks = n / 8 in
+    dot_stride_acc (mv_dot_opt_hsum x y col blocks) x y (col + 8 * blocks) 1 (n - 8 * blocks)
+
+abbrev pub lane_q : List ℚ → ℕ → ℚ
+lane_q xs i = get_or xs i 𝟘
+
+unfoldable pub dot_stride_q : ℚ → List ℚ → List ℚ → ℕ → ℕ → ℕ → ℚ
+dot_stride_q init _ _ _ _ zero = init
+dot_stride_q init x y off stride (suc t) =
+    dot_stride_q init x y off stride t +ℚ lane_q x (off + t * stride) *ℚ lane_q y (off + t * stride)
+
+abbrev pub dot_q : List ℚ → List ℚ → ℕ → ℕ → ℚ
+dot_q x y col n = dot_stride_q 𝟘 x y col 1 n
+
+abbrev pub dot_simd4_hsum_q : List ℚ → List ℚ → ℕ → ℕ → ℚ
+dot_simd4_hsum_q x y col blocks =
+    (dot_stride_q 𝟘 x y col 4 blocks +ℚ dot_stride_q 𝟘 x y (col + 1) 4 blocks)
+    +ℚ (dot_stride_q 𝟘 x y (col + 2) 4 blocks +ℚ dot_stride_q 𝟘 x y (col + 3) 4 blocks)
+
+abbrev pub dot_simd4_q : List ℚ → List ℚ → ℕ → ℕ → ℚ
+dot_simd4_q x y col n =
+    let blocks = n / 4 in
+    dot_stride_q (dot_simd4_hsum_q x y col blocks) x y (col + 4 * blocks) 1 (n - 4 * blocks)
+
+abbrev pub dot_simd8_lane_q : List ℚ → List ℚ → ℕ → ℕ → ℕ → ℚ
+dot_simd8_lane_q x y col blocks l =
+    dot_stride_q 𝟘 x y (col + l) 8 blocks +ℚ dot_stride_q 𝟘 x y (col + 4 + l) 8 blocks
+
+abbrev pub dot_simd8_hsum_q : List ℚ → List ℚ → ℕ → ℕ → ℚ
+dot_simd8_hsum_q x y col blocks =
+    (dot_simd8_lane_q x y col blocks 0 +ℚ dot_simd8_lane_q x y col blocks 1)
+    +ℚ (dot_simd8_lane_q x y col blocks 2 +ℚ dot_simd8_lane_q x y col blocks 3)
+
+abbrev pub dot_simd8_q : List ℚ → List ℚ → ℕ → ℕ → ℚ
+dot_simd8_q x y col n =
+    let blocks = n / 8 in
+    dot_stride_q (dot_simd8_hsum_q x y col blocks) x y (col + 8 * blocks) 1 (n - 8 * blocks)
 
 abbrev pub mv_axpby_spec : Float → Float → Float → Float → Float
 mv_axpby_spec alpha x beta y = add binary64 (mul binary64 alpha x) (mul binary64 beta y)

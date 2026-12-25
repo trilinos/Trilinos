@@ -49,6 +49,40 @@ pub extern "C" fn trilinos_rattle_fad_mul_soa8_opt(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn trilinos_rattle_fad_exp_soa8_base(
+    a_val: &[f64],
+    a_dx: &[f64],
+    o_val: &mut [f64],
+    o_dx: &mut [f64],
+)
+    requires {
+        (length o_val.old ≡ length a_val.now)
+        × (length a_dx.now ≡ 8 * length a_val.now)
+        × (length o_dx.old ≡ 8 * length a_val.now)
+    }
+    ensures { (length o_val.new ≡ length o_val.old) × (length o_dx.new ≡ length o_dx.old) }
+{
+    trilinos_kernels::fad_exp_soa8_base(a_val, a_dx, o_val, o_dx);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn trilinos_rattle_fad_exp_soa8_opt(
+    a_val: &[f64],
+    a_dx: &[f64],
+    o_val: &mut [f64],
+    o_dx: &mut [f64],
+)
+    requires {
+        (length o_val.old ≡ length a_val.now)
+        × (length a_dx.now ≡ 8 * length a_val.now)
+        × (length o_dx.old ≡ 8 * length a_val.now)
+    }
+    ensures { (length o_val.new ≡ length o_val.old) × (length o_dx.new ≡ length o_dx.old) }
+{
+    trilinos_kernels::fad_exp_soa8_opt(a_val, a_dx, o_val, o_dx);
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn trilinos_rattle_jac3x3_det_inv_base(
     j_in: &[f64],
     dets: &mut [f64],
