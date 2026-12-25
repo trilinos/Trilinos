@@ -8,6 +8,7 @@ rattle_library(
     deps = [
         "@rattle//library/std",
         "@rattle_dsp_proofs//dsp_core",
+        "@rattle_dsp_proofs//math_f64",
     ],
 )
 

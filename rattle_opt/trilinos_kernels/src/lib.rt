@@ -4,37 +4,43 @@
 
 //! Formally proved (`#![total]`, `proved = True`, 0 axioms, 0 `unsafe`) Trilinos kernels:
 //! - `fad_mul_soa8_{base,opt}`: Sacado `SFad<double, 8>` SoA multiplication (LGPL-2.1-or-later)
+//! - `fad_exp_soa8_{base,opt}`: Sacado `SFad<double, 8>` SoA exponential (LGPL-2.1-or-later)
 //! - `jac3x3_det_inv_{base,opt}`: Intrepid2 batched 3x3 Jacobian det & inv
 //! - `mv_dot_{base,opt}` & `mv_update_{base,opt}`: Tpetra MultiVector dot & axpby
 
 use core::simd::prelude::*;
-use core::slice::{chunk_at_mut, copy_chunk_at};
-use dsp_core::{add64, div64, mul64, neg64, sub64};
+use core::slice::chunk_at_mut;
+use dsp_core::{add64, div64, load_f64x4, mul64, neg64, store_f64x4, sub64};
+use math_f64::{exp_f64_batch_floor, exp_f64_scalar};
 
 ghost { from RattleIeee.Float use canonicalize };
-
-#[inline(always)]
-fn load_f64x4(s: &[f64], off: usize) -> f64x4
-    requires { off + 4 ≤ length s.now }
-    ensures { (l : ℕ) → l < 4 → specs.lane_f64 result l ≡ specs.lane_f64 s.now (off + l) }
-{
-    f64x4::from_array(copy_chunk_at::<f64, 4>(s, off))
-}
-
-#[inline(always)]
-fn store_f64x4(s: &mut [f64], off: usize, v: f64x4)
-    requires { off + 4 ≤ length s.old }
-    ensures len { length s.new ≡ length s.old }
-    ensures inside { (l : ℕ) → l < 4 → specs.lane_f64 s.new (off + l) ≡ specs.lane_f64 v l }
-    ensures before { (k : ℕ) → k < off → specs.lane_f64 s.new k ≡ specs.lane_f64 s.old k }
-    ensures after { (k : ℕ) → off + 4 ≤ k → k < length s.old → specs.lane_f64 s.new k ≡ specs.lane_f64 s.old k }
-{
-    *chunk_at_mut::<f64, 4>(s, off) = v.to_array();
-}
 
 // ============================================================================
 // 1. Sacado SFad<double, 8> SoA multiplication
 // ============================================================================
+
+#[inline(always)]
+fn fad_mul_val_f64x4(va: f64x4, vb: f64x4) -> f64x4
+    ensures {
+        (l : ℕ) → l < 4 →
+            specs.clane_f64 result l ≡ specs.fad_mul_val_spec
+                (specs.lane_f64 va l) (specs.lane_f64 vb l)
+    }
+{
+    va * vb
+}
+
+#[inline(always)]
+fn fad_mul_dx_f64x4(va: f64x4, vadx: f64x4, vb: f64x4, vbdx: f64x4) -> f64x4
+    ensures {
+        (l : ℕ) → l < 4 →
+            specs.clane_f64 result l ≡ specs.fad_mul_dx_spec
+                (specs.lane_f64 va l) (specs.lane_f64 vadx l)
+                (specs.lane_f64 vb l) (specs.lane_f64 vbdx l)
+    }
+{
+    va * vbdx + vadx * vb
+}
 
 pub fn fad_mul_soa8_base(
     a_val: &[f64],
@@ -51,7 +57,21 @@ pub fn fad_mul_soa8_base(
         × (length b_dx.now ≡ 8 * length a_val.now)
         × (length o_dx.old ≡ 8 * length a_val.now)
     }
-    ensures { (length o_val.new ≡ length o_val.old) × (length o_dx.new ≡ length o_dx.old) }
+    ensures len_val { length o_val.new ≡ length o_val.old }
+    ensures len_dx { length o_dx.new ≡ length o_dx.old }
+    ensures val_elems {
+        (j : ℕ) → j < length a_val.now →
+            specs.clane_f64 o_val.new j ≡ specs.fad_mul_val_spec
+                (specs.lane_f64 a_val.now j) (specs.lane_f64 b_val.now j)
+    }
+    ensures dx_elems {
+        (k : ℕ) → k < 8 → (j : ℕ) → j < length a_val.now →
+            specs.clane_f64 o_dx.new (k * length a_val.now + j) ≡ specs.fad_mul_dx_spec
+                (specs.lane_f64 a_val.now j)
+                (specs.lane_f64 a_dx.now (k * length a_val.now + j))
+                (specs.lane_f64 b_val.now j)
+                (specs.lane_f64 b_dx.now (k * length a_val.now + j))
+    }
 {
     let n = a_val.len();
     let mut i: usize = 0;
@@ -89,12 +109,26 @@ pub fn fad_mul_soa8_opt(
         × (length b_dx.now ≡ 8 * length a_val.now)
         × (length o_dx.old ≡ 8 * length a_val.now)
     }
-    ensures { (length o_val.new ≡ length o_val.old) × (length o_dx.new ≡ length o_dx.old) }
+    ensures len_val { length o_val.new ≡ length o_val.old }
+    ensures len_dx { length o_dx.new ≡ length o_dx.old }
+    ensures val_elems {
+        (j : ℕ) → j < length a_val.now →
+            specs.clane_f64 o_val.new j ≡ specs.fad_mul_val_spec
+                (specs.lane_f64 a_val.now j) (specs.lane_f64 b_val.now j)
+    }
+    ensures dx_elems {
+        (k : ℕ) → k < 8 → (j : ℕ) → j < length a_val.now →
+            specs.clane_f64 o_dx.new (k * length a_val.now + j) ≡ specs.fad_mul_dx_spec
+                (specs.lane_f64 a_val.now j)
+                (specs.lane_f64 a_dx.now (k * length a_val.now + j))
+                (specs.lane_f64 b_val.now j)
+                (specs.lane_f64 b_dx.now (k * length a_val.now + j))
+    }
 {
     let n = a_val.len();
     let mut i: usize = 0;
     'fm_val_simd: while i + 4 <= n {
-        store_f64x4(o_val, i, load_f64x4(a_val, i) * load_f64x4(b_val, i));
+        store_f64x4(o_val, i, fad_mul_val_f64x4(load_f64x4(a_val, i), load_f64x4(b_val, i)));
         i += 4;
     }
     'fm_val_tail: while i < n {
@@ -111,7 +145,7 @@ pub fn fad_mul_soa8_opt(
             let vb = load_f64x4(b_val, j);
             let vadx = load_f64x4(a_dx, idx);
             let vbdx = load_f64x4(b_dx, idx);
-            store_f64x4(o_dx, idx, va * vbdx + vadx * vb);
+            store_f64x4(o_dx, idx, fad_mul_dx_f64x4(va, vadx, vb, vbdx));
             j += 4;
         }
         'fm_dx_tail: while j < n {
@@ -125,11 +159,109 @@ pub fn fad_mul_soa8_opt(
 }
 
 // ============================================================================
+// 1b. Sacado SFad<double, 8> SoA exponential (via @rattle_dsp_proofs//math_f64)
+// ============================================================================
+
+pub fn fad_exp_soa8_base(
+    a_val: &[f64],
+    a_dx: &[f64],
+    o_val: &mut [f64],
+    o_dx: &mut [f64],
+)
+    requires {
+        (length o_val.old ≡ length a_val.now)
+        × (length a_dx.now ≡ 8 * length a_val.now)
+        × (length o_dx.old ≡ 8 * length a_val.now)
+    }
+    ensures len_val { length o_val.new ≡ length o_val.old }
+    ensures len_dx { length o_dx.new ≡ length o_dx.old }
+    ensures val_elems {
+        (j : ℕ) → j < length a_val.now →
+            specs.clane_f64 o_val.new j ≡ specs.fad_exp_val_spec (specs.lane_f64 a_val.now j)
+    }
+    ensures dx_elems {
+        (k : ℕ) → k < 8 → (j : ℕ) → j < length a_val.now →
+            specs.clane_f64 o_dx.new (k * length a_val.now + j) ≡ specs.fad_exp_dx_spec
+                (specs.lane_f64 a_val.now j)
+                (specs.lane_f64 a_dx.now (k * length a_val.now + j))
+    }
+{
+    let n = a_val.len();
+    let mut i: usize = 0;
+    'fe_val_base: while i < n {
+        o_val[i] = exp_f64_scalar(a_val[i]);
+        i += 1;
+    }
+    let mut k: usize = 0;
+    let mut base_off: usize = 0;
+    'fe_k_base: while k < 8 && base_off + n <= 8 * n {
+        let mut j: usize = 0;
+        'fe_dx_base: while j < n {
+            let idx = base_off + j;
+            o_dx[idx] = mul64(o_val[j], a_dx[idx]);
+            j += 1;
+        }
+        base_off += n;
+        k += 1;
+    }
+}
+
+#[inline(never)]
+pub fn fad_exp_soa8_opt(
+    a_val: &[f64],
+    a_dx: &[f64],
+    o_val: &mut [f64],
+    o_dx: &mut [f64],
+)
+    requires {
+        (length o_val.old ≡ length a_val.now)
+        × (length a_dx.now ≡ 8 * length a_val.now)
+        × (length o_dx.old ≡ 8 * length a_val.now)
+    }
+    ensures len_val { length o_val.new ≡ length o_val.old }
+    ensures len_dx { length o_dx.new ≡ length o_dx.old }
+    ensures val_elems {
+        (j : ℕ) → j < length a_val.now →
+            specs.clane_f64 o_val.new j ≡ specs.fad_exp_val_spec (specs.lane_f64 a_val.now j)
+    }
+    ensures dx_elems {
+        (k : ℕ) → k < 8 → (j : ℕ) → j < length a_val.now →
+            specs.clane_f64 o_dx.new (k * length a_val.now + j) ≡ specs.fad_exp_dx_spec
+                (specs.lane_f64 a_val.now j)
+                (specs.lane_f64 a_dx.now (k * length a_val.now + j))
+    }
+{
+    let n = a_val.len();
+    exp_f64_batch_floor(a_val, o_val);
+    let mut k: usize = 0;
+    let mut base_off: usize = 0;
+    'fe_k_opt: while k < 8 && base_off + n <= 8 * n {
+        let mut j: usize = 0;
+        'fe_dx_simd: while j + 4 <= n {
+            let idx = base_off + j;
+            let vev = load_f64x4(o_val, j);
+            let vadx = load_f64x4(a_dx, idx);
+            store_f64x4(o_dx, idx, fad_mul_val_f64x4(vev, vadx));
+            j += 4;
+        }
+        'fe_dx_tail: while j < n {
+            let idx = base_off + j;
+            o_dx[idx] = mul64(o_val[j], a_dx[idx]);
+            j += 1;
+        }
+        base_off += n;
+        k += 1;
+    }
+}
+
+// ============================================================================
 // 2. Intrepid2 batched 3x3 Jacobian det & inv (row-major J[r*3+c])
 // ============================================================================
 
 #[inline(always)]
-fn det2_scalar(a: f64, b: f64, c: f64, d: f64) -> f64 {
+fn det2_scalar(a: f64, b: f64, c: f64, d: f64) -> f64
+    ensures { canonicalize result ≡ specs.det2_spec a b c d }
+{
     sub64(mul64(a, d), mul64(b, c))
 }
 
@@ -140,7 +272,17 @@ fn jac3x3_one(j_in: &[f64], cell: usize, dets: &mut [f64], invs: &mut [f64])
         × (length j_in.now ≡ 9 * length dets.old)
         × (length invs.old ≡ 9 * length dets.old)
     }
-    ensures { (length dets.new ≡ length dets.old) × (length invs.new ≡ length invs.old) }
+    ensures len_dets { length dets.new ≡ length dets.old }
+    ensures len_invs { length invs.new ≡ length invs.old }
+    ensures det_at { specs.clane_f64 dets.new cell ≡ specs.jac_det_at j_in.now cell }
+    ensures det_before { (c : ℕ) → c < cell → specs.lane_f64 dets.new c ≡ specs.lane_f64 dets.old c }
+    ensures inv_at {
+        (k : ℕ) → k < 9 →
+            specs.clane_f64 invs.new (cell * 9 + k) ≡ specs.jac_inv_at j_in.now cell k
+    }
+    ensures inv_before {
+        (idx : ℕ) → idx < cell * 9 → specs.lane_f64 invs.new idx ≡ specs.lane_f64 invs.old idx
+    }
 {
     let off = cell * 9;
     let m00 = j_in[off];
@@ -180,7 +322,16 @@ pub fn jac3x3_det_inv_base(j_in: &[f64], dets: &mut [f64], invs: &mut [f64])
         (length j_in.now ≡ 9 * length dets.old)
         × (length invs.old ≡ 9 * length dets.old)
     }
-    ensures { (length dets.new ≡ length dets.old) × (length invs.new ≡ length invs.old) }
+    ensures len_dets { length dets.new ≡ length dets.old }
+    ensures len_invs { length invs.new ≡ length invs.old }
+    ensures det_elems {
+        (c : ℕ) → c < length dets.old →
+            specs.clane_f64 dets.new c ≡ specs.jac_det_at j_in.now c
+    }
+    ensures inv_elems {
+        (c : ℕ) → c < length dets.old → (k : ℕ) → k < 9 →
+            specs.clane_f64 invs.new (c * 9 + k) ≡ specs.jac_inv_at j_in.now c k
+    }
 {
     let n = dets.len();
     let mut cell: usize = 0;
@@ -193,9 +344,106 @@ pub fn jac3x3_det_inv_base(j_in: &[f64], dets: &mut [f64], invs: &mut [f64])
 #[inline(always)]
 fn store_mat9(s: &mut [f64], off: usize, v: [f64; 9])
     requires { off + 9 ≤ length s.old }
-    ensures { length s.new ≡ length s.old }
+    ensures len { length s.new ≡ length s.old }
+    ensures inside { (l : ℕ) → l < 9 → specs.lane_f64 s.new (off + l) ≡ specs.lane_f64 v l }
+    ensures before { (k : ℕ) → k < off → specs.lane_f64 s.new k ≡ specs.lane_f64 s.old k }
+    ensures after { (k : ℕ) → off + 9 ≤ k → k < length s.old → specs.lane_f64 s.new k ≡ specs.lane_f64 s.old k }
 {
     *chunk_at_mut::<f64, 9>(s, off) = v;
+}
+
+#[inline(always)]
+fn gather4_stride9(j_in: &[f64], base_cell: usize, k: usize) -> f64x4
+    requires { ((base_cell + 4) * 9 ≤ length j_in.now) × (k < 9) }
+    ensures {
+        (l : ℕ) → l < 4 →
+            specs.lane_f64 result l ≡ specs.lane_f64 j_in.now ((base_cell + l) * 9 + k)
+    }
+{
+    let o0 = base_cell * 9 + k;
+    f64x4::from_array([j_in[o0], j_in[o0 + 9], j_in[o0 + 18], j_in[o0 + 27]])
+}
+
+#[inline(always)]
+fn det3_f64x4(
+    m00: f64x4, m01: f64x4, m02: f64x4,
+    m10: f64x4, m11: f64x4, m12: f64x4,
+    m20: f64x4, m21: f64x4, m22: f64x4,
+) -> f64x4
+    ensures {
+        (l : ℕ) → l < 4 →
+            specs.clane_f64 result l ≡ specs.det3_spec
+                (specs.lane_f64 m00 l) (specs.lane_f64 m01 l) (specs.lane_f64 m02 l)
+                (specs.lane_f64 m10 l) (specs.lane_f64 m11 l) (specs.lane_f64 m12 l)
+                (specs.lane_f64 m20 l) (specs.lane_f64 m21 l) (specs.lane_f64 m22 l)
+    }
+{
+    let d0 = m11 * m22 - m12 * m21;
+    let d1 = m10 * m22 - m12 * m20;
+    let d2 = m10 * m21 - m11 * m20;
+    (m00 * d0 - m01 * d1) + m02 * d2
+}
+
+#[inline(always)]
+fn sub_mul_div_f64x4(a: f64x4, b: f64x4, c: f64x4, d: f64x4, det: f64x4) -> f64x4
+    ensures {
+        (l : ℕ) → l < 4 →
+            specs.clane_f64 result l ≡ specs.sub_mul_div_spec
+                (specs.lane_f64 a l) (specs.lane_f64 b l)
+                (specs.lane_f64 c l) (specs.lane_f64 d l)
+                (specs.lane_f64 det l)
+    }
+{
+    (a * b - c * d) / det
+}
+
+#[inline(always)]
+fn neg_mul_add_div_f64x4(a: f64x4, b: f64x4, c: f64x4, d: f64x4, det: f64x4) -> f64x4
+    ensures {
+        (l : ℕ) → l < 4 →
+            specs.clane_f64 result l ≡ specs.neg_mul_add_div_spec
+                (specs.lane_f64 a l) (specs.lane_f64 b l)
+                (specs.lane_f64 c l) (specs.lane_f64 d l)
+                (specs.lane_f64 det l)
+    }
+{
+    ((-a) * b + c * d) / det
+}
+
+#[inline(always)]
+fn scatter4_mat9(
+    invs: &mut [f64],
+    base_cell: usize,
+    i0: f64x4, i1: f64x4, i2: f64x4,
+    i3: f64x4, i4: f64x4, i5: f64x4,
+    i6: f64x4, i7: f64x4, i8: f64x4,
+)
+    requires { (base_cell + 4) * 9 ≤ length invs.old }
+    ensures len { length invs.new ≡ length invs.old }
+    ensures before { (idx : ℕ) → idx < base_cell * 9 → specs.lane_f64 invs.new idx ≡ specs.lane_f64 invs.old idx }
+    ensures inside {
+        (l : ℕ) → l < 4 → (k : ℕ) → k < 9 →
+            specs.lane_f64 invs.new ((base_cell + l) * 9 + k) ≡ specs.select9 k
+                (specs.lane_f64 i0 l) (specs.lane_f64 i1 l) (specs.lane_f64 i2 l)
+                (specs.lane_f64 i3 l) (specs.lane_f64 i4 l) (specs.lane_f64 i5 l)
+                (specs.lane_f64 i6 l) (specs.lane_f64 i7 l) (specs.lane_f64 i8 l)
+    }
+{
+    let o0 = base_cell * 9;
+    let a0 = i0.to_array();
+    let a1 = i1.to_array();
+    let a2 = i2.to_array();
+    let a3 = i3.to_array();
+    let a4 = i4.to_array();
+    let a5 = i5.to_array();
+    let a6 = i6.to_array();
+    let a7 = i7.to_array();
+    let a8 = i8.to_array();
+
+    store_mat9(invs, o0, [a0[0], a1[0], a2[0], a3[0], a4[0], a5[0], a6[0], a7[0], a8[0]]);
+    store_mat9(invs, o0 + 9, [a0[1], a1[1], a2[1], a3[1], a4[1], a5[1], a6[1], a7[1], a8[1]]);
+    store_mat9(invs, o0 + 18, [a0[2], a1[2], a2[2], a3[2], a4[2], a5[2], a6[2], a7[2], a8[2]]);
+    store_mat9(invs, o0 + 27, [a0[3], a1[3], a2[3], a3[3], a4[3], a5[3], a6[3], a7[3], a8[3]]);
 }
 
 #[inline(never)]
@@ -204,58 +452,46 @@ pub fn jac3x3_det_inv_opt(j_in: &[f64], dets: &mut [f64], invs: &mut [f64])
         (length j_in.now ≡ 9 * length dets.old)
         × (length invs.old ≡ 9 * length dets.old)
     }
-    ensures { (length dets.new ≡ length dets.old) × (length invs.new ≡ length invs.old) }
+    ensures len_dets { length dets.new ≡ length dets.old }
+    ensures len_invs { length invs.new ≡ length invs.old }
+    ensures det_elems {
+        (c : ℕ) → c < length dets.old →
+            specs.clane_f64 dets.new c ≡ specs.jac_det_at j_in.now c
+    }
+    ensures inv_elems {
+        (c : ℕ) → c < length dets.old → (k : ℕ) → k < 9 →
+            specs.clane_f64 invs.new (c * 9 + k) ≡ specs.jac_inv_at j_in.now c k
+    }
 {
     let n = dets.len();
     let mut c: usize = 0;
     'jac_opt_simd: while c + 4 <= n {
-        let o0 = c * 9;
-        let o1 = o0 + 9;
-        let o2 = o0 + 18;
-        let o3 = o0 + 27;
+        let m00 = gather4_stride9(j_in, c, 0);
+        let m01 = gather4_stride9(j_in, c, 1);
+        let m02 = gather4_stride9(j_in, c, 2);
+        let m10 = gather4_stride9(j_in, c, 3);
+        let m11 = gather4_stride9(j_in, c, 4);
+        let m12 = gather4_stride9(j_in, c, 5);
+        let m20 = gather4_stride9(j_in, c, 6);
+        let m21 = gather4_stride9(j_in, c, 7);
+        let m22 = gather4_stride9(j_in, c, 8);
 
-        let m00 = f64x4::from_array([j_in[o0], j_in[o1], j_in[o2], j_in[o3]]);
-        let m01 = f64x4::from_array([j_in[o0 + 1], j_in[o1 + 1], j_in[o2 + 1], j_in[o3 + 1]]);
-        let m02 = f64x4::from_array([j_in[o0 + 2], j_in[o1 + 2], j_in[o2 + 2], j_in[o3 + 2]]);
-        let m10 = f64x4::from_array([j_in[o0 + 3], j_in[o1 + 3], j_in[o2 + 3], j_in[o3 + 3]]);
-        let m11 = f64x4::from_array([j_in[o0 + 4], j_in[o1 + 4], j_in[o2 + 4], j_in[o3 + 4]]);
-        let m12 = f64x4::from_array([j_in[o0 + 5], j_in[o1 + 5], j_in[o2 + 5], j_in[o3 + 5]]);
-        let m20 = f64x4::from_array([j_in[o0 + 6], j_in[o1 + 6], j_in[o2 + 6], j_in[o3 + 6]]);
-        let m21 = f64x4::from_array([j_in[o0 + 7], j_in[o1 + 7], j_in[o2 + 7], j_in[o3 + 7]]);
-        let m22 = f64x4::from_array([j_in[o0 + 8], j_in[o1 + 8], j_in[o2 + 8], j_in[o3 + 8]]);
-
-        let d0 = m11 * m22 - m12 * m21;
-        let d1 = m10 * m22 - m12 * m20;
-        let d2 = m10 * m21 - m11 * m20;
-        let det = (m00 * d0 - m01 * d1) + m02 * d2;
+        let det = det3_f64x4(m00, m01, m02, m10, m11, m12, m20, m21, m22);
         store_f64x4(dets, c, det);
 
-        let i0 = (m11 * m22 - m21 * m12) / det;
-        let i3 = ((-m10) * m22 + m20 * m12) / det;
-        let i6 = (m10 * m21 - m20 * m11) / det;
+        let i0 = sub_mul_div_f64x4(m11, m22, m21, m12, det);
+        let i3 = neg_mul_add_div_f64x4(m10, m22, m20, m12, det);
+        let i6 = sub_mul_div_f64x4(m10, m21, m20, m11, det);
 
-        let i1 = (m21 * m02 - m01 * m22) / det;
-        let i4 = (m00 * m22 - m20 * m02) / det;
-        let i7 = ((-m00) * m21 + m20 * m01) / det;
+        let i1 = sub_mul_div_f64x4(m21, m02, m01, m22, det);
+        let i4 = sub_mul_div_f64x4(m00, m22, m20, m02, det);
+        let i7 = neg_mul_add_div_f64x4(m00, m21, m20, m01, det);
 
-        let i2 = (m01 * m12 - m11 * m02) / det;
-        let i5 = ((-m00) * m12 + m10 * m02) / det;
-        let i8 = (m00 * m11 - m10 * m01) / det;
+        let i2 = sub_mul_div_f64x4(m01, m12, m11, m02, det);
+        let i5 = neg_mul_add_div_f64x4(m00, m12, m10, m02, det);
+        let i8 = sub_mul_div_f64x4(m00, m11, m10, m01, det);
 
-        let a0 = i0.to_array();
-        let a1 = i1.to_array();
-        let a2 = i2.to_array();
-        let a3 = i3.to_array();
-        let a4 = i4.to_array();
-        let a5 = i5.to_array();
-        let a6 = i6.to_array();
-        let a7 = i7.to_array();
-        let a8 = i8.to_array();
-
-        store_mat9(invs, o0, [a0[0], a1[0], a2[0], a3[0], a4[0], a5[0], a6[0], a7[0], a8[0]]);
-        store_mat9(invs, o1, [a0[1], a1[1], a2[1], a3[1], a4[1], a5[1], a6[1], a7[1], a8[1]]);
-        store_mat9(invs, o2, [a0[2], a1[2], a2[2], a3[2], a4[2], a5[2], a6[2], a7[2], a8[2]]);
-        store_mat9(invs, o3, [a0[3], a1[3], a2[3], a3[3], a4[3], a5[3], a6[3], a7[3], a8[3]]);
+        scatter4_mat9(invs, c, i0, i1, i2, i3, i4, i5, i6, i7, i8);
 
         c += 4;
     }
@@ -269,13 +505,44 @@ pub fn jac3x3_det_inv_opt(j_in: &[f64], dets: &mut [f64], invs: &mut [f64])
 // 3. Tpetra MultiVector dot & update/axpby (column-major col*N + row)
 // ============================================================================
 
+#[inline(always)]
+fn dot_step_f64x4(acc: f64x4, vx: f64x4, vy: f64x4) -> f64x4
+    ensures {
+        (l : ℕ) → l < 4 →
+            specs.clane_f64 result l ≡ specs.dot_step_spec
+                (specs.clane_f64 acc l) (specs.lane_f64 vx l) (specs.lane_f64 vy l)
+    }
+{
+    let p = vx * vy;
+    acc + p
+}
+
+#[inline(always)]
+fn hsum_f64x4(v0: f64x4, v1: f64x4) -> f64
+    ensures {
+        canonicalize result ≡ specs.hsum4_spec
+            (specs.clane_f64 v0 0) (specs.clane_f64 v0 1)
+            (specs.clane_f64 v0 2) (specs.clane_f64 v0 3)
+            (specs.clane_f64 v1 0) (specs.clane_f64 v1 1)
+            (specs.clane_f64 v1 2) (specs.clane_f64 v1 3)
+    }
+{
+    let vsum = v0 + v1;
+    let lanes = vsum.to_array();
+    add64(add64(lanes[0], lanes[1]), add64(lanes[2], lanes[3]))
+}
+
 pub fn mv_dot_base(x: &[f64], y: &[f64], dots: &mut [f64], n: usize, m: usize)
     requires {
         (length y.now ≡ length x.now)
         × (n * m ≤ length x.now)
         × (m ≤ length dots.old)
     }
-    ensures { length dots.new ≡ length dots.old }
+    ensures len { length dots.new ≡ length dots.old }
+    ensures cols {
+        (j : ℕ) → j < m →
+            specs.clane_f64 dots.new j ≡ specs.mv_dot_base_spec x.now y.now (j * n) n
+    }
 {
     let total = n * m;
     let mut j: usize = 0;
@@ -300,7 +567,11 @@ pub fn mv_dot_opt(x: &[f64], y: &[f64], dots: &mut [f64], n: usize, m: usize)
         × (n * m ≤ length x.now)
         × (m ≤ length dots.old)
     }
-    ensures { length dots.new ≡ length dots.old }
+    ensures len { length dots.new ≡ length dots.old }
+    ensures cols {
+        (j : ℕ) → j < m →
+            specs.clane_f64 dots.new j ≡ specs.mv_dot_opt_spec x.now y.now (j * n) n
+    }
 {
     let total = n * m;
     let mut j: usize = 0;
@@ -310,15 +581,11 @@ pub fn mv_dot_opt(x: &[f64], y: &[f64], dots: &mut [f64], n: usize, m: usize)
         let mut vacc1 = f64x4::splat(0.0_f64);
         let mut i: usize = 0;
         'mvd_row_simd8: while i + 8 <= n {
-            let p0 = load_f64x4(x, col + i) * load_f64x4(y, col + i);
-            let p1 = load_f64x4(x, col + i + 4) * load_f64x4(y, col + i + 4);
-            vacc0 = vacc0 + p0;
-            vacc1 = vacc1 + p1;
+            vacc0 = dot_step_f64x4(vacc0, load_f64x4(x, col + i), load_f64x4(y, col + i));
+            vacc1 = dot_step_f64x4(vacc1, load_f64x4(x, col + i + 4), load_f64x4(y, col + i + 4));
             i += 8;
         }
-        let vsum = vacc0 + vacc1;
-        let lanes = vsum.to_array();
-        let mut acc = add64(add64(lanes[0], lanes[1]), add64(lanes[2], lanes[3]));
+        let mut acc = hsum_f64x4(vacc0, vacc1);
         'mvd_row_tail: while i < n {
             acc = add64(acc, mul64(x[col + i], y[col + i]));
             i += 1;
@@ -406,4 +673,13 @@ fn test_trilinos_smoke() {
     mv_dot_opt(&x, &y_o, &mut d_o, 4, 2);
     assert_eq!(d_b.len(), 2);
     assert_eq!(d_o.len(), 2);
+    let a_dx = [0.5_f64; 64];
+    let mut ev_b = [0.0_f64; 8];
+    let mut ev_o = [0.0_f64; 8];
+    let mut edx_b = [0.0_f64; 64];
+    let mut edx_o = [0.0_f64; 64];
+    fad_exp_soa8_base(&x, &a_dx, &mut ev_b, &mut edx_b);
+    fad_exp_soa8_opt(&x, &a_dx, &mut ev_o, &mut edx_o);
+    assert_eq!(ev_b.len(), 8);
+    assert_eq!(ev_o.len(), 8);
 }

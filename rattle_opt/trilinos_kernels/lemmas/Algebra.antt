@@ -1,0 +1,417 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Exact 0-axiom ℚ algebraic theorems for `trilinos_kernels`:
+-- 1. Intrepid2 3x3 Jacobian Cramer / adjugate identity J · adj(J) = det(J) · I₃
+--    and inverse corollary J · (adj(J) / det(J)) = I₃ for det(J) ≠ 0.
+-- 2. Sacado dual-number Leibniz product rule, commutativity, associativity, unit, distributivity.
+-- 3. Tpetra MultiVector 4-way and 2x4-way (8-way) SIMD dot-product equivalence over ℚ.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
+from Rattle.trilinos_kernels.specs use
+    adj3_00_q, adj3_01_q, adj3_02_q, adj3_10_q, adj3_11_q, adj3_12_q, adj3_20_q, adj3_21_q, adj3_22_q,
+    det3_q, dot3_q, dot_q, dot_simd4_hsum_q, dot_simd4_q, dot_simd8_hsum_q, dot_simd8_q, dot_stride_q,
+    fad_mul_dx_q, fad_mul_val_q, lane_q
+from RattleFloats.Solve.Rat use alike, atom, ring
+from native.Nat use div-mul-le_self
+from reals.Rational.Rat use
+    ℚ, 𝟘, 𝟙, inv, ◌*◌ as ◌*ℚ◌, ◌+◌ as ◌+ℚ◌, ◌-◌ as ◌-ℚ◌, ◌/◌ as ◌/ℚ◌
+from reals.Rational.RatLaws use mul-inv
+from std.List use List
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- ============================================================================
+-- 1. Intrepid2 3x3 Jacobian: Cramer / Adjugate Identity & Inverse Corollary over ℚ
+-- ============================================================================
+
+-- All 9 entries of J · adj(J) = det(J) · I₃ over ℚ (3 diagonals = det(J), 6 off-diagonals = 0).
+pub jac3x3_mul_adj_eq_det_I_q : (m00 m01 m02 m10 m11 m12 m20 m21 m22 : ℚ) →
+    let d = det3_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let a00 = adj3_00_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let a01 = adj3_01_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let a02 = adj3_02_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let a10 = adj3_10_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let a11 = adj3_11_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let a12 = adj3_12_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let a20 = adj3_20_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let a21 = adj3_21_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let a22 = adj3_22_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+      (dot3_q m00 m01 m02 a00 a10 a20 ≡ d)
+    × (dot3_q m00 m01 m02 a01 a11 a21 ≡ 𝟘)
+    × (dot3_q m00 m01 m02 a02 a12 a22 ≡ 𝟘)
+    × (dot3_q m10 m11 m12 a00 a10 a20 ≡ 𝟘)
+    × (dot3_q m10 m11 m12 a01 a11 a21 ≡ d)
+    × (dot3_q m10 m11 m12 a02 a12 a22 ≡ 𝟘)
+    × (dot3_q m20 m21 m22 a00 a10 a20 ≡ 𝟘)
+    × (dot3_q m20 m21 m22 a01 a11 a21 ≡ 𝟘)
+    × (dot3_q m20 m21 m22 a02 a12 a22 ≡ d)
+jac3x3_mul_adj_eq_det_I_q m00 m01 m02 m10 m11 m12 m20 m21 m22 =
+    ( ring (reify atom) unfold alike in tt
+    , ring (reify atom) unfold alike in tt
+    , ring (reify atom) unfold alike in tt
+    , ring (reify atom) unfold alike in tt
+    , ring (reify atom) unfold alike in tt
+    , ring (reify atom) unfold alike in tt
+    , ring (reify atom) unfold alike in tt
+    , ring (reify atom) unfold alike in tt
+    , ring (reify atom) unfold alike in tt )
+
+dot3_div_factor_q : (r0 r1 r2 c0 c1 c2 d : ℚ)
+    → dot3_q r0 r1 r2 (c0 /ℚ d) (c1 /ℚ d) (c2 /ℚ d) ≡ dot3_q r0 r1 r2 c0 c1 c2 *ℚ inv d
+dot3_div_factor_q r0 r1 r2 c0 c1 c2 d = ring (reify atom) unfold alike in tt
+
+zero_mul_inv_q : (d : ℚ) → 𝟘 *ℚ inv d ≡ 𝟘
+zero_mul_inv_q d = ring (reify atom) unfold alike in tt
+
+-- Corollary: whenever det(J) ≠ 0, J · (adj(J) / det(J)) = I₃ over ℚ.
+pub jac3x3_mul_inv_eq_I_q : (m00 m01 m02 m10 m11 m12 m20 m21 m22 : ℚ)
+    → ¬ (det3_q m00 m01 m02 m10 m11 m12 m20 m21 m22 ≡ 𝟘) →
+    let d = det3_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let i00 = adj3_00_q m00 m01 m02 m10 m11 m12 m20 m21 m22 /ℚ d in
+    let i01 = adj3_01_q m00 m01 m02 m10 m11 m12 m20 m21 m22 /ℚ d in
+    let i02 = adj3_02_q m00 m01 m02 m10 m11 m12 m20 m21 m22 /ℚ d in
+    let i10 = adj3_10_q m00 m01 m02 m10 m11 m12 m20 m21 m22 /ℚ d in
+    let i11 = adj3_11_q m00 m01 m02 m10 m11 m12 m20 m21 m22 /ℚ d in
+    let i12 = adj3_12_q m00 m01 m02 m10 m11 m12 m20 m21 m22 /ℚ d in
+    let i20 = adj3_20_q m00 m01 m02 m10 m11 m12 m20 m21 m22 /ℚ d in
+    let i21 = adj3_21_q m00 m01 m02 m10 m11 m12 m20 m21 m22 /ℚ d in
+    let i22 = adj3_22_q m00 m01 m02 m10 m11 m12 m20 m21 m22 /ℚ d in
+      (dot3_q m00 m01 m02 i00 i10 i20 ≡ 𝟙)
+    × (dot3_q m00 m01 m02 i01 i11 i21 ≡ 𝟘)
+    × (dot3_q m00 m01 m02 i02 i12 i22 ≡ 𝟘)
+    × (dot3_q m10 m11 m12 i00 i10 i20 ≡ 𝟘)
+    × (dot3_q m10 m11 m12 i01 i11 i21 ≡ 𝟙)
+    × (dot3_q m10 m11 m12 i02 i12 i22 ≡ 𝟘)
+    × (dot3_q m20 m21 m22 i00 i10 i20 ≡ 𝟘)
+    × (dot3_q m20 m21 m22 i01 i11 i21 ≡ 𝟘)
+    × (dot3_q m20 m21 m22 i02 i12 i22 ≡ 𝟙)
+jac3x3_mul_inv_eq_I_q m00 m01 m02 m10 m11 m12 m20 m21 m22 hne =
+    let d = det3_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let h = jac3x3_mul_adj_eq_det_I_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let a00 = adj3_00_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let a01 = adj3_01_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let a02 = adj3_02_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let a10 = adj3_10_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let a11 = adj3_11_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let a12 = adj3_12_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let a20 = adj3_20_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let a21 = adj3_21_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    let a22 = adj3_22_q m00 m01 m02 m10 m11 m12 m20 m21 m22 in
+    ( dot3_div_factor_q m00 m01 m02 a00 a10 a20 d ∙ ap (λ v. v *ℚ inv d) h.0 ∙ mul-inv d hne
+    , dot3_div_factor_q m00 m01 m02 a01 a11 a21 d ∙ ap (λ v. v *ℚ inv d) h.1 ∙ zero_mul_inv_q d
+    , dot3_div_factor_q m00 m01 m02 a02 a12 a22 d ∙ ap (λ v. v *ℚ inv d) h.2 ∙ zero_mul_inv_q d
+    , dot3_div_factor_q m10 m11 m12 a00 a10 a20 d ∙ ap (λ v. v *ℚ inv d) h.3 ∙ zero_mul_inv_q d
+    , dot3_div_factor_q m10 m11 m12 a01 a11 a21 d ∙ ap (λ v. v *ℚ inv d) h.4 ∙ mul-inv d hne
+    , dot3_div_factor_q m10 m11 m12 a02 a12 a22 d ∙ ap (λ v. v *ℚ inv d) h.5 ∙ zero_mul_inv_q d
+    , dot3_div_factor_q m20 m21 m22 a00 a10 a20 d ∙ ap (λ v. v *ℚ inv d) h.6 ∙ zero_mul_inv_q d
+    , dot3_div_factor_q m20 m21 m22 a01 a11 a21 d ∙ ap (λ v. v *ℚ inv d) h.7 ∙ zero_mul_inv_q d
+    , dot3_div_factor_q m20 m21 m22 a02 a12 a22 d ∙ ap (λ v. v *ℚ inv d) h.8 ∙ mul-inv d hne )
+
+-- ============================================================================
+-- 2. Sacado Dual-Number Leibniz Product Rule & Ring Laws over ℚ
+-- ============================================================================
+
+-- Exact dual-number / first-order Taylor product expansion over ℚ:
+-- (a + da·ε)(b + db·ε) = (a·b) + (a·db + da·b)·ε + (da·db)·ε².
+pub fad_mul_leibniz_q : (a da b db eps : ℚ)
+    → (a +ℚ da *ℚ eps) *ℚ (b +ℚ db *ℚ eps)
+      ≡ fad_mul_val_q a b +ℚ fad_mul_dx_q a da b db *ℚ eps +ℚ (da *ℚ db) *ℚ (eps *ℚ eps)
+fad_mul_leibniz_q a da b db eps = ring (reify atom) unfold alike in tt
+
+-- Commutativity of dual-number multiplication over ℚ: (a, da) * (b, db) = (b, db) * (a, da).
+pub fad_mul_comm_val_q : (a b : ℚ) → fad_mul_val_q a b ≡ fad_mul_val_q b a
+fad_mul_comm_val_q a b = ring (reify atom) unfold alike in tt
+
+pub fad_mul_comm_dx_q : (a da b db : ℚ) → fad_mul_dx_q a da b db ≡ fad_mul_dx_q b db a da
+fad_mul_comm_dx_q a da b db = ring (reify atom) unfold alike in tt
+
+-- Associativity of dual-number multiplication over ℚ: ((a,da)*(b,db))*(c,dc) = (a,da)*((b,db)*(c,dc)).
+pub fad_mul_assoc_val_q : (a b c : ℚ)
+    → fad_mul_val_q (fad_mul_val_q a b) c ≡ fad_mul_val_q a (fad_mul_val_q b c)
+fad_mul_assoc_val_q a b c = ring (reify atom) unfold alike in tt
+
+pub fad_mul_assoc_dx_q : (a da b db c dc : ℚ)
+    → fad_mul_dx_q (fad_mul_val_q a b) (fad_mul_dx_q a da b db) c dc
+      ≡ fad_mul_dx_q a da (fad_mul_val_q b c) (fad_mul_dx_q b db c dc)
+fad_mul_assoc_dx_q a da b db c dc = ring (reify atom) unfold alike in tt
+
+-- Multiplicative identity (1, 0) and left distributivity over dual addition.
+pub fad_mul_unit_r_q : (a da : ℚ) → (fad_mul_val_q a 𝟙 ≡ a) × (fad_mul_dx_q a da 𝟙 𝟘 ≡ da)
+fad_mul_unit_r_q a da =
+    (ring (reify atom) unfold alike in tt, ring (reify atom) unfold alike in tt)
+
+pub fad_mul_distrib_l_dx_q : (a da b db c dc : ℚ)
+    → fad_mul_dx_q a da (b +ℚ c) (db +ℚ dc) ≡ fad_mul_dx_q a da b db +ℚ fad_mul_dx_q a da c dc
+fad_mul_distrib_l_dx_q a da b db c dc = ring (reify atom) unfold alike in tt
+
+-- ============================================================================
+-- 3. Tpetra MultiVector 4-Way & 2x4-Way SIMD Dot Equivalence over ℚ
+-- ============================================================================
+
+dot_stride_q_tail : (x y : List ℚ) (col base tail : ℕ)
+    → dot_stride_q (dot_q x y col base) x y (col + base) 1 tail ≡ dot_q x y col (base + tail)
+unfolding dot_stride_q
+dot_stride_q_tail x y col base zero = ap (dot_q x y col) omega
+dot_stride_q_tail x y col base (suc t) =
+    let ih = dot_stride_q_tail x y col base t in
+    let hidx : col + base + t * 1 ≡ col + (base + t) * 1 = omega in
+    let hlen : suc (base + t) ≡ base + suc t = omega in
+    ap (λ a. a +ℚ lane_q x (col + base + t * 1) *ℚ lane_q y (col + base + t * 1)) ih
+    ∙ ap (λ idx. dot_q x y col (base + t) +ℚ lane_q x idx *ℚ lane_q y idx) hidx
+    ∙ ap (dot_q x y col) hlen
+
+dot_q_step4 : (x y : List ℚ) (col base : ℕ)
+    → dot_q x y col (base + 4)
+      ≡ (((dot_q x y col base
+           +ℚ lane_q x (col + base) *ℚ lane_q y (col + base))
+          +ℚ lane_q x (col + base + 1) *ℚ lane_q y (col + base + 1))
+         +ℚ lane_q x (col + base + 2) *ℚ lane_q y (col + base + 2))
+        +ℚ lane_q x (col + base + 3) *ℚ lane_q y (col + base + 3)
+unfolding dot_stride_q
+dot_q_step4 x y col base =
+    let e4 : base + 4 ≡ suc (suc (suc (suc base))) = omega in
+    let e0 : col + base * 1 ≡ col + base = omega in
+    let e1 : col + suc base * 1 ≡ col + base + 1 = omega in
+    let e2 : col + suc (suc base) * 1 ≡ col + base + 2 = omega in
+    let e3 : col + suc (suc (suc base)) * 1 ≡ col + base + 3 = omega in
+    ap (dot_q x y col) e4
+    ∙ ap (λ i0. (((dot_q x y col base +ℚ lane_q x i0 *ℚ lane_q y i0)
+                   +ℚ lane_q x (col + suc base * 1) *ℚ lane_q y (col + suc base * 1))
+                  +ℚ lane_q x (col + suc (suc base) * 1) *ℚ lane_q y (col + suc (suc base) * 1))
+                 +ℚ lane_q x (col + suc (suc (suc base)) * 1) *ℚ lane_q y (col + suc (suc (suc base)) * 1))
+         e0
+    ∙ ap (λ i1. (((dot_q x y col base +ℚ lane_q x (col + base) *ℚ lane_q y (col + base))
+                   +ℚ lane_q x i1 *ℚ lane_q y i1)
+                  +ℚ lane_q x (col + suc (suc base) * 1) *ℚ lane_q y (col + suc (suc base) * 1))
+                 +ℚ lane_q x (col + suc (suc (suc base)) * 1) *ℚ lane_q y (col + suc (suc (suc base)) * 1))
+         e1
+    ∙ ap (λ i2. (((dot_q x y col base +ℚ lane_q x (col + base) *ℚ lane_q y (col + base))
+                   +ℚ lane_q x (col + base + 1) *ℚ lane_q y (col + base + 1))
+                  +ℚ lane_q x i2 *ℚ lane_q y i2)
+                 +ℚ lane_q x (col + suc (suc (suc base)) * 1) *ℚ lane_q y (col + suc (suc (suc base)) * 1))
+         e2
+    ∙ ap (λ i3. (((dot_q x y col base +ℚ lane_q x (col + base) *ℚ lane_q y (col + base))
+                   +ℚ lane_q x (col + base + 1) *ℚ lane_q y (col + base + 1))
+                  +ℚ lane_q x (col + base + 2) *ℚ lane_q y (col + base + 2))
+                 +ℚ lane_q x i3 *ℚ lane_q y i3)
+         e3
+
+reassoc4_q : (a0 a1 a2 a3 p0 p1 p2 p3 : ℚ)
+    → ((a0 +ℚ p0) +ℚ (a1 +ℚ p1)) +ℚ ((a2 +ℚ p2) +ℚ (a3 +ℚ p3))
+      ≡ ((((((a0 +ℚ a1) +ℚ (a2 +ℚ a3)) +ℚ p0) +ℚ p1) +ℚ p2) +ℚ p3)
+reassoc4_q a0 a1 a2 a3 p0 p1 p2 p3 = ring (reify atom) unfold alike in tt
+
+dot_simd4_hsum_eq_q : (x y : List ℚ) (col blocks : ℕ)
+    → dot_simd4_hsum_q x y col blocks ≡ dot_q x y col (4 * blocks)
+unfolding dot_stride_q
+dot_simd4_hsum_eq_q x y col zero = ring (reify atom) unfold alike in tt
+dot_simd4_hsum_eq_q x y col (suc b) =
+    let a0 = dot_stride_q 𝟘 x y col 4 b in
+    let a1 = dot_stride_q 𝟘 x y (col + 1) 4 b in
+    let a2 = dot_stride_q 𝟘 x y (col + 2) 4 b in
+    let a3 = dot_stride_q 𝟘 x y (col + 3) 4 b in
+    let p0 = lane_q x (col + b * 4) *ℚ lane_q y (col + b * 4) in
+    let p1 = lane_q x (col + 1 + b * 4) *ℚ lane_q y (col + 1 + b * 4) in
+    let p2 = lane_q x (col + 2 + b * 4) *ℚ lane_q y (col + 2 + b * 4) in
+    let p3 = lane_q x (col + 3 + b * 4) *ℚ lane_q y (col + 3 + b * 4) in
+    let ih = dot_simd4_hsum_eq_q x y col b in
+    let base = 4 * b in
+    let e0 : col + b * 4 ≡ col + base = omega in
+    let e1 : col + 1 + b * 4 ≡ col + base + 1 = omega in
+    let e2 : col + 2 + b * 4 ≡ col + base + 2 = omega in
+    let e3 : col + 3 + b * 4 ≡ col + base + 3 = omega in
+    let e4 : base + 4 ≡ 4 * suc b = omega in
+    reassoc4_q a0 a1 a2 a3 p0 p1 p2 p3
+    ∙ ap (λ s. (((s +ℚ p0) +ℚ p1) +ℚ p2) +ℚ p3) ih
+    ∙ ap (λ i0. (((dot_q x y col base +ℚ lane_q x i0 *ℚ lane_q y i0) +ℚ p1) +ℚ p2) +ℚ p3) e0
+    ∙ ap (λ i1. (((dot_q x y col base +ℚ lane_q x (col + base) *ℚ lane_q y (col + base))
+                  +ℚ lane_q x i1 *ℚ lane_q y i1) +ℚ p2) +ℚ p3) e1
+    ∙ ap (λ i2. (((dot_q x y col base +ℚ lane_q x (col + base) *ℚ lane_q y (col + base))
+                  +ℚ lane_q x (col + base + 1) *ℚ lane_q y (col + base + 1))
+                 +ℚ lane_q x i2 *ℚ lane_q y i2) +ℚ p3) e2
+    ∙ ap (λ i3. (((dot_q x y col base +ℚ lane_q x (col + base) *ℚ lane_q y (col + base))
+                  +ℚ lane_q x (col + base + 1) *ℚ lane_q y (col + base + 1))
+                 +ℚ lane_q x (col + base + 2) *ℚ lane_q y (col + base + 2))
+                +ℚ lane_q x i3 *ℚ lane_q y i3) e3
+    ∙ sym (dot_q_step4 x y col base)
+    ∙ ap (dot_q x y col) e4
+
+-- Exact 4-way SIMD dot-product equivalence over ℚ (4-lane accumulator + horizontal sum + scalar tail).
+pub dot_simd4_eq_dot_q : (x y : List ℚ) (col n : ℕ)
+    → dot_simd4_q x y col n ≡ dot_q x y col n
+dot_simd4_eq_dot_q x y col n =
+    let blocks = n / 4 in
+    let hle : 4 * blocks ≤ n = omega (div-mul-le_self n 4) in
+    ap (λ init. dot_stride_q init x y (col + 4 * blocks) 1 (n - 4 * blocks))
+       (dot_simd4_hsum_eq_q x y col blocks)
+    ∙ dot_stride_q_tail x y col (4 * blocks) (n - 4 * blocks)
+    ∙ ap (dot_q x y col) (omega only hle)
+
+reassoc8_q : (a0 a1 a2 a3 b0 b1 b2 b3 p0 p1 p2 p3 q0 q1 q2 q3 : ℚ)
+    → (((a0 +ℚ p0) +ℚ (b0 +ℚ q0)) +ℚ ((a1 +ℚ p1) +ℚ (b1 +ℚ q1)))
+      +ℚ (((a2 +ℚ p2) +ℚ (b2 +ℚ q2)) +ℚ ((a3 +ℚ p3) +ℚ (b3 +ℚ q3)))
+      ≡ ((((((((((a0 +ℚ b0) +ℚ (a1 +ℚ b1)) +ℚ ((a2 +ℚ b2) +ℚ (a3 +ℚ b3)))
+               +ℚ p0) +ℚ p1) +ℚ p2) +ℚ p3) +ℚ q0) +ℚ q1) +ℚ q2) +ℚ q3
+reassoc8_q a0 a1 a2 a3 b0 b1 b2 b3 p0 p1 p2 p3 q0 q1 q2 q3 = ring (reify atom) unfold alike in tt
+
+dot_simd8_hsum_eq_q : (x y : List ℚ) (col blocks : ℕ)
+    → dot_simd8_hsum_q x y col blocks ≡ dot_q x y col (8 * blocks)
+unfolding dot_stride_q
+dot_simd8_hsum_eq_q x y col zero = ring (reify atom) unfold alike in tt
+dot_simd8_hsum_eq_q x y col (suc b) =
+    let a0 = dot_stride_q 𝟘 x y (col + 0) 8 b in
+    let a1 = dot_stride_q 𝟘 x y (col + 1) 8 b in
+    let a2 = dot_stride_q 𝟘 x y (col + 2) 8 b in
+    let a3 = dot_stride_q 𝟘 x y (col + 3) 8 b in
+    let b0 = dot_stride_q 𝟘 x y (col + 4 + 0) 8 b in
+    let b1 = dot_stride_q 𝟘 x y (col + 4 + 1) 8 b in
+    let b2 = dot_stride_q 𝟘 x y (col + 4 + 2) 8 b in
+    let b3 = dot_stride_q 𝟘 x y (col + 4 + 3) 8 b in
+    let p0 = lane_q x (col + 0 + b * 8) *ℚ lane_q y (col + 0 + b * 8) in
+    let p1 = lane_q x (col + 1 + b * 8) *ℚ lane_q y (col + 1 + b * 8) in
+    let p2 = lane_q x (col + 2 + b * 8) *ℚ lane_q y (col + 2 + b * 8) in
+    let p3 = lane_q x (col + 3 + b * 8) *ℚ lane_q y (col + 3 + b * 8) in
+    let q0 = lane_q x (col + 4 + 0 + b * 8) *ℚ lane_q y (col + 4 + 0 + b * 8) in
+    let q1 = lane_q x (col + 4 + 1 + b * 8) *ℚ lane_q y (col + 4 + 1 + b * 8) in
+    let q2 = lane_q x (col + 4 + 2 + b * 8) *ℚ lane_q y (col + 4 + 2 + b * 8) in
+    let q3 = lane_q x (col + 4 + 3 + b * 8) *ℚ lane_q y (col + 4 + 3 + b * 8) in
+    let ih = dot_simd8_hsum_eq_q x y col b in
+    let base = 8 * b in
+    let mid = base + 4 in
+    let ep0 : col + 0 + b * 8 ≡ col + base = omega in
+    let ep1 : col + 1 + b * 8 ≡ col + base + 1 = omega in
+    let ep2 : col + 2 + b * 8 ≡ col + base + 2 = omega in
+    let ep3 : col + 3 + b * 8 ≡ col + base + 3 = omega in
+    let eq0 : col + 4 + 0 + b * 8 ≡ col + mid = omega in
+    let eq1 : col + 4 + 1 + b * 8 ≡ col + mid + 1 = omega in
+    let eq2 : col + 4 + 2 + b * 8 ≡ col + mid + 2 = omega in
+    let eq3 : col + 4 + 3 + b * 8 ≡ col + mid + 3 = omega in
+    let e8 : mid + 4 ≡ 8 * suc b = omega in
+    let hlo : ((((dot_q x y col base +ℚ p0) +ℚ p1) +ℚ p2) +ℚ p3) ≡ dot_q x y col mid =
+        ap (λ i0. (((dot_q x y col base +ℚ lane_q x i0 *ℚ lane_q y i0) +ℚ p1) +ℚ p2) +ℚ p3) ep0
+        ∙ ap (λ i1. (((dot_q x y col base +ℚ lane_q x (col + base) *ℚ lane_q y (col + base))
+                      +ℚ lane_q x i1 *ℚ lane_q y i1) +ℚ p2) +ℚ p3) ep1
+        ∙ ap (λ i2. (((dot_q x y col base +ℚ lane_q x (col + base) *ℚ lane_q y (col + base))
+                      +ℚ lane_q x (col + base + 1) *ℚ lane_q y (col + base + 1))
+                     +ℚ lane_q x i2 *ℚ lane_q y i2) +ℚ p3) ep2
+        ∙ ap (λ i3. (((dot_q x y col base +ℚ lane_q x (col + base) *ℚ lane_q y (col + base))
+                      +ℚ lane_q x (col + base + 1) *ℚ lane_q y (col + base + 1))
+                     +ℚ lane_q x (col + base + 2) *ℚ lane_q y (col + base + 2))
+                    +ℚ lane_q x i3 *ℚ lane_q y i3) ep3
+        ∙ sym (dot_q_step4 x y col base) in
+    let hhi : ((((dot_q x y col mid +ℚ q0) +ℚ q1) +ℚ q2) +ℚ q3) ≡ dot_q x y col (mid + 4) =
+        ap (λ i0. (((dot_q x y col mid +ℚ lane_q x i0 *ℚ lane_q y i0) +ℚ q1) +ℚ q2) +ℚ q3) eq0
+        ∙ ap (λ i1. (((dot_q x y col mid +ℚ lane_q x (col + mid) *ℚ lane_q y (col + mid))
+                      +ℚ lane_q x i1 *ℚ lane_q y i1) +ℚ q2) +ℚ q3) eq1
+        ∙ ap (λ i2. (((dot_q x y col mid +ℚ lane_q x (col + mid) *ℚ lane_q y (col + mid))
+                      +ℚ lane_q x (col + mid + 1) *ℚ lane_q y (col + mid + 1))
+                     +ℚ lane_q x i2 *ℚ lane_q y i2) +ℚ q3) eq2
+        ∙ ap (λ i3. (((dot_q x y col mid +ℚ lane_q x (col + mid) *ℚ lane_q y (col + mid))
+                      +ℚ lane_q x (col + mid + 1) *ℚ lane_q y (col + mid + 1))
+                     +ℚ lane_q x (col + mid + 2) *ℚ lane_q y (col + mid + 2))
+                    +ℚ lane_q x i3 *ℚ lane_q y i3) eq3
+        ∙ sym (dot_q_step4 x y col mid) in
+    reassoc8_q a0 a1 a2 a3 b0 b1 b2 b3 p0 p1 p2 p3 q0 q1 q2 q3
+    ∙ ap (λ s. (((((((s +ℚ p0) +ℚ p1) +ℚ p2) +ℚ p3) +ℚ q0) +ℚ q1) +ℚ q2) +ℚ q3) ih
+    ∙ ap (λ s. (((s +ℚ q0) +ℚ q1) +ℚ q2) +ℚ q3) hlo
+    ∙ hhi
+    ∙ ap (dot_q x y col) e8
+
+-- Exact 2x4-way (8-way unrolled) SIMD dot equivalence matching `mv_dot_opt` over ℚ.
+pub mv_dot_opt_eq_base_q : (x y : List ℚ) (col n : ℕ)
+    → dot_simd8_q x y col n ≡ dot_q x y col n
+mv_dot_opt_eq_base_q x y col n =
+    let blocks = n / 8 in
+    let hle : 8 * blocks ≤ n = omega (div-mul-le_self n 8) in
+    ap (λ init. dot_stride_q init x y (col + 8 * blocks) 1 (n - 8 * blocks))
+       (dot_simd8_hsum_eq_q x y col blocks)
+    ∙ dot_stride_q_tail x y col (8 * blocks) (n - 8 * blocks)
+    ∙ ap (dot_q x y col) (omega only hle)
+
+-- ============================================================================
+-- 4. Regime C ℝ Forward Error Bounds (`Near` / `Estimate`, 0 Axioms)
+-- ============================================================================
+
+mod _ where
+  from Rattle.dsp_core.specs.Lemmas.ErrorFloats use IsFinite, huge, real, tiny
+  from Rattle.dsp_core.specs.Lemmas.ErrorLinear use
+      atom as err_atom, follows, linear, ◌&◌, ◌≤±◌
+  from Rattle.dsp_core.specs.Lemmas.Estimate use add, check, given, mul, sub
+  from Rattle.dsp_core.specs.Lemmas.Near use Near, Near-of-canon, Near-self, ulp
+  from Rattle.trilinos_kernels.specs use det2_spec, fad_mul_dx_spec
+  from RattleIeee.Float use Float, binary64, canonicalize
+  from reals.Dedekind use ℝ
+  from reals.Dedekind.Real use ℝ_field
+  from reals.Field.CompleteField use
+      whole, ◌*◌ as ◌*ℝ◌, ◌+◌ as ◌+ℝ◌, ◌-◌ as ◌-ℝ◌, ◌≤◌ as ◌≤ℝ◌
+
+  mod _ where
+    unfolding follows
+
+    -- Intrepid2 2x2 minor `det2_spec a b c d = (a * d) - (b * c)`, binary64:
+    -- 2 product roundings (each ≤ ulp * s²) + 1 subtraction rounding (≤ ulp * 2s²)
+    -- yield total forward error ≤ 4 * ulp binary64 * (s * s).
+    pub det2_near :
+        (a b c d : Float) (s : ℝ)
+        → IsFinite a → IsFinite b → IsFinite c → IsFinite d
+        → (real a ≤± s) × (real b ≤± s)
+        → (real c ≤± s) × (real d ≤± s)
+        → (tiny ≤ℝ s *ℝ s) × (whole 2 *ℝ (s *ℝ s) ≤ℝ huge)
+        → Near (whole 2 *ℝ (s *ℝ s)) (whole 4 *ℝ ulp binary64 *ℝ (s *ℝ s))
+            (det2_spec a b c d) (real a *ℝ real d -ℝ real b *ℝ real c)
+    det2_near a b c d s fa fb fc fd bab bcd range =
+        let est = sub binary64
+            (mul binary64
+              (given (Near-self s a fa bab.0))
+              (given (Near-self s d fd bcd.1)))
+            (mul binary64
+              (given (Near-self s b fb bab.1))
+              (given (Near-self s c fc bcd.0))) in
+        check est (linear (bab & bcd & range) (reify err_atom))
+
+    -- Composition through `canonicalize`: bridges `det2_scalar`'s `ensures` clause to ℝ.
+    pub det2_canon_near :
+        (res a b c d : Float) (s : ℝ)
+        → canonicalize res ≡ det2_spec a b c d
+        → IsFinite a → IsFinite b → IsFinite c → IsFinite d
+        → (real a ≤± s) × (real b ≤± s)
+        → (real c ≤± s) × (real d ≤± s)
+        → (tiny ≤ℝ s *ℝ s) × (whole 2 *ℝ (s *ℝ s) ≤ℝ huge)
+        → Near (whole 2 *ℝ (s *ℝ s)) (whole 4 *ℝ ulp binary64 *ℝ (s *ℝ s))
+            res (real a *ℝ real d -ℝ real b *ℝ real c)
+    det2_canon_near res a b c d s eq fa fb fc fd bab bcd range =
+        Near-of-canon eq (det2_near a b c d s fa fb fc fd bab bcd range)
+
+    -- Sacado dual-number product derivative `fad_mul_dx_spec a da b db = (a * db) + (da * b)`,
+    -- binary64: 2 product roundings + 1 addition rounding yield total forward error
+    -- ≤ 2 * ulp binary64 * (s_a * s_db + s_da * s_b).
+    pub fad_mul_dx_near :
+        (a da b db : Float) (s_a s_da s_b s_db : ℝ)
+        → IsFinite a → IsFinite da → IsFinite b → IsFinite db
+        → (real a ≤± s_a) × (real da ≤± s_da)
+        → (real b ≤± s_b) × (real db ≤± s_db)
+        → (tiny ≤ℝ s_a *ℝ s_db) × (tiny ≤ℝ s_da *ℝ s_b) × (s_a *ℝ s_db +ℝ s_da *ℝ s_b ≤ℝ huge)
+        → Near (s_a *ℝ s_db +ℝ s_da *ℝ s_b)
+            (whole 2 *ℝ ulp binary64 *ℝ (s_a *ℝ s_db +ℝ s_da *ℝ s_b))
+            (fad_mul_dx_spec a da b db) (real a *ℝ real db +ℝ real da *ℝ real b)
+    fad_mul_dx_near a da b db s_a s_da s_b s_db fa fda fb fdb ba bb range =
+        let est = add binary64
+            (mul binary64
+              (given (Near-self s_a a fa ba.0))
+              (given (Near-self s_db db fdb bb.1)))
+            (mul binary64
+              (given (Near-self s_da da fda ba.1))
+              (given (Near-self s_b b fb bb.0))) in
+        check est (linear (ba & bb & range) (reify err_atom))
+
+    -- Composition through `canonicalize`: bridges `fad_mul_soa8_{base,opt}` `dx_elems` to ℝ.
+    pub fad_mul_dx_canon_near :
+        (res a da b db : Float) (s_a s_da s_b s_db : ℝ)
+        → canonicalize res ≡ fad_mul_dx_spec a da b db
+        → IsFinite a → IsFinite da → IsFinite b → IsFinite db
+        → (real a ≤± s_a) × (real da ≤± s_da)
+        → (real b ≤± s_b) × (real db ≤± s_db)
+        → (tiny ≤ℝ s_a *ℝ s_db) × (tiny ≤ℝ s_da *ℝ s_b) × (s_a *ℝ s_db +ℝ s_da *ℝ s_b ≤ℝ huge)
+        → Near (s_a *ℝ s_db +ℝ s_da *ℝ s_b)
+            (whole 2 *ℝ ulp binary64 *ℝ (s_a *ℝ s_db +ℝ s_da *ℝ s_b))
+            res (real a *ℝ real db +ℝ real da *ℝ real b)
+    fad_mul_dx_canon_near res a da b db s_a s_da s_b s_db eq fa fda fb fdb ba bb range =
+        Near-of-canon eq (fad_mul_dx_near a da b db s_a s_da s_b s_db fa fda fb fdb ba bb range)

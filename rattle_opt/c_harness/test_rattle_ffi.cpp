@@ -188,6 +188,8 @@ int main(int argc, char** argv) {
   const auto b_dx = load_bin<double>(oracle_dir + "/in_sacado_b_dx_soa.bin");
   const auto ref_mul_val = load_bin<double>(oracle_dir + "/ref_sacado_mul_val.bin");
   const auto ref_mul_dx = load_bin<double>(oracle_dir + "/ref_sacado_mul_dx_soa.bin");
+  const auto ref_exp_val = load_bin<double>(oracle_dir + "/ref_sacado_exp_val.bin");
+  const auto ref_exp_dx = load_bin<double>(oracle_dir + "/ref_sacado_exp_dx_soa.bin");
 
   const auto jac_in = load_bin<double>(oracle_dir + "/in_jac3x3.bin");
   const auto ref_jac_det = load_bin<double>(oracle_dir + "/ref_jac_det.bin");
@@ -201,8 +203,9 @@ int main(int argc, char** argv) {
   const size_t sacado_n = a_val.size();
   const size_t jac_n = ref_jac_det.size();
   if (b_val.size() != sacado_n || ref_mul_val.size() != sacado_n ||
+      ref_exp_val.size() != sacado_n ||
       a_dx.size() != kSacadoD * sacado_n || b_dx.size() != kSacadoD * sacado_n ||
-      ref_mul_dx.size() != kSacadoD * sacado_n ||
+      ref_mul_dx.size() != kSacadoD * sacado_n || ref_exp_dx.size() != kSacadoD * sacado_n ||
       jac_in.size() != 9 * jac_n || ref_jac_inv.size() != 9 * jac_n ||
       mv_x.size() != kMvM * kMvN || mv_y.size() != kMvM * kMvN ||
       ref_mv_dot.size() != kMvM || ref_mv_update.size() != kMvM * kMvN) {
@@ -237,6 +240,26 @@ int main(int argc, char** argv) {
               static_cast<unsigned long long>(fnv1a_bytes(o_o_dx.data(), o_o_dx.size() * 8)));
   check("fad_mul_soa8 base vs opt", fv_bo.max_ulp == 0 && fd_bo.max_ulp == 0);
   check("fad_mul_soa8 opt  vs ref", fv_or.max_ulp == 0 && fd_or.max_ulp <= 1);
+
+  // 1b. Sacado SFad<double, 8> SoA exponential
+  std::vector<double> b_exp_val(sacado_n), b_exp_dx(kSacadoD * sacado_n);
+  std::vector<double> o_exp_val(sacado_n), o_exp_dx(kSacadoD * sacado_n);
+  trilinos_rattle_fad_exp_soa8_base(a_val.data(), sacado_n, a_dx.data(), a_dx.size(),
+                                    b_exp_val.data(), sacado_n, b_exp_dx.data(), b_exp_dx.size());
+  trilinos_rattle_fad_exp_soa8_opt(a_val.data(), sacado_n, a_dx.data(), a_dx.size(),
+                                   o_exp_val.data(), sacado_n, o_exp_dx.data(), o_exp_dx.size());
+  const DiffStats ev_bo = compare_vecs(b_exp_val, o_exp_val);
+  const DiffStats ed_bo = compare_vecs(b_exp_dx, o_exp_dx);
+  const DiffStats ev_or = compare_vecs(o_exp_val, ref_exp_val);
+  const DiffStats ed_or = compare_vecs(o_exp_dx, ref_exp_dx);
+  std::printf("  fad_exp8 val opt vs ref : max_rel=%.3e max_ulp=%llu fnv=%016llx\n",
+              ev_or.max_rel, static_cast<unsigned long long>(ev_or.max_ulp),
+              static_cast<unsigned long long>(fnv1a_bytes(o_exp_val.data(), o_exp_val.size() * 8)));
+  std::printf("  fad_exp8 dx  opt vs ref : max_rel=%.3e max_ulp=%llu fnv=%016llx\n",
+              ed_or.max_rel, static_cast<unsigned long long>(ed_or.max_ulp),
+              static_cast<unsigned long long>(fnv1a_bytes(o_exp_dx.data(), o_exp_dx.size() * 8)));
+  check("fad_exp_soa8 base vs opt", ev_bo.max_ulp == 0 && ed_bo.max_ulp == 0);
+  check("fad_exp_soa8 opt  vs ref", ev_or.max_rel < 1e-13 && ed_or.max_rel < 1e-13);
 
   // 2. Intrepid2 3x3 Jacobian det & inv
   std::vector<double> b_det(jac_n), b_inv(9 * jac_n);
@@ -319,6 +342,25 @@ int main(int argc, char** argv) {
                                                 o_o_val.data(), sacado_n, o_o_dx.data(), o_o_dx.size());
                do_not_optimize(o_o_val[0]);
                do_not_optimize(o_o_dx[0]);
+             },
+             kWarmupRounds, rounds),
+         sacado_n, "el");
+
+  report("fad_exp_soa8",
+         bench_median_ns(
+             [&]() {
+               trilinos_rattle_fad_exp_soa8_base(a_val.data(), sacado_n, a_dx.data(), a_dx.size(),
+                                                 b_exp_val.data(), sacado_n, b_exp_dx.data(), b_exp_dx.size());
+               do_not_optimize(b_exp_val[0]);
+               do_not_optimize(b_exp_dx[0]);
+             },
+             kWarmupRounds, rounds),
+         bench_median_ns(
+             [&]() {
+               trilinos_rattle_fad_exp_soa8_opt(a_val.data(), sacado_n, a_dx.data(), a_dx.size(),
+                                                o_exp_val.data(), sacado_n, o_exp_dx.data(), o_exp_dx.size());
+               do_not_optimize(o_exp_val[0]);
+               do_not_optimize(o_exp_dx[0]);
              },
              kWarmupRounds, rounds),
          sacado_n, "el");

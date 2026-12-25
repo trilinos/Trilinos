@@ -15,6 +15,8 @@ if python3 "$RATTLE_DSP/docs/dsp/tools/dup_scan.py" --min 2 --extra "$ROOT" | gr
 if [ "$(objdump -d \
     --disassemble=trilinos_rattle_fad_mul_soa8_base \
     --disassemble=trilinos_rattle_fad_mul_soa8_opt \
+    --disassemble=trilinos_rattle_fad_exp_soa8_base \
+    --disassemble=trilinos_rattle_fad_exp_soa8_opt \
     --disassemble=trilinos_rattle_jac3x3_det_inv_base \
     --disassemble=trilinos_rattle_jac3x3_det_inv_opt \
     --disassemble=trilinos_rattle_mv_dot_base \
