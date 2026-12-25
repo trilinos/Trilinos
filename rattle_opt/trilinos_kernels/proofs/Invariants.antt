@@ -1,0 +1,125 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.trilinos_kernels.crate.given use
+    fad_mul_soa8_base-given, fad_mul_soa8_opt-given,
+    jac3x3_det_inv_base-given, jac3x3_det_inv_opt-given,
+    mv_dot_base-given, mv_dot_opt-given,
+    mv_update_base-given, mv_update_opt-given
+from Rattle.trilinos_kernels.specs use clane_f64, lane_f64, mv_axpby_spec
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub fad_mul_soa8_base {𝓁} : fad_mul_soa8_base-given {𝓁, _}
+fad_mul_soa8_base = record {
+  fm_val_base = λ now. (now.i ≤ now.n) × (length now.o_val.old ≡ now.n);
+  fm_val_base-measure = λ now. now.n - now.i;
+  fm_k_base = λ now.
+      (now.k ≤ 8)
+      × (now.base_off ≤ 8 * now.n)
+      × (length now.o_dx.old ≡ 8 * now.n);
+  fm_k_base-measure = λ now. 8 - now.k;
+  fm_dx_base = λ now. (now.j ≤ now.n) × (length now.o_dx.old ≡ 8 * now.n);
+  fm_dx_base-measure = λ now. now.n - now.j;
+}
+
+abbrev pub fad_mul_soa8_opt {𝓁} : fad_mul_soa8_opt-given {𝓁, _}
+fad_mul_soa8_opt = record {
+  fm_val_simd = λ now. (now.i ≤ now.n) × (length now.o_val.old ≡ now.n);
+  fm_val_simd-measure = λ now. now.n - now.i;
+  fm_val_tail = λ now. (now.i ≤ now.n) × (length now.o_val.old ≡ now.n);
+  fm_val_tail-measure = λ now. now.n - now.i;
+  fm_k_opt = λ now.
+      (now.k ≤ 8)
+      × (now.base_off ≤ 8 * now.n)
+      × (length now.o_dx.old ≡ 8 * now.n);
+  fm_k_opt-measure = λ now. 8 - now.k;
+  fm_dx_simd = λ now. (now.j ≤ now.n) × (length now.o_dx.old ≡ 8 * now.n);
+  fm_dx_simd-measure = λ now. now.n - now.j;
+  fm_dx_tail = λ now. (now.j ≤ now.n) × (length now.o_dx.old ≡ 8 * now.n);
+  fm_dx_tail-measure = λ now. now.n - now.j;
+}
+
+abbrev pub jac3x3_det_inv_base {𝓁} : jac3x3_det_inv_base-given {𝓁, _}
+jac3x3_det_inv_base = record {
+  jac_base = λ now.
+      (now.cell ≤ now.n)
+      × (length now.dets.old ≡ now.n)
+      × (length now.invs.old ≡ 9 * now.n);
+  jac_base-measure = λ now. now.n - now.cell;
+}
+
+abbrev pub jac3x3_det_inv_opt {𝓁} : jac3x3_det_inv_opt-given {𝓁, _}
+jac3x3_det_inv_opt = record {
+  jac_opt_simd = λ now.
+      (now.c ≤ now.n)
+      × (length now.dets.old ≡ now.n)
+      × (length now.invs.old ≡ 9 * now.n);
+  jac_opt_simd-measure = λ now. now.n - now.c;
+  jac_opt_tail = λ now.
+      (now.c ≤ now.n)
+      × (length now.dets.old ≡ now.n)
+      × (length now.invs.old ≡ 9 * now.n);
+  jac_opt_tail-measure = λ now. now.n - now.c;
+}
+
+abbrev pub mv_dot_base {𝓁} : mv_dot_base-given {𝓁, _}
+mv_dot_base = record {
+  mvd_col_base = λ now.
+      (now.j ≤ now.m)
+      × (now.col ≤ now.total)
+      × (length now.dots.old ≡ length now.args.dots.old);
+  mvd_col_base-measure = λ now. now.m - now.j;
+  mvd_row_base = λ now. now.i ≤ now.n;
+  mvd_row_base-measure = λ now. now.n - now.i;
+}
+
+abbrev pub mv_dot_opt {𝓁} : mv_dot_opt-given {𝓁, _}
+mv_dot_opt = record {
+  mvd_col_opt = λ now.
+      (now.j ≤ now.m)
+      × (now.col ≤ now.total)
+      × (length now.dots.old ≡ length now.args.dots.old);
+  mvd_col_opt-measure = λ now. now.m - now.j;
+  mvd_row_simd8 = λ now. now.i ≤ now.n;
+  mvd_row_simd8-measure = λ now. now.n - now.i;
+  mvd_row_tail = λ now. now.i ≤ now.n;
+  mvd_row_tail-measure = λ now. now.n - now.i;
+}
+
+abbrev pub mv_update_base {𝓁} : mv_update_base-given {𝓁, _}
+mv_update_base = record {
+  mvu_base = λ now.
+      (now.i ≤ now.total)
+      × (length now.y.old ≡ length now.args.y.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.y.old k ≡ mv_axpby_spec
+              now.args.alpha (lane_f64 now.x.now k) now.args.beta (lane_f64 now.args.y.old k))
+      × ((k : ℕ) → now.i ≤ k → k < now.total →
+          lane_f64 now.y.old k ≡ lane_f64 now.args.y.old k);
+  mvu_base-measure = λ now. now.total - now.i;
+}
+
+abbrev pub mv_update_opt {𝓁} : mv_update_opt-given {𝓁, _}
+mv_update_opt = record {
+  mvu_opt_main = λ now.
+      (now.i ≤ now.total)
+      × (length now.y.old ≡ length now.args.y.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.y.old k ≡ mv_axpby_spec
+              now.args.alpha (lane_f64 now.x.now k) now.args.beta (lane_f64 now.args.y.old k))
+      × ((k : ℕ) → now.i ≤ k → k < now.total →
+          lane_f64 now.y.old k ≡ lane_f64 now.args.y.old k);
+  mvu_opt_main-measure = λ now. now.total - now.i;
+  mvu_opt_tail = λ now.
+      (now.i ≤ now.total)
+      × (length now.y.old ≡ length now.args.y.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.y.old k ≡ mv_axpby_spec
+              now.args.alpha (lane_f64 now.x.now k) now.args.beta (lane_f64 now.args.y.old k))
+      × ((k : ℕ) → now.i ≤ k → k < now.total →
+          lane_f64 now.y.old k ≡ lane_f64 now.args.y.old k);
+  mvu_opt_tail-measure = λ now. now.total - now.i;
+}

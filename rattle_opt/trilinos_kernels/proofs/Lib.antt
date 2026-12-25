@@ -1,0 +1,72 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.dsp_core.specs.Lanes use clane_f64, lane_f64
+from Rattle.dsp_core.specs.Lemmas.Canon use
+    add-canon-l, add-canon-r, canon, canon-idem, mul-canon-l, mul-canon-r
+from Rattle.dsp_core.specs.Lemmas.SimdLanes use get_or_replicate
+from Rattle.dsp_core.specs.Lemmas.SimdLanes64 use simd_add64_cc, simd_mul64_cc
+use Rattle.trilinos_kernels.crate.needs
+from Rattle.trilinos_kernels.specs use mv_axpby_spec
+from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Float use Float, binary64, canonical_nan, canonicalize
+from native.List use elements
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, auto, canon, elements)
+
+pub axpby_f64x4-returns {𝓁} : needs.axpby_f64x4-returns-goal {𝓁}
+axpby_f64x4-returns known l lt =
+    let pax = mul binary64 (lane_f64 known.args.va l) (lane_f64 known.args.vx l) in
+    let pby = mul binary64 (lane_f64 known.args.vb l) (lane_f64 known.args.vy l) in
+    let hax : clane_f64 known.mul.result l ≡ canonicalize pax =
+        sym (canon-idem (lane_f64 known.mul.result l)) ∙ ap canonicalize (
+            simd_mul64_cc known.args.va known.args.vx known.mul.result l known.mul.ensures.value omega omega
+            ∙ mul-canon-l binary64 (lane_f64 known.args.va l) (clane_f64 known.args.vx l)
+            ∙ mul-canon-r binary64 (lane_f64 known.args.va l) (lane_f64 known.args.vx l)) in
+    let hby : clane_f64 known.mul-2.result l ≡ canonicalize pby =
+        sym (canon-idem (lane_f64 known.mul-2.result l)) ∙ ap canonicalize (
+            simd_mul64_cc known.args.vb known.args.vy known.mul-2.result l known.mul-2.ensures.value omega omega
+            ∙ mul-canon-l binary64 (lane_f64 known.args.vb l) (clane_f64 known.args.vy l)
+            ∙ mul-canon-r binary64 (lane_f64 known.args.vb l) (lane_f64 known.args.vy l)) in
+    simd_add64_cc known.mul.result known.mul-2.result known.add.result l known.add.ensures.value omega omega
+    ∙ ap (λ a. add binary64 a (clane_f64 known.mul-2.result l)) hax
+    ∙ ap (λ b. add binary64 (canonicalize pax) b) hby
+    ∙ add-canon-l binary64 pax (canonicalize pby)
+    ∙ add-canon-r binary64 pax pby
+
+pub mv_update_opt-mvu_opt_main-preserved {𝓁} : needs.mv_update_opt-mvu_opt_main-preserved-goal {𝓁}
+mv_update_opt-mvu_opt_main-preserved known =
+    let i = known.mvu_opt_main.i in
+    let prev_done = known.mvu_opt_main.invariant.2 in
+    let prev_rest = known.mvu_opt_main.invariant.3 in
+    (omega, omega,
+     (λ k hlt.
+         let c : (k < i) ⊎ (i ≤ k) = omega in
+         elim c [
+           | inl lt_i ↦ ap canonicalize (known.store_f64x4.ensures.before k lt_i) ∙ prev_done k lt_i
+           | inr ge_i ↦
+               let l = k - i in
+               let hl : l < 4 = omega in
+               let hk : i + l ≡ k = omega only ge_i in
+               let hst = ap (λ idx. clane_f64 known.borrow-store_f64x4.new idx) (sym hk)
+                   ∙ ap canonicalize (known.store_f64x4.ensures.inside l hl) in
+               let hm = known.axpby_f64x4.ensures.value l hl in
+               let hva : lane_f64 known.splat-va.result l ≡ known.args.alpha =
+                   ap (λ xs. lane_f64 xs l) known.splat-va.ensures.value
+                   ∙ get_or_replicate 4 known.args.alpha canonical_nan l hl in
+               let hvb : lane_f64 known.splat-vb.result l ≡ known.args.beta =
+                   ap (λ xs. lane_f64 xs l) known.splat-vb.ensures.value
+                   ∙ get_or_replicate 4 known.args.beta canonical_nan l hl in
+               let hvx = known.load_f64x4-vx.ensures.value l hl ∙ ap (lane_f64 known.args.x.now) hk in
+               let hvy = known.load_f64x4-vy.ensures.value l hl
+                   ∙ ap (lane_f64 known.mvu_opt_main.y) hk
+                   ∙ prev_rest k ge_i omega in
+               grind_qf only (hst, hm, hva, hvb, hvx, hvy)
+         ]),
+     (λ k hge hlt.
+         known.store_f64x4.ensures.after k omega omega ∙ prev_rest k omega hlt))

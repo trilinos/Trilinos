@@ -1,0 +1,9 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Specifications for `trilinos_kernels`.
+
+pub from Rattle.dsp_core.specs.Lanes use clane_f64, lane_f64
+from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Float use Float, binary64
+
+abbrev pub mv_axpby_spec : Float → Float → Float → Float → Float
+mv_axpby_spec alpha x beta y = add binary64 (mul binary64 alpha x) (mul binary64 beta y)
