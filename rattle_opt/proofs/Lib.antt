@@ -1,0 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
