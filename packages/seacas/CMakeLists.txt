@@ -69,6 +69,13 @@ TRIBITS_ADD_OPTION_AND_DEFINE(
   OFF
   )
 
+TRIBITS_ADD_OPTION_AND_DEFINE(
+  SEACASIoss_ENABLE_POLYHEDRAL
+  IOSS_ENABLE_POLYHEDRAL
+  "Enable experimental IOSS/Exodus nfaced/nsided polyhedral element support."
+  OFF
+  )
+
 ADVANCED_SET(${CMAKE_PROJECT_NAME}_ENABLE_SEACASIoss_Applications ON CACHE BOOL
 								  "Build the io_shell, io_info, io_modify and other ioss executables")
 

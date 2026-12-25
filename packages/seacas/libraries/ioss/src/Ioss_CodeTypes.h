@@ -36,6 +36,7 @@ inline std::string IOSS_SYM_TENSOR() { return {"sym_tensor_33"}; }
 // This is not a CMake build
 #define SEACAS_HAVE_MPI
 /* #undef IOSS_THREADSAFE */
+/* #undef IOSS_ENABLE_POLYHEDRAL */
 /* #undef SEACAS_HAVE_KOKKOS */
 #define SEACAS_HAVE_EXODUS
 #define SEACAS_HAVE_EXONULL
