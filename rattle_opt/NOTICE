@@ -1,0 +1,12 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+COPYLEFT BOUNDARY NOTICE (Trilinos/rattle_opt/)
+===============================================
+Trilinos/packages/sacado is licensed under LGPL-2.1-or-later (while Intrepid2,
+Tpetra, and Stokhos are BSD-3-Clause).
+Per rattlecage-copyleft policy:
+- This rattle_opt/ branch is kept strictly local/private by default.
+- Sacado-derived files in rattle_opt/ carry LGPL-2.1-or-later SPDX headers.
+- No code, specs, constants, comments, or test vectors from Sacado or this
+  rattle_opt/ directory may be copied into $RATTLE_DSP/proofs/dsp_core/ or
+  into permissive Zokkos.

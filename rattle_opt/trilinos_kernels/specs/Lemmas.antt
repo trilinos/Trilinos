@@ -1,0 +1,4 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Exported algebraic and helper lemmas for `trilinos_kernels`.
+
+pub mod Algebra

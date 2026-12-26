@@ -1,0 +1,929 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.dsp_core.specs.Lanes use clane_f64, lane_f64
+from Rattle.dsp_core.specs.Lemmas.Canon use
+    add-canon-l, add-canon-r, canon, canon-idem, div-canon-r, mul-canon-l, mul-canon-r
+from Rattle.dsp_core.specs.Lemmas.SimdLanes use get_or_replicate
+from Rattle.dsp_core.specs.Lemmas.SimdLanes64 use
+    elem_lane_f64_rec, simd_add64_cc, simd_div64_cr, simd_mul64, simd_mul64_cc, simd_mul64_rc,
+    simd_neg64, simd_sub64_cc
+use Rattle.trilinos_kernels.crate.needs
+from Rattle.trilinos_kernels.specs use
+    det2_spec, det3_spec, dot_step_spec, dot_stride_acc, exp64_spec, fad_exp_dx_spec,
+    fad_exp_val_spec, fad_mul_dx_spec, fad_mul_val_spec, hsum4_spec, jac_det_at, jac_inv_at,
+    mv_axpby_spec, mv_dot_opt_hsum, neg_mul_add_div_spec, select9, sub_mul_div_spec, zero64
+from RattleIeee.Arithmetic use add, div, mul, sub
+from RattleIeee.Float use Float, binary64, canonical_nan, canonicalize, neg
+from native.List use elements, get_or-set-ne, get_or-set_same, length, length-set, set
+from native.Nat use div-eq_of_eq-mul_right, div-eq_of_lt-le, mul-le-mul_right
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, auto, canon, elements)
+
+pub fad_mul_val_f64x4-returns {𝓁} : needs.fad_mul_val_f64x4-returns-goal {𝓁}
+fad_mul_val_f64x4-returns known l lt =
+    simd_mul64 known.args.va known.args.vb known.mul.result l known.mul.ensures.value omega omega
+
+pub fad_mul_dx_f64x4-returns {𝓁} : needs.fad_mul_dx_f64x4-returns-goal {𝓁}
+fad_mul_dx_f64x4-returns known l lt =
+    let p1 = mul binary64 (lane_f64 known.args.va l) (lane_f64 known.args.vbdx l) in
+    let p2 = mul binary64 (lane_f64 known.args.vadx l) (lane_f64 known.args.vb l) in
+    let h1 : clane_f64 known.mul.result l ≡ canonicalize p1 =
+        sym (canon-idem (lane_f64 known.mul.result l)) ∙ ap canonicalize (
+            simd_mul64 known.args.va known.args.vbdx known.mul.result l known.mul.ensures.value omega omega) in
+    let h2 : clane_f64 known.mul-2.result l ≡ canonicalize p2 =
+        sym (canon-idem (lane_f64 known.mul-2.result l)) ∙ ap canonicalize (
+            simd_mul64 known.args.vadx known.args.vb known.mul-2.result l known.mul-2.ensures.value omega omega) in
+    simd_add64_cc known.mul.result known.mul-2.result known.add.result l known.add.ensures.value omega omega
+    ∙ ap (λ a. add binary64 a (clane_f64 known.mul-2.result l)) h1
+    ∙ ap (λ b. add binary64 (canonicalize p1) b) h2
+    ∙ add-canon-l binary64 p1 (canonicalize p2)
+    ∙ add-canon-r binary64 p1 p2
+
+pub fad_mul_soa8_opt-fm_val_simd-preserved {𝓁} : needs.fad_mul_soa8_opt-fm_val_simd-preserved-goal {𝓁}
+fad_mul_soa8_opt-fm_val_simd-preserved known =
+    let i = known.fm_val_simd.i in
+    let prev = known.fm_val_simd.invariant.2 in
+    (omega, omega,
+     (λ j hlt.
+         let c : (j < i) ⊎ (i ≤ j) = omega in
+         elim c [
+           | inl lt_i ↦ ap canonicalize (known.store_f64x4.ensures.before j lt_i) ∙ prev j lt_i
+           | inr ge_i ↦
+               let l = j - i in
+               let hl : l < 4 = omega in
+               let hj : i + l ≡ j = omega only ge_i in
+               let hst = ap (λ idx. clane_f64 known.borrow-store_f64x4.new idx) (sym hj)
+                   ∙ ap canonicalize (known.store_f64x4.ensures.inside l hl) in
+               let hm = known.fad_mul_val_f64x4.ensures.value l hl in
+               let ha = known.load_f64x4.ensures.value l hl ∙ ap (lane_f64 known.args.a_val.now) hj in
+               let hb = known.load_f64x4-2.ensures.value l hl ∙ ap (lane_f64 known.args.b_val.now) hj in
+               grind_qf only (hst, hm, ha, hb)
+         ]))
+
+pub fad_mul_soa8_opt-fm_dx_simd-preserved {𝓁} : needs.fad_mul_soa8_opt-fm_dx_simd-preserved-goal {𝓁}
+fad_mul_soa8_opt-fm_dx_simd-preserved known =
+    let n = known.len-n.result in
+    let k = known.fm_k_opt.k in
+    let base = known.fm_k_opt.base_off in
+    let j0 = known.fm_dx_simd.j in
+    let prev_planes = known.fm_dx_simd.invariant.2 in
+    let prev_cur = known.fm_dx_simd.invariant.3 in
+    let hbase : base ≡ k * n = known.fm_k_opt.invariant.2 in
+    (omega, omega,
+     (λ p hp j hj.
+         let hlt_p : p + 1 ≤ k = omega only hp in
+         let hlt_base : p * n + j < base + j0 = omega (mul-le-mul_right n hlt_p, hbase, hj) in
+         ap canonicalize (known.store_f64x4-then-base_off-n.ensures.before (p * n + j) omega)
+         ∙ prev_planes p hp j hj),
+     (λ j hlt.
+         let c : (j < j0) ⊎ (j0 ≤ j) = omega in
+         elim c [
+           | inl lt_j ↦
+               ap canonicalize (known.store_f64x4-then-base_off-n.ensures.before (base + j) omega)
+               ∙ prev_cur j lt_j
+           | inr ge_j ↦
+               let l = j - j0 in
+               let hl : l < 4 = omega in
+               let hj : j0 + l ≡ j = omega only ge_j in
+               let hidx : known.idx.result + l ≡ base + j = omega only (known.idx.is, ge_j) in
+               let hst = ap (λ idx. clane_f64 known.borrow-store_f64x4-then-base_off-n.new idx) (sym hidx)
+                   ∙ ap canonicalize (known.store_f64x4-then-base_off-n.ensures.inside l hl) in
+               let hm = known.fad_mul_dx_f64x4.ensures.value l hl in
+               let hva = known.load_f64x4-va.ensures.value l hl ∙ ap (lane_f64 known.args.a_val.now) hj in
+               let hvb = known.load_f64x4-vb.ensures.value l hl ∙ ap (lane_f64 known.args.b_val.now) hj in
+               let hvadx = known.load_f64x4-vadx.ensures.value l hl ∙ ap (lane_f64 known.args.a_dx.now) hidx in
+               let hvbdx = known.load_f64x4-vbdx.ensures.value l hl ∙ ap (lane_f64 known.args.b_dx.now) hidx in
+               grind_qf only (hst, hm, hva, hvb, hvadx, hvbdx)
+         ]))
+
+-- ============================================================================
+-- Sacado SFad<double, 8> SoA exponential proofs (via @rattle_dsp_proofs//math_f64)
+-- ============================================================================
+
+mul_exp_canon : (ev a da : Float) → canonicalize ev ≡ exp64_spec a
+    → mul binary64 ev da ≡ fad_exp_dx_spec a da
+mul_exp_canon ev a da h =
+    sym (mul-canon-l binary64 ev da) ∙ ap (λ v. mul binary64 v da) h
+
+pub fad_exp_soa8_base-fe_dx_base-preserved {𝓁} : needs.fad_exp_soa8_base-fe_dx_base-preserved-goal {𝓁}
+fad_exp_soa8_base-fe_dx_base-preserved known =
+    let n = known.len-n.result in
+    let k = known.fe_k_base.k in
+    let base = known.fe_k_base.base_off in
+    let j0 = known.fe_dx_base.j in
+    let idx = known.idx.result in
+    let xs = known.fe_dx_base.o_dx in
+    let v = known.mul64-o_dx.result in
+    let hbase : base ≡ k * n = known.fe_k_base.invariant.2 in
+    let hlen : length (set xs idx v) ≡ 8 * n = length-set xs idx v ∙ known.fe_dx_base.invariant.1 in
+    (omega, hlen,
+     (λ p hp j hj.
+         let hlt_p : p + 1 ≤ k = omega only hp in
+         let hlt_idx : p * n + j < idx = omega (mul-le-mul_right n hlt_p, hbase, hj, known.idx.is) in
+         ap canonicalize (get_or-set-ne xs idx (p * n + j) v canonical_nan (λ e. omega only (hlt_idx, e)))
+         ∙ known.fe_dx_base.invariant.2 p hp j hj),
+     (λ j hlt.
+         let c : (j < j0) ⊎ (j ≡ j0) = omega in
+         elim c [
+           | inl lt_j ↦
+               let hlt_idx : base + j < idx = omega only (lt_j, known.idx.is) in
+               ap canonicalize (get_or-set-ne xs idx (base + j) v canonical_nan (λ e. omega only (hlt_idx, e)))
+               ∙ known.fe_dx_base.invariant.3 j lt_j
+           | inr eq_j ↦
+               let hidx : base + j ≡ idx = omega only (eq_j, known.idx.is) in
+               let hlt_len : idx < length xs =
+                   omega only (known.fe_dx_base.invariant.1, known.if-base_off-n.is, known.fe_dx_base-test.is, known.idx.is) in
+               let hst = ap (clane_f64 (set xs idx v)) hidx
+                   ∙ ap canonicalize (get_or-set_same xs idx v canonical_nan hlt_len) in
+               let hev = elem_lane_f64_rec known.fe_val_base.o_val j0 known.element-o_val.value known.element-o_val.is
+                   ∙ ap (lane_f64 known.fe_val_base.o_val) (sym eq_j) in
+               let hexp = ap canonicalize hev ∙ known.fe_val_base.invariant.2 j omega in
+               let hda = elem_lane_f64_rec known.args.a_dx.now idx known.element-a_dx.value known.element-a_dx.is
+                   ∙ ap (lane_f64 known.args.a_dx.now) (sym hidx) in
+               hst
+               ∙ known.mul64-o_dx.ensures.value
+               ∙ mul_exp_canon known.element-o_val.value (lane_f64 known.args.a_val.now j) known.element-a_dx.value hexp
+               ∙ ap (fad_exp_dx_spec (lane_f64 known.args.a_val.now j)) hda
+         ]))
+
+pub fad_exp_soa8_base-returns-clause-dx_elems {𝓁} : needs.fad_exp_soa8_base-returns-clause-dx_elems-goal {𝓁}
+fad_exp_soa8_base-returns-clause-dx_elems known k hk j hj =
+    elim known.not-then-k-lt8.branch [
+      | inl ge8 ↦
+          ap (λ xs. clane_f64 xs (k * length known.args.a_val.now + j)) known.end-o_dx
+          ∙ ap (λ m. clane_f64 known.fe_k_base.o_dx (k * m + j)) (sym known.len-n.ensures.value)
+          ∙ known.fe_k_base.invariant.4 k omega j omega
+          ∙ ap (λ m. fad_exp_dx_spec (lane_f64 known.args.a_val.now j) (lane_f64 known.args.a_dx.now (k * m + j)))
+               known.len-n.ensures.value
+      | inr b ↦
+          let hle : known.fe_k_base.k + 1 ≤ 8 = omega only b.if-k-lt8.is in
+          let hmul = mul-le-mul_right known.len-n.result hle in
+          absurd (omega (hmul, known.fe_k_base.invariant.2, b.if-base_off-n.is))
+    ]
+
+pub fad_exp_soa8_opt-fe_dx_simd-preserved {𝓁} : needs.fad_exp_soa8_opt-fe_dx_simd-preserved-goal {𝓁}
+fad_exp_soa8_opt-fe_dx_simd-preserved known =
+    let n = known.len-n.result in
+    let k = known.fe_k_opt.k in
+    let base = known.fe_k_opt.base_off in
+    let j0 = known.fe_dx_simd.j in
+    let prev_planes = known.fe_dx_simd.invariant.2 in
+    let prev_cur = known.fe_dx_simd.invariant.3 in
+    let hbase : base ≡ k * n = known.fe_k_opt.invariant.2 in
+    (omega, omega,
+     (λ p hp j hj.
+         let hlt_p : p + 1 ≤ k = omega only hp in
+         let hlt_base : p * n + j < known.idx.result = omega (mul-le-mul_right n hlt_p, hbase, hj, known.idx.is) in
+         ap canonicalize (known.store_f64x4.ensures.before (p * n + j) hlt_base)
+         ∙ prev_planes p hp j hj),
+     (λ j hlt.
+         let c : (j < j0) ⊎ (j0 ≤ j) = omega in
+         elim c [
+           | inl lt_j ↦
+               ap canonicalize (known.store_f64x4.ensures.before (base + j) omega)
+               ∙ prev_cur j lt_j
+           | inr ge_j ↦
+               let l = j - j0 in
+               let hl : l < 4 = omega in
+               let hj : j0 + l ≡ j = omega only ge_j in
+               let hidx : known.idx.result + l ≡ base + j = omega only (known.idx.is, ge_j) in
+               let hst = ap (λ idx. clane_f64 known.borrow-store_f64x4.new idx) (sym hidx)
+                   ∙ ap canonicalize (known.store_f64x4.ensures.inside l hl) in
+               let hm = known.fad_mul_val_f64x4.ensures.value l hl in
+               let hvev = known.load_f64x4-vev.ensures.value l hl
+                   ∙ ap (lane_f64 known.borrow-exp_f64_batch_floor.new) hj in
+               let hexp = ap canonicalize hvev ∙ known.exp_f64_batch_floor.ensures.lanes j omega in
+               let hvadx = known.load_f64x4-vadx.ensures.value l hl ∙ ap (lane_f64 known.args.a_dx.now) hidx in
+               hst
+               ∙ hm
+               ∙ mul_exp_canon (lane_f64 known.load_f64x4-vev.result l) (lane_f64 known.args.a_val.now j)
+                     (lane_f64 known.load_f64x4-vadx.result l) hexp
+               ∙ ap (fad_exp_dx_spec (lane_f64 known.args.a_val.now j)) hvadx
+         ]))
+
+pub fad_exp_soa8_opt-fe_dx_tail-preserved {𝓁} : needs.fad_exp_soa8_opt-fe_dx_tail-preserved-goal {𝓁}
+fad_exp_soa8_opt-fe_dx_tail-preserved known =
+    let n = known.len-n.result in
+    let k = known.fe_k_opt.k in
+    let base = known.fe_k_opt.base_off in
+    let j0 = known.fe_dx_tail.j in
+    let idx = known.idx.result in
+    let xs = known.fe_dx_tail.o_dx in
+    let v = known.mul64-o_dx.result in
+    let hbase : base ≡ k * n = known.fe_k_opt.invariant.2 in
+    let hlen : length (set xs idx v) ≡ 8 * n = length-set xs idx v ∙ known.fe_dx_tail.invariant.1 in
+    (omega, hlen,
+     (λ p hp j hj.
+         let hlt_p : p + 1 ≤ k = omega only hp in
+         let hlt_idx : p * n + j < idx = omega (mul-le-mul_right n hlt_p, hbase, hj, known.idx.is) in
+         ap canonicalize (get_or-set-ne xs idx (p * n + j) v canonical_nan (λ e. omega only (hlt_idx, e)))
+         ∙ known.fe_dx_tail.invariant.2 p hp j hj),
+     (λ j hlt.
+         let c : (j < j0) ⊎ (j ≡ j0) = omega in
+         elim c [
+           | inl lt_j ↦
+               let hlt_idx : base + j < idx = omega only (lt_j, known.idx.is) in
+               ap canonicalize (get_or-set-ne xs idx (base + j) v canonical_nan (λ e. omega only (hlt_idx, e)))
+               ∙ known.fe_dx_tail.invariant.3 j lt_j
+           | inr eq_j ↦
+               let hidx : base + j ≡ idx = omega only (eq_j, known.idx.is) in
+               let hlt_len : idx < length xs =
+                   omega only (known.fe_dx_tail.invariant.1, known.if-base_off-n.is, known.fe_dx_tail-test.is, known.idx.is) in
+               let hst = ap (clane_f64 (set xs idx v)) hidx
+                   ∙ ap canonicalize (get_or-set_same xs idx v canonical_nan hlt_len) in
+               let hev = elem_lane_f64_rec known.borrow-exp_f64_batch_floor.new j0 known.element-o_val.value known.element-o_val.is
+                   ∙ ap (lane_f64 known.borrow-exp_f64_batch_floor.new) (sym eq_j) in
+               let hexp = ap canonicalize hev ∙ known.exp_f64_batch_floor.ensures.lanes j omega in
+               let hda = elem_lane_f64_rec known.args.a_dx.now idx known.element-a_dx.value known.element-a_dx.is
+                   ∙ ap (lane_f64 known.args.a_dx.now) (sym hidx) in
+               hst
+               ∙ known.mul64-o_dx.ensures.value
+               ∙ mul_exp_canon known.element-o_val.value (lane_f64 known.args.a_val.now j) known.element-a_dx.value hexp
+               ∙ ap (fad_exp_dx_spec (lane_f64 known.args.a_val.now j)) hda
+         ]))
+
+pub fad_exp_soa8_opt-returns-clause-dx_elems {𝓁} : needs.fad_exp_soa8_opt-returns-clause-dx_elems-goal {𝓁}
+fad_exp_soa8_opt-returns-clause-dx_elems known k hk j hj =
+    elim known.not-then-k-lt8.branch [
+      | inl ge8 ↦
+          ap (λ xs. clane_f64 xs (k * length known.args.a_val.now + j)) known.end-o_dx
+          ∙ ap (λ m. clane_f64 known.fe_k_opt.o_dx (k * m + j)) (sym known.len-n.ensures.value)
+          ∙ known.fe_k_opt.invariant.4 k omega j omega
+          ∙ ap (λ m. fad_exp_dx_spec (lane_f64 known.args.a_val.now j) (lane_f64 known.args.a_dx.now (k * m + j)))
+               known.len-n.ensures.value
+      | inr b ↦
+          let hle : known.fe_k_opt.k + 1 ≤ 8 = omega only b.if-k-lt8.is in
+          let hmul = mul-le-mul_right known.len-n.result hle in
+          absurd (omega (hmul, known.fe_k_opt.invariant.2, b.if-base_off-n.is))
+    ]
+
+-- ============================================================================
+-- Intrepid2 3x3 Jacobian proofs
+-- ============================================================================
+
+lane_list9 : (x0 x1 x2 x3 x4 x5 x6 x7 x8 : Float) (k : ℕ) → k < 9
+    → lane_f64 (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ x7 ∷ x8 ∷ []) k
+      ≡ select9 k x0 x1 x2 x3 x4 x5 x6 x7 x8
+lane_list9 _ _ _ _ _ _ _ _ _ zero _ = refl
+lane_list9 _ _ _ _ _ _ _ _ _ (suc zero) _ = refl
+lane_list9 _ _ _ _ _ _ _ _ _ (suc (suc zero)) _ = refl
+lane_list9 _ _ _ _ _ _ _ _ _ (suc (suc (suc zero))) _ = refl
+lane_list9 _ _ _ _ _ _ _ _ _ (suc (suc (suc (suc zero)))) _ = refl
+lane_list9 _ _ _ _ _ _ _ _ _ (suc (suc (suc (suc (suc zero))))) _ = refl
+lane_list9 _ _ _ _ _ _ _ _ _ (suc (suc (suc (suc (suc (suc zero)))))) _ = refl
+lane_list9 _ _ _ _ _ _ _ _ _ (suc (suc (suc (suc (suc (suc (suc zero))))))) _ = refl
+lane_list9 _ _ _ _ _ _ _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) _ = refl
+lane_list9 _ _ _ _ _ _ _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc _))))))))) h = absurd omega
+
+sub_mul_div_canon_det : (a b c d d1 d2 : Float) → canonicalize d1 ≡ d2
+    → sub_mul_div_spec a b c d d1 ≡ sub_mul_div_spec a b c d d2
+sub_mul_div_canon_det a b c d d1 d2 h =
+    sym (div-canon-r binary64 (sub binary64 (mul binary64 a b) (mul binary64 c d)) d1)
+    ∙ ap (div binary64 (sub binary64 (mul binary64 a b) (mul binary64 c d))) h
+
+neg_mul_add_div_canon_det : (a b c d d1 d2 : Float) → canonicalize d1 ≡ d2
+    → neg_mul_add_div_spec a b c d d1 ≡ neg_mul_add_div_spec a b c d d2
+neg_mul_add_div_canon_det a b c d d1 d2 h =
+    sym (div-canon-r binary64 (add binary64 (mul binary64 (neg a) b) (mul binary64 c d)) d1)
+    ∙ ap (div binary64 (add binary64 (mul binary64 (neg a) b) (mul binary64 c d))) h
+
+pub jac3x3_one-returns-clause-inv_at {𝓁} : needs.jac3x3_one-returns-clause-inv_at-goal {𝓁}
+jac3x3_one-returns-clause-inv_at known zero _ = grind default_tactic
+jac3x3_one-returns-clause-inv_at known (suc zero) _ = grind default_tactic
+jac3x3_one-returns-clause-inv_at known (suc (suc zero)) _ = grind default_tactic
+jac3x3_one-returns-clause-inv_at known (suc (suc (suc zero))) _ = grind default_tactic
+jac3x3_one-returns-clause-inv_at known (suc (suc (suc (suc zero)))) _ = grind default_tactic
+jac3x3_one-returns-clause-inv_at known (suc (suc (suc (suc (suc zero))))) _ = grind default_tactic
+jac3x3_one-returns-clause-inv_at known (suc (suc (suc (suc (suc (suc zero)))))) _ = grind default_tactic
+jac3x3_one-returns-clause-inv_at known (suc (suc (suc (suc (suc (suc (suc zero))))))) _ = grind default_tactic
+jac3x3_one-returns-clause-inv_at known (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) _ = grind default_tactic
+jac3x3_one-returns-clause-inv_at known (suc (suc (suc (suc (suc (suc (suc (suc (suc _))))))))) h = absurd omega
+
+pub jac3x3_det_inv_base-jac_base-preserved {𝓁} : needs.jac3x3_det_inv_base-jac_base-preserved-goal {𝓁}
+jac3x3_det_inv_base-jac_base-preserved known =
+    let cell = known.jac_base.cell in
+    let prev_det = known.jac_base.invariant.3 in
+    let prev_inv = known.jac_base.invariant.4 in
+    (omega, omega, omega,
+     (λ c hlt.
+         let s : (c < cell) ⊎ (c ≡ cell) = omega in
+         elim s [
+           | inl lt_c ↦ ap canonicalize (known.jac3x3_one.ensures.det_before c lt_c) ∙ prev_det c lt_c
+           | inr eq_c ↦
+               ap (λ x. clane_f64 known.borrow-jac3x3_one-2.new x) eq_c
+               ∙ known.jac3x3_one.ensures.det_at
+               ∙ ap (jac_det_at known.args.j_in.now) (sym eq_c)
+         ]),
+     (λ c hlt k hk.
+         let s : (c < cell) ⊎ (c ≡ cell) = omega in
+         elim s [
+           | inl lt_c ↦
+               ap canonicalize (known.jac3x3_one.ensures.inv_before (c * 9 + k) omega)
+               ∙ prev_inv c lt_c k hk
+           | inr eq_c ↦
+               ap (λ x. clane_f64 known.borrow-jac3x3_one.new (x * 9 + k)) eq_c
+               ∙ known.jac3x3_one.ensures.inv_at k hk
+               ∙ ap (λ x. jac_inv_at known.args.j_in.now x k) (sym eq_c)
+         ]))
+
+pub det3_f64x4-returns {𝓁} : needs.det3_f64x4-returns-goal {𝓁}
+det3_f64x4-returns known l lt =
+    let hm1 = simd_mul64 known.args.m11 known.args.m22 known.mul.result l known.mul.ensures.value omega omega in
+    let hm2 = simd_mul64 known.args.m12 known.args.m21 known.mul-2.result l known.mul-2.ensures.value omega omega in
+    let hd0 = simd_sub64_cc known.mul.result known.mul-2.result known.sub-d0.result l known.sub-d0.ensures.value omega omega in
+    let hm3 = simd_mul64 known.args.m10 known.args.m22 known.mul-3.result l known.mul-3.ensures.value omega omega in
+    let hm4 = simd_mul64 known.args.m12 known.args.m20 known.mul-4.result l known.mul-4.ensures.value omega omega in
+    let hd1 = simd_sub64_cc known.mul-3.result known.mul-4.result known.sub-d1.result l known.sub-d1.ensures.value omega omega in
+    let hm5 = simd_mul64 known.args.m10 known.args.m21 known.mul-5.result l known.mul-5.ensures.value omega omega in
+    let hm6 = simd_mul64 known.args.m11 known.args.m20 known.mul-6.result l known.mul-6.ensures.value omega omega in
+    let hd2 = simd_sub64_cc known.mul-5.result known.mul-6.result known.sub-d2.result l known.sub-d2.ensures.value omega omega in
+    let hm7 = simd_mul64_rc known.args.m00 known.sub-d0.result known.mul-7.result l known.mul-7.ensures.value omega omega in
+    let hm8 = simd_mul64_rc known.args.m01 known.sub-d1.result known.mul-8.result l known.mul-8.ensures.value omega omega in
+    let hs = simd_sub64_cc known.mul-7.result known.mul-8.result known.sub.result l known.sub.ensures.value omega omega in
+    let hm9 = simd_mul64_rc known.args.m02 known.sub-d2.result known.mul-9.result l known.mul-9.ensures.value omega omega in
+    let ha = simd_add64_cc known.sub.result known.mul-9.result known.add.result l known.add.ensures.value omega omega in
+    grind_qf only (hm1, hm2, hd0, hm3, hm4, hd1, hm5, hm6, hd2, hm7, hm8, hs, hm9, ha)
+
+pub sub_mul_div_f64x4-returns {𝓁} : needs.sub_mul_div_f64x4-returns-goal {𝓁}
+sub_mul_div_f64x4-returns known l lt =
+    let h1 = simd_mul64 known.args.a known.args.b known.mul.result l known.mul.ensures.value omega omega in
+    let h2 = simd_mul64 known.args.c known.args.d known.mul-2.result l known.mul-2.ensures.value omega omega in
+    let hs = simd_sub64_cc known.mul.result known.mul-2.result known.sub.result l known.sub.ensures.value omega omega in
+    let hd = simd_div64_cr known.sub.result known.args.det known.div.result l known.div.ensures.value omega omega in
+    grind_qf only (h1, h2, hs, hd)
+
+pub neg_mul_add_div_f64x4-returns {𝓁} : needs.neg_mul_add_div_f64x4-returns-goal {𝓁}
+neg_mul_add_div_f64x4-returns known l lt =
+    let hn = simd_neg64 known.args.a known.neg.result l known.neg.ensures.value omega in
+    let h1 = simd_mul64 known.neg.result known.args.b known.mul.result l known.mul.ensures.value omega omega in
+    let h2 = simd_mul64 known.args.c known.args.d known.mul-2.result l known.mul-2.ensures.value omega omega in
+    let ha = simd_add64_cc known.mul.result known.mul-2.result known.add.result l known.add.ensures.value omega omega in
+    let hd = simd_div64_cr known.add.result known.args.det known.div.result l known.div.ensures.value omega omega in
+    grind_qf only (hn, h1, h2, ha, hd)
+
+pub scatter4_mat9-returns-clause-inside {𝓁} : needs.scatter4_mat9-returns-clause-inside-goal {𝓁}
+scatter4_mat9-returns-clause-inside known zero _ k hk =
+    let idx = (known.args.base_cell + 0) * 9 + k in
+    let hidx : known.o0.result + k ≡ idx = omega in
+    let hb4 = known.store_mat9-4.ensures.before idx omega in
+    let hb3 = known.store_mat9-3.ensures.before idx omega in
+    let hb2 = known.store_mat9-2.ensures.before idx omega in
+    let hi1 = ap (lane_f64 known.borrow-store_mat9.new) (sym hidx) ∙ known.store_mat9.ensures.inside k hk in
+    let hl9 = lane_list9
+        known.element-a0.value known.element-a1.value known.element-a2.value
+        known.element-a3.value known.element-a4.value known.element-a5.value
+        known.element-a6.value known.element-a7.value known.element-a8.value k hk in
+    let e0 = elem_lane_f64_rec known.to_array-a0.result 0 known.element-a0.value known.element-a0.is ∙ ap (λ xs. lane_f64 xs 0) known.to_array-a0.ensures.value in
+    let e1 = elem_lane_f64_rec known.to_array-a1.result 0 known.element-a1.value known.element-a1.is ∙ ap (λ xs. lane_f64 xs 0) known.to_array-a1.ensures.value in
+    let e2 = elem_lane_f64_rec known.to_array-a2.result 0 known.element-a2.value known.element-a2.is ∙ ap (λ xs. lane_f64 xs 0) known.to_array-a2.ensures.value in
+    let e3 = elem_lane_f64_rec known.to_array-a3.result 0 known.element-a3.value known.element-a3.is ∙ ap (λ xs. lane_f64 xs 0) known.to_array-a3.ensures.value in
+    let e4 = elem_lane_f64_rec known.to_array-a4.result 0 known.element-a4.value known.element-a4.is ∙ ap (λ xs. lane_f64 xs 0) known.to_array-a4.ensures.value in
+    let e5 = elem_lane_f64_rec known.to_array-a5.result 0 known.element-a5.value known.element-a5.is ∙ ap (λ xs. lane_f64 xs 0) known.to_array-a5.ensures.value in
+    let e6 = elem_lane_f64_rec known.to_array-a6.result 0 known.element-a6.value known.element-a6.is ∙ ap (λ xs. lane_f64 xs 0) known.to_array-a6.ensures.value in
+    let e7 = elem_lane_f64_rec known.to_array-a7.result 0 known.element-a7.value known.element-a7.is ∙ ap (λ xs. lane_f64 xs 0) known.to_array-a7.ensures.value in
+    let e8 = elem_lane_f64_rec known.to_array-a8.result 0 known.element-a8.value known.element-a8.is ∙ ap (λ xs. lane_f64 xs 0) known.to_array-a8.ensures.value in
+    grind_qf (hb4, hb3, hb2, hi1, hl9, e0, e1, e2, e3, e4, e5, e6, e7, e8)
+scatter4_mat9-returns-clause-inside known (suc zero) _ k hk =
+    let idx = (known.args.base_cell + 1) * 9 + k in
+    let hidx : known.o0.result + 9 + k ≡ idx = omega in
+    let hb4 = known.store_mat9-4.ensures.before idx omega in
+    let hb3 = known.store_mat9-3.ensures.before idx omega in
+    let hi2 = ap (lane_f64 known.borrow-store_mat9-2.new) (sym hidx) ∙ known.store_mat9-2.ensures.inside k hk in
+    let hl9 = lane_list9
+        known.element-a0-2.value known.element-a1-2.value known.element-a2-2.value
+        known.element-a3-2.value known.element-a4-2.value known.element-a5-2.value
+        known.element-a6-2.value known.element-a7-2.value known.element-a8-2.value k hk in
+    let e0 = elem_lane_f64_rec known.to_array-a0.result 1 known.element-a0-2.value known.element-a0-2.is ∙ ap (λ xs. lane_f64 xs 1) known.to_array-a0.ensures.value in
+    let e1 = elem_lane_f64_rec known.to_array-a1.result 1 known.element-a1-2.value known.element-a1-2.is ∙ ap (λ xs. lane_f64 xs 1) known.to_array-a1.ensures.value in
+    let e2 = elem_lane_f64_rec known.to_array-a2.result 1 known.element-a2-2.value known.element-a2-2.is ∙ ap (λ xs. lane_f64 xs 1) known.to_array-a2.ensures.value in
+    let e3 = elem_lane_f64_rec known.to_array-a3.result 1 known.element-a3-2.value known.element-a3-2.is ∙ ap (λ xs. lane_f64 xs 1) known.to_array-a3.ensures.value in
+    let e4 = elem_lane_f64_rec known.to_array-a4.result 1 known.element-a4-2.value known.element-a4-2.is ∙ ap (λ xs. lane_f64 xs 1) known.to_array-a4.ensures.value in
+    let e5 = elem_lane_f64_rec known.to_array-a5.result 1 known.element-a5-2.value known.element-a5-2.is ∙ ap (λ xs. lane_f64 xs 1) known.to_array-a5.ensures.value in
+    let e6 = elem_lane_f64_rec known.to_array-a6.result 1 known.element-a6-2.value known.element-a6-2.is ∙ ap (λ xs. lane_f64 xs 1) known.to_array-a6.ensures.value in
+    let e7 = elem_lane_f64_rec known.to_array-a7.result 1 known.element-a7-2.value known.element-a7-2.is ∙ ap (λ xs. lane_f64 xs 1) known.to_array-a7.ensures.value in
+    let e8 = elem_lane_f64_rec known.to_array-a8.result 1 known.element-a8-2.value known.element-a8-2.is ∙ ap (λ xs. lane_f64 xs 1) known.to_array-a8.ensures.value in
+    grind_qf (hb4, hb3, hi2, hl9, e0, e1, e2, e3, e4, e5, e6, e7, e8)
+scatter4_mat9-returns-clause-inside known (suc (suc zero)) _ k hk =
+    let idx = (known.args.base_cell + 2) * 9 + k in
+    let hidx : known.o0.result + 18 + k ≡ idx = omega in
+    let hb4 = known.store_mat9-4.ensures.before idx omega in
+    let hi3 = ap (lane_f64 known.borrow-store_mat9-3.new) (sym hidx) ∙ known.store_mat9-3.ensures.inside k hk in
+    let hl9 = lane_list9
+        known.element-a0-3.value known.element-a1-3.value known.element-a2-3.value
+        known.element-a3-3.value known.element-a4-3.value known.element-a5-3.value
+        known.element-a6-3.value known.element-a7-3.value known.element-a8-3.value k hk in
+    let e0 = elem_lane_f64_rec known.to_array-a0.result 2 known.element-a0-3.value known.element-a0-3.is ∙ ap (λ xs. lane_f64 xs 2) known.to_array-a0.ensures.value in
+    let e1 = elem_lane_f64_rec known.to_array-a1.result 2 known.element-a1-3.value known.element-a1-3.is ∙ ap (λ xs. lane_f64 xs 2) known.to_array-a1.ensures.value in
+    let e2 = elem_lane_f64_rec known.to_array-a2.result 2 known.element-a2-3.value known.element-a2-3.is ∙ ap (λ xs. lane_f64 xs 2) known.to_array-a2.ensures.value in
+    let e3 = elem_lane_f64_rec known.to_array-a3.result 2 known.element-a3-3.value known.element-a3-3.is ∙ ap (λ xs. lane_f64 xs 2) known.to_array-a3.ensures.value in
+    let e4 = elem_lane_f64_rec known.to_array-a4.result 2 known.element-a4-3.value known.element-a4-3.is ∙ ap (λ xs. lane_f64 xs 2) known.to_array-a4.ensures.value in
+    let e5 = elem_lane_f64_rec known.to_array-a5.result 2 known.element-a5-3.value known.element-a5-3.is ∙ ap (λ xs. lane_f64 xs 2) known.to_array-a5.ensures.value in
+    let e6 = elem_lane_f64_rec known.to_array-a6.result 2 known.element-a6-3.value known.element-a6-3.is ∙ ap (λ xs. lane_f64 xs 2) known.to_array-a6.ensures.value in
+    let e7 = elem_lane_f64_rec known.to_array-a7.result 2 known.element-a7-3.value known.element-a7-3.is ∙ ap (λ xs. lane_f64 xs 2) known.to_array-a7.ensures.value in
+    let e8 = elem_lane_f64_rec known.to_array-a8.result 2 known.element-a8-3.value known.element-a8-3.is ∙ ap (λ xs. lane_f64 xs 2) known.to_array-a8.ensures.value in
+    grind_qf (hb4, hi3, hl9, e0, e1, e2, e3, e4, e5, e6, e7, e8)
+scatter4_mat9-returns-clause-inside known (suc (suc (suc zero))) _ k hk =
+    let idx = (known.args.base_cell + 3) * 9 + k in
+    let hidx : known.o0.result + 27 + k ≡ idx = omega in
+    let hi4 = ap (lane_f64 known.borrow-store_mat9-4.new) (sym hidx) ∙ known.store_mat9-4.ensures.inside k hk in
+    let hl9 = lane_list9
+        known.element-a0-4.value known.element-a1-4.value known.element-a2-4.value
+        known.element-a3-4.value known.element-a4-4.value known.element-a5-4.value
+        known.element-a6-4.value known.element-a7-4.value known.element-a8-4.value k hk in
+    let e0 = elem_lane_f64_rec known.to_array-a0.result 3 known.element-a0-4.value known.element-a0-4.is ∙ ap (λ xs. lane_f64 xs 3) known.to_array-a0.ensures.value in
+    let e1 = elem_lane_f64_rec known.to_array-a1.result 3 known.element-a1-4.value known.element-a1-4.is ∙ ap (λ xs. lane_f64 xs 3) known.to_array-a1.ensures.value in
+    let e2 = elem_lane_f64_rec known.to_array-a2.result 3 known.element-a2-4.value known.element-a2-4.is ∙ ap (λ xs. lane_f64 xs 3) known.to_array-a2.ensures.value in
+    let e3 = elem_lane_f64_rec known.to_array-a3.result 3 known.element-a3-4.value known.element-a3-4.is ∙ ap (λ xs. lane_f64 xs 3) known.to_array-a3.ensures.value in
+    let e4 = elem_lane_f64_rec known.to_array-a4.result 3 known.element-a4-4.value known.element-a4-4.is ∙ ap (λ xs. lane_f64 xs 3) known.to_array-a4.ensures.value in
+    let e5 = elem_lane_f64_rec known.to_array-a5.result 3 known.element-a5-4.value known.element-a5-4.is ∙ ap (λ xs. lane_f64 xs 3) known.to_array-a5.ensures.value in
+    let e6 = elem_lane_f64_rec known.to_array-a6.result 3 known.element-a6-4.value known.element-a6-4.is ∙ ap (λ xs. lane_f64 xs 3) known.to_array-a6.ensures.value in
+    let e7 = elem_lane_f64_rec known.to_array-a7.result 3 known.element-a7-4.value known.element-a7-4.is ∙ ap (λ xs. lane_f64 xs 3) known.to_array-a7.ensures.value in
+    let e8 = elem_lane_f64_rec known.to_array-a8.result 3 known.element-a8-4.value known.element-a8-4.is ∙ ap (λ xs. lane_f64 xs 3) known.to_array-a8.ensures.value in
+    grind_qf (hi4, hl9, e0, e1, e2, e3, e4, e5, e6, e7, e8)
+scatter4_mat9-returns-clause-inside known (suc (suc (suc (suc _)))) hl _ _ = absurd omega
+
+pub jac3x3_det_inv_opt-jac_opt_simd-preserved {𝓁} : needs.jac3x3_det_inv_opt-jac_opt_simd-preserved-goal {𝓁}
+jac3x3_det_inv_opt-jac_opt_simd-preserved known =
+    let c0 = known.jac_opt_simd.c in
+    let prev_det = known.jac_opt_simd.invariant.3 in
+    let prev_inv = known.jac_opt_simd.invariant.4 in
+    (omega, omega, omega,
+     (λ c hlt.
+         let s : (c < c0) ⊎ (c0 ≤ c) = omega in
+         elim s [
+           | inl lt_c ↦ ap canonicalize (known.store_f64x4.ensures.before c lt_c) ∙ prev_det c lt_c
+           | inr ge_c ↦
+               let l = c - c0 in
+               let hl : l < 4 = omega in
+               let hc : c0 + l ≡ c = omega only ge_c in
+               let hst = ap (λ x. clane_f64 known.borrow-store_f64x4.new x) (sym hc)
+                   ∙ ap canonicalize (known.store_f64x4.ensures.inside l hl) in
+               let hd = known.det3_f64x4-det.ensures.value l hl in
+               let h0 : c * 9 + 0 ≡ c * 9 = omega in
+               let hm00 = known.gather4_stride9-m00.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 0)) hc ∙ ap (lane_f64 known.args.j_in.now) h0 in
+               let hm01 = known.gather4_stride9-m01.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 1)) hc in
+               let hm02 = known.gather4_stride9-m02.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 2)) hc in
+               let hm10 = known.gather4_stride9-m10.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 3)) hc in
+               let hm11 = known.gather4_stride9-m11.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 4)) hc in
+               let hm12 = known.gather4_stride9-m12.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 5)) hc in
+               let hm20 = known.gather4_stride9-m20.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 6)) hc in
+               let hm21 = known.gather4_stride9-m21.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 7)) hc in
+               let hm22 = known.gather4_stride9-m22.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 8)) hc in
+               grind_qf only (hst, hd, hm00, hm01, hm02, hm10, hm11, hm12, hm20, hm21, hm22)
+         ]),
+     (λ c hlt k hk.
+         let s : (c < c0) ⊎ (c0 ≤ c) = omega in
+         elim s [
+           | inl lt_c ↦
+               ap canonicalize (known.scatter4_mat9.ensures.before (c * 9 + k) omega)
+               ∙ prev_inv c lt_c k hk
+           | inr ge_c ↦
+               let l = c - c0 in
+               let hl : l < 4 = omega in
+               let hc : c0 + l ≡ c = omega only ge_c in
+               inv_cell c l hl hc k hk
+         ]))
+  where
+    inv_cell : (c l : ℕ) (hl : l < 4) (hc : known.jac_opt_simd.c + l ≡ c) (k' : ℕ) (hk' : k' < 9) →
+        clane_f64 known.borrow-scatter4_mat9.new (c * 9 + k') ≡ jac_inv_at known.args.j_in.now c k'
+    inv_cell c l hl hc zero hk' =
+        let hsc = ap (λ x. clane_f64 known.borrow-scatter4_mat9.new (x * 9 + 0)) (sym hc)
+            ∙ ap canonicalize (known.scatter4_mat9.ensures.inside l hl 0 hk') in
+        let hi = known.sub_mul_div_f64x4-i0.ensures.value l hl in
+        let hd = known.det3_f64x4-det.ensures.value l hl in
+        let hdiv = sub_mul_div_canon_det
+            (lane_f64 known.gather4_stride9-m11.result l) (lane_f64 known.gather4_stride9-m22.result l)
+            (lane_f64 known.gather4_stride9-m21.result l) (lane_f64 known.gather4_stride9-m12.result l)
+            (lane_f64 known.det3_f64x4-det.result l) _ hd in
+        let h0 : c * 9 + 0 ≡ c * 9 = omega in
+        let hm00 = known.gather4_stride9-m00.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 0)) hc ∙ ap (lane_f64 known.args.j_in.now) h0 in
+        let hm01 = known.gather4_stride9-m01.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 1)) hc in
+        let hm02 = known.gather4_stride9-m02.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 2)) hc in
+        let hm10 = known.gather4_stride9-m10.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 3)) hc in
+        let hm11 = known.gather4_stride9-m11.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 4)) hc in
+        let hm12 = known.gather4_stride9-m12.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 5)) hc in
+        let hm20 = known.gather4_stride9-m20.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 6)) hc in
+        let hm21 = known.gather4_stride9-m21.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 7)) hc in
+        let hm22 = known.gather4_stride9-m22.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 8)) hc in
+        grind_qf only (hsc, hi, hdiv, hm00, hm01, hm02, hm10, hm11, hm12, hm20, hm21, hm22)
+    inv_cell c l hl hc (suc zero) hk' =
+        let hsc = ap (λ x. clane_f64 known.borrow-scatter4_mat9.new (x * 9 + 1)) (sym hc)
+            ∙ ap canonicalize (known.scatter4_mat9.ensures.inside l hl 1 hk') in
+        let hi = known.sub_mul_div_f64x4-i1.ensures.value l hl in
+        let hd = known.det3_f64x4-det.ensures.value l hl in
+        let hdiv = sub_mul_div_canon_det
+            (lane_f64 known.gather4_stride9-m21.result l) (lane_f64 known.gather4_stride9-m02.result l)
+            (lane_f64 known.gather4_stride9-m01.result l) (lane_f64 known.gather4_stride9-m22.result l)
+            (lane_f64 known.det3_f64x4-det.result l) _ hd in
+        let h0 : c * 9 + 0 ≡ c * 9 = omega in
+        let hm00 = known.gather4_stride9-m00.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 0)) hc ∙ ap (lane_f64 known.args.j_in.now) h0 in
+        let hm01 = known.gather4_stride9-m01.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 1)) hc in
+        let hm02 = known.gather4_stride9-m02.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 2)) hc in
+        let hm10 = known.gather4_stride9-m10.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 3)) hc in
+        let hm11 = known.gather4_stride9-m11.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 4)) hc in
+        let hm12 = known.gather4_stride9-m12.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 5)) hc in
+        let hm20 = known.gather4_stride9-m20.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 6)) hc in
+        let hm21 = known.gather4_stride9-m21.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 7)) hc in
+        let hm22 = known.gather4_stride9-m22.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 8)) hc in
+        grind_qf only (hsc, hi, hdiv, hm00, hm01, hm02, hm10, hm11, hm12, hm20, hm21, hm22)
+    inv_cell c l hl hc (suc (suc zero)) hk' =
+        let hsc = ap (λ x. clane_f64 known.borrow-scatter4_mat9.new (x * 9 + 2)) (sym hc)
+            ∙ ap canonicalize (known.scatter4_mat9.ensures.inside l hl 2 hk') in
+        let hi = known.sub_mul_div_f64x4-i2.ensures.value l hl in
+        let hd = known.det3_f64x4-det.ensures.value l hl in
+        let hdiv = sub_mul_div_canon_det
+            (lane_f64 known.gather4_stride9-m01.result l) (lane_f64 known.gather4_stride9-m12.result l)
+            (lane_f64 known.gather4_stride9-m11.result l) (lane_f64 known.gather4_stride9-m02.result l)
+            (lane_f64 known.det3_f64x4-det.result l) _ hd in
+        let h0 : c * 9 + 0 ≡ c * 9 = omega in
+        let hm00 = known.gather4_stride9-m00.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 0)) hc ∙ ap (lane_f64 known.args.j_in.now) h0 in
+        let hm01 = known.gather4_stride9-m01.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 1)) hc in
+        let hm02 = known.gather4_stride9-m02.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 2)) hc in
+        let hm10 = known.gather4_stride9-m10.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 3)) hc in
+        let hm11 = known.gather4_stride9-m11.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 4)) hc in
+        let hm12 = known.gather4_stride9-m12.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 5)) hc in
+        let hm20 = known.gather4_stride9-m20.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 6)) hc in
+        let hm21 = known.gather4_stride9-m21.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 7)) hc in
+        let hm22 = known.gather4_stride9-m22.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 8)) hc in
+        grind_qf only (hsc, hi, hdiv, hm00, hm01, hm02, hm10, hm11, hm12, hm20, hm21, hm22)
+    inv_cell c l hl hc (suc (suc (suc zero))) hk' =
+        let hsc = ap (λ x. clane_f64 known.borrow-scatter4_mat9.new (x * 9 + 3)) (sym hc)
+            ∙ ap canonicalize (known.scatter4_mat9.ensures.inside l hl 3 hk') in
+        let hi = known.neg_mul_add_div_f64x4-i3.ensures.value l hl in
+        let hd = known.det3_f64x4-det.ensures.value l hl in
+        let hdiv = neg_mul_add_div_canon_det
+            (lane_f64 known.gather4_stride9-m10.result l) (lane_f64 known.gather4_stride9-m22.result l)
+            (lane_f64 known.gather4_stride9-m20.result l) (lane_f64 known.gather4_stride9-m12.result l)
+            (lane_f64 known.det3_f64x4-det.result l) _ hd in
+        let h0 : c * 9 + 0 ≡ c * 9 = omega in
+        let hm00 = known.gather4_stride9-m00.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 0)) hc ∙ ap (lane_f64 known.args.j_in.now) h0 in
+        let hm01 = known.gather4_stride9-m01.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 1)) hc in
+        let hm02 = known.gather4_stride9-m02.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 2)) hc in
+        let hm10 = known.gather4_stride9-m10.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 3)) hc in
+        let hm11 = known.gather4_stride9-m11.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 4)) hc in
+        let hm12 = known.gather4_stride9-m12.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 5)) hc in
+        let hm20 = known.gather4_stride9-m20.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 6)) hc in
+        let hm21 = known.gather4_stride9-m21.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 7)) hc in
+        let hm22 = known.gather4_stride9-m22.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 8)) hc in
+        grind_qf only (hsc, hi, hdiv, hm00, hm01, hm02, hm10, hm11, hm12, hm20, hm21, hm22)
+    inv_cell c l hl hc (suc (suc (suc (suc zero)))) hk' =
+        let hsc = ap (λ x. clane_f64 known.borrow-scatter4_mat9.new (x * 9 + 4)) (sym hc)
+            ∙ ap canonicalize (known.scatter4_mat9.ensures.inside l hl 4 hk') in
+        let hi = known.sub_mul_div_f64x4-i4.ensures.value l hl in
+        let hd = known.det3_f64x4-det.ensures.value l hl in
+        let hdiv = sub_mul_div_canon_det
+            (lane_f64 known.gather4_stride9-m00.result l) (lane_f64 known.gather4_stride9-m22.result l)
+            (lane_f64 known.gather4_stride9-m20.result l) (lane_f64 known.gather4_stride9-m02.result l)
+            (lane_f64 known.det3_f64x4-det.result l) _ hd in
+        let h0 : c * 9 + 0 ≡ c * 9 = omega in
+        let hm00 = known.gather4_stride9-m00.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 0)) hc ∙ ap (lane_f64 known.args.j_in.now) h0 in
+        let hm01 = known.gather4_stride9-m01.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 1)) hc in
+        let hm02 = known.gather4_stride9-m02.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 2)) hc in
+        let hm10 = known.gather4_stride9-m10.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 3)) hc in
+        let hm11 = known.gather4_stride9-m11.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 4)) hc in
+        let hm12 = known.gather4_stride9-m12.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 5)) hc in
+        let hm20 = known.gather4_stride9-m20.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 6)) hc in
+        let hm21 = known.gather4_stride9-m21.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 7)) hc in
+        let hm22 = known.gather4_stride9-m22.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 8)) hc in
+        grind_qf only (hsc, hi, hdiv, hm00, hm01, hm02, hm10, hm11, hm12, hm20, hm21, hm22)
+    inv_cell c l hl hc (suc (suc (suc (suc (suc zero))))) hk' =
+        let hsc = ap (λ x. clane_f64 known.borrow-scatter4_mat9.new (x * 9 + 5)) (sym hc)
+            ∙ ap canonicalize (known.scatter4_mat9.ensures.inside l hl 5 hk') in
+        let hi = known.neg_mul_add_div_f64x4-i5.ensures.value l hl in
+        let hd = known.det3_f64x4-det.ensures.value l hl in
+        let hdiv = neg_mul_add_div_canon_det
+            (lane_f64 known.gather4_stride9-m00.result l) (lane_f64 known.gather4_stride9-m12.result l)
+            (lane_f64 known.gather4_stride9-m10.result l) (lane_f64 known.gather4_stride9-m02.result l)
+            (lane_f64 known.det3_f64x4-det.result l) _ hd in
+        let h0 : c * 9 + 0 ≡ c * 9 = omega in
+        let hm00 = known.gather4_stride9-m00.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 0)) hc ∙ ap (lane_f64 known.args.j_in.now) h0 in
+        let hm01 = known.gather4_stride9-m01.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 1)) hc in
+        let hm02 = known.gather4_stride9-m02.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 2)) hc in
+        let hm10 = known.gather4_stride9-m10.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 3)) hc in
+        let hm11 = known.gather4_stride9-m11.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 4)) hc in
+        let hm12 = known.gather4_stride9-m12.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 5)) hc in
+        let hm20 = known.gather4_stride9-m20.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 6)) hc in
+        let hm21 = known.gather4_stride9-m21.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 7)) hc in
+        let hm22 = known.gather4_stride9-m22.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 8)) hc in
+        grind_qf only (hsc, hi, hdiv, hm00, hm01, hm02, hm10, hm11, hm12, hm20, hm21, hm22)
+    inv_cell c l hl hc (suc (suc (suc (suc (suc (suc zero)))))) hk' =
+        let hsc = ap (λ x. clane_f64 known.borrow-scatter4_mat9.new (x * 9 + 6)) (sym hc)
+            ∙ ap canonicalize (known.scatter4_mat9.ensures.inside l hl 6 hk') in
+        let hi = known.sub_mul_div_f64x4-i6.ensures.value l hl in
+        let hd = known.det3_f64x4-det.ensures.value l hl in
+        let hdiv = sub_mul_div_canon_det
+            (lane_f64 known.gather4_stride9-m10.result l) (lane_f64 known.gather4_stride9-m21.result l)
+            (lane_f64 known.gather4_stride9-m20.result l) (lane_f64 known.gather4_stride9-m11.result l)
+            (lane_f64 known.det3_f64x4-det.result l) _ hd in
+        let h0 : c * 9 + 0 ≡ c * 9 = omega in
+        let hm00 = known.gather4_stride9-m00.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 0)) hc ∙ ap (lane_f64 known.args.j_in.now) h0 in
+        let hm01 = known.gather4_stride9-m01.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 1)) hc in
+        let hm02 = known.gather4_stride9-m02.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 2)) hc in
+        let hm10 = known.gather4_stride9-m10.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 3)) hc in
+        let hm11 = known.gather4_stride9-m11.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 4)) hc in
+        let hm12 = known.gather4_stride9-m12.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 5)) hc in
+        let hm20 = known.gather4_stride9-m20.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 6)) hc in
+        let hm21 = known.gather4_stride9-m21.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 7)) hc in
+        let hm22 = known.gather4_stride9-m22.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 8)) hc in
+        grind_qf only (hsc, hi, hdiv, hm00, hm01, hm02, hm10, hm11, hm12, hm20, hm21, hm22)
+    inv_cell c l hl hc (suc (suc (suc (suc (suc (suc (suc zero))))))) hk' =
+        let hsc = ap (λ x. clane_f64 known.borrow-scatter4_mat9.new (x * 9 + 7)) (sym hc)
+            ∙ ap canonicalize (known.scatter4_mat9.ensures.inside l hl 7 hk') in
+        let hi = known.neg_mul_add_div_f64x4-i7.ensures.value l hl in
+        let hd = known.det3_f64x4-det.ensures.value l hl in
+        let hdiv = neg_mul_add_div_canon_det
+            (lane_f64 known.gather4_stride9-m00.result l) (lane_f64 known.gather4_stride9-m21.result l)
+            (lane_f64 known.gather4_stride9-m20.result l) (lane_f64 known.gather4_stride9-m01.result l)
+            (lane_f64 known.det3_f64x4-det.result l) _ hd in
+        let h0 : c * 9 + 0 ≡ c * 9 = omega in
+        let hm00 = known.gather4_stride9-m00.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 0)) hc ∙ ap (lane_f64 known.args.j_in.now) h0 in
+        let hm01 = known.gather4_stride9-m01.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 1)) hc in
+        let hm02 = known.gather4_stride9-m02.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 2)) hc in
+        let hm10 = known.gather4_stride9-m10.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 3)) hc in
+        let hm11 = known.gather4_stride9-m11.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 4)) hc in
+        let hm12 = known.gather4_stride9-m12.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 5)) hc in
+        let hm20 = known.gather4_stride9-m20.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 6)) hc in
+        let hm21 = known.gather4_stride9-m21.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 7)) hc in
+        let hm22 = known.gather4_stride9-m22.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 8)) hc in
+        grind_qf only (hsc, hi, hdiv, hm00, hm01, hm02, hm10, hm11, hm12, hm20, hm21, hm22)
+    inv_cell c l hl hc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) hk' =
+        let hsc = ap (λ x. clane_f64 known.borrow-scatter4_mat9.new (x * 9 + 8)) (sym hc)
+            ∙ ap canonicalize (known.scatter4_mat9.ensures.inside l hl 8 hk') in
+        let hi = known.sub_mul_div_f64x4-i8.ensures.value l hl in
+        let hd = known.det3_f64x4-det.ensures.value l hl in
+        let hdiv = sub_mul_div_canon_det
+            (lane_f64 known.gather4_stride9-m00.result l) (lane_f64 known.gather4_stride9-m11.result l)
+            (lane_f64 known.gather4_stride9-m10.result l) (lane_f64 known.gather4_stride9-m01.result l)
+            (lane_f64 known.det3_f64x4-det.result l) _ hd in
+        let h0 : c * 9 + 0 ≡ c * 9 = omega in
+        let hm00 = known.gather4_stride9-m00.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 0)) hc ∙ ap (lane_f64 known.args.j_in.now) h0 in
+        let hm01 = known.gather4_stride9-m01.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 1)) hc in
+        let hm02 = known.gather4_stride9-m02.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 2)) hc in
+        let hm10 = known.gather4_stride9-m10.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 3)) hc in
+        let hm11 = known.gather4_stride9-m11.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 4)) hc in
+        let hm12 = known.gather4_stride9-m12.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 5)) hc in
+        let hm20 = known.gather4_stride9-m20.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 6)) hc in
+        let hm21 = known.gather4_stride9-m21.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 7)) hc in
+        let hm22 = known.gather4_stride9-m22.ensures.value l hl ∙ ap (λ x. lane_f64 known.args.j_in.now (x * 9 + 8)) hc in
+        grind_qf only (hsc, hi, hdiv, hm00, hm01, hm02, hm10, hm11, hm12, hm20, hm21, hm22)
+    inv_cell _ _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc _))))))))) hk' = absurd omega
+
+pub jac3x3_det_inv_opt-jac_opt_tail-preserved {𝓁} : needs.jac3x3_det_inv_opt-jac_opt_tail-preserved-goal {𝓁}
+jac3x3_det_inv_opt-jac_opt_tail-preserved known =
+    let cell = known.jac_opt_tail.c in
+    let prev_det = known.jac_opt_tail.invariant.3 in
+    let prev_inv = known.jac_opt_tail.invariant.4 in
+    (omega, omega, omega,
+     (λ c hlt.
+         let s : (c < cell) ⊎ (c ≡ cell) = omega in
+         elim s [
+           | inl lt_c ↦ ap canonicalize (known.jac3x3_one.ensures.det_before c lt_c) ∙ prev_det c lt_c
+           | inr eq_c ↦
+               ap (λ x. clane_f64 known.borrow-jac3x3_one-2.new x) eq_c
+               ∙ known.jac3x3_one.ensures.det_at
+               ∙ ap (jac_det_at known.args.j_in.now) (sym eq_c)
+         ]),
+     (λ c hlt k hk.
+         let s : (c < cell) ⊎ (c ≡ cell) = omega in
+         elim s [
+           | inl lt_c ↦
+               ap canonicalize (known.jac3x3_one.ensures.inv_before (c * 9 + k) omega)
+               ∙ prev_inv c lt_c k hk
+           | inr eq_c ↦
+               ap (λ x. clane_f64 known.borrow-jac3x3_one.new (x * 9 + k)) eq_c
+               ∙ known.jac3x3_one.ensures.inv_at k hk
+               ∙ ap (λ x. jac_inv_at known.args.j_in.now x k) (sym eq_c)
+         ]))
+
+pub axpby_f64x4-returns {𝓁} : needs.axpby_f64x4-returns-goal {𝓁}
+axpby_f64x4-returns known l lt =
+    let pax = mul binary64 (lane_f64 known.args.va l) (lane_f64 known.args.vx l) in
+    let pby = mul binary64 (lane_f64 known.args.vb l) (lane_f64 known.args.vy l) in
+    let hax : clane_f64 known.mul.result l ≡ canonicalize pax =
+        sym (canon-idem (lane_f64 known.mul.result l)) ∙ ap canonicalize (
+            simd_mul64_cc known.args.va known.args.vx known.mul.result l known.mul.ensures.value omega omega
+            ∙ mul-canon-l binary64 (lane_f64 known.args.va l) (clane_f64 known.args.vx l)
+            ∙ mul-canon-r binary64 (lane_f64 known.args.va l) (lane_f64 known.args.vx l)) in
+    let hby : clane_f64 known.mul-2.result l ≡ canonicalize pby =
+        sym (canon-idem (lane_f64 known.mul-2.result l)) ∙ ap canonicalize (
+            simd_mul64_cc known.args.vb known.args.vy known.mul-2.result l known.mul-2.ensures.value omega omega
+            ∙ mul-canon-l binary64 (lane_f64 known.args.vb l) (clane_f64 known.args.vy l)
+            ∙ mul-canon-r binary64 (lane_f64 known.args.vb l) (lane_f64 known.args.vy l)) in
+    simd_add64_cc known.mul.result known.mul-2.result known.add.result l known.add.ensures.value omega omega
+    ∙ ap (λ a. add binary64 a (clane_f64 known.mul-2.result l)) hax
+    ∙ ap (λ b. add binary64 (canonicalize pax) b) hby
+    ∙ add-canon-l binary64 pax (canonicalize pby)
+    ∙ add-canon-r binary64 pax pby
+
+pub mv_update_opt-mvu_opt_main-preserved {𝓁} : needs.mv_update_opt-mvu_opt_main-preserved-goal {𝓁}
+mv_update_opt-mvu_opt_main-preserved known =
+    let i = known.mvu_opt_main.i in
+    let prev_done = known.mvu_opt_main.invariant.2 in
+    let prev_rest = known.mvu_opt_main.invariant.3 in
+    (omega, omega,
+     (λ k hlt.
+         let c : (k < i) ⊎ (i ≤ k) = omega in
+         elim c [
+           | inl lt_i ↦ ap canonicalize (known.store_f64x4.ensures.before k lt_i) ∙ prev_done k lt_i
+           | inr ge_i ↦
+               let l = k - i in
+               let hl : l < 4 = omega in
+               let hk : i + l ≡ k = omega only ge_i in
+               let hst = ap (λ idx. clane_f64 known.borrow-store_f64x4.new idx) (sym hk)
+                   ∙ ap canonicalize (known.store_f64x4.ensures.inside l hl) in
+               let hm = known.axpby_f64x4.ensures.value l hl in
+               let hva : lane_f64 known.splat-va.result l ≡ known.args.alpha =
+                   ap (λ xs. lane_f64 xs l) known.splat-va.ensures.value
+                   ∙ get_or_replicate 4 known.args.alpha canonical_nan l hl in
+               let hvb : lane_f64 known.splat-vb.result l ≡ known.args.beta =
+                   ap (λ xs. lane_f64 xs l) known.splat-vb.ensures.value
+                   ∙ get_or_replicate 4 known.args.beta canonical_nan l hl in
+               let hvx = known.load_f64x4-vx.ensures.value l hl ∙ ap (lane_f64 known.args.x.now) hk in
+               let hvy = known.load_f64x4-vy.ensures.value l hl
+                   ∙ ap (lane_f64 known.mvu_opt_main.y) hk
+                   ∙ prev_rest k ge_i omega in
+               grind_qf only (hst, hm, hva, hvb, hvx, hvy)
+         ]),
+     (λ k hge hlt.
+         known.store_f64x4.ensures.after k omega ∙ prev_rest k omega hlt))
+
+-- ============================================================================
+-- Tpetra MultiVector dot proofs
+-- ============================================================================
+
+canon_zero64 : canonicalize zero64 ≡ zero64
+canon_zero64 = grind
+
+pub dot_step_f64x4-returns {𝓁} : needs.dot_step_f64x4-returns-goal {𝓁}
+dot_step_f64x4-returns known l lt =
+    let hp = simd_mul64 known.args.vx known.args.vy known.mul-p.result l known.mul-p.ensures.value omega omega in
+    let ha = simd_add64_cc known.args.acc known.mul-p.result known.add.result l known.add.ensures.value omega omega in
+    grind_qf only (hp, ha)
+
+pub hsum_f64x4-returns {𝓁} : needs.hsum_f64x4-returns-goal {𝓁}
+hsum_f64x4-returns known =
+    let hs0 = simd_add64_cc known.args.v0 known.args.v1 known.add-vsum.result 0 known.add-vsum.ensures.value omega omega in
+    let hs1 = simd_add64_cc known.args.v0 known.args.v1 known.add-vsum.result 1 known.add-vsum.ensures.value omega omega in
+    let hs2 = simd_add64_cc known.args.v0 known.args.v1 known.add-vsum.result 2 known.add-vsum.ensures.value omega omega in
+    let hs3 = simd_add64_cc known.args.v0 known.args.v1 known.add-vsum.result 3 known.add-vsum.ensures.value omega omega in
+    let e0 = elem_lane_f64_rec known.to_array-lanes.result 0 known.element-lanes.value known.element-lanes.is
+        ∙ ap (λ xs. lane_f64 xs 0) known.to_array-lanes.ensures.value in
+    let e1 = elem_lane_f64_rec known.to_array-lanes.result 1 known.element-lanes-2.value known.element-lanes-2.is
+        ∙ ap (λ xs. lane_f64 xs 1) known.to_array-lanes.ensures.value in
+    let e2 = elem_lane_f64_rec known.to_array-lanes.result 2 known.element-lanes-3.value known.element-lanes-3.is
+        ∙ ap (λ xs. lane_f64 xs 2) known.to_array-lanes.ensures.value in
+    let e3 = elem_lane_f64_rec known.to_array-lanes.result 3 known.element-lanes-4.value known.element-lanes-4.is
+        ∙ ap (λ xs. lane_f64 xs 3) known.to_array-lanes.ensures.value in
+    let hc01 = known.add64.ensures.value
+        ∙ sym (add-canon-l binary64 known.element-lanes.value known.element-lanes-2.value)
+        ∙ sym (add-canon-r binary64 (canonicalize known.element-lanes.value) known.element-lanes-2.value) in
+    let hc23 = known.add64-2.ensures.value
+        ∙ sym (add-canon-l binary64 known.element-lanes-3.value known.element-lanes-4.value)
+        ∙ sym (add-canon-r binary64 (canonicalize known.element-lanes-3.value) known.element-lanes-4.value) in
+    let hc = known.add64-3.ensures.value
+        ∙ sym (add-canon-l binary64 known.add64.result known.add64-2.result)
+        ∙ sym (add-canon-r binary64 (canonicalize known.add64.result) known.add64-2.result) in
+    grind_qf only (hs0, hs1, hs2, hs3, e0, e1, e2, e3, hc01, hc23, hc)
+
+pub mv_dot_base-mvd_row_base-init {𝓁} : needs.mv_dot_base-mvd_row_base-init-goal {𝓁}
+unfolding dot_stride_acc
+mv_dot_base-mvd_row_base-init known = (omega, canon_zero64)
+
+pub mv_dot_base-mvd_row_base-preserved {𝓁} : needs.mv_dot_base-mvd_row_base-preserved-goal {𝓁}
+unfolding dot_stride_acc
+mv_dot_base-mvd_row_base-preserved known =
+    let i = known.mvd_row_base.i in
+    let col = known.mvd_col_base.col in
+    let hi : known.i.result ≡ suc i = omega in
+    let hx = elem_lane_f64_rec known.args.x.now (col + i) known.element-x.value known.element-x.is in
+    let hy = elem_lane_f64_rec known.args.y.now (col + i) known.element-y.value known.element-y.is in
+    let hidx : col + i ≡ col + i * 1 = omega in
+    let hacc = known.mvd_row_base.invariant.1 in
+    let hadd = known.add64-acc.ensures.value
+        ∙ sym (add-canon-l binary64 known.mvd_row_base.acc known.mul64.result)
+        ∙ sym (add-canon-r binary64 (canonicalize known.mvd_row_base.acc) known.mul64.result) in
+    (omega,
+     hadd
+     ∙ ap (λ a. add binary64 a (canonicalize known.mul64.result)) hacc
+     ∙ ap (λ b. add binary64 (dot_stride_acc zero64 known.args.x.now known.args.y.now col 1 i) b)
+          known.mul64.ensures.value
+     ∙ ap (λ vx. add binary64 (dot_stride_acc zero64 known.args.x.now known.args.y.now col 1 i)
+                     (mul binary64 vx known.element-y.value))
+          (hx ∙ ap (lane_f64 known.args.x.now) hidx)
+     ∙ ap (λ vy. add binary64 (dot_stride_acc zero64 known.args.x.now known.args.y.now col 1 i)
+                     (mul binary64 (lane_f64 known.args.x.now (col + i * 1)) vy))
+          (hy ∙ ap (lane_f64 known.args.y.now) hidx)
+     ∙ ap (dot_stride_acc zero64 known.args.x.now known.args.y.now col 1) (sym hi))
+
+pub mv_dot_opt-mvd_row_simd8-init {𝓁} : needs.mv_dot_opt-mvd_row_simd8-init-goal {𝓁}
+unfolding dot_stride_acc
+mv_dot_opt-mvd_row_simd8-init known =
+    let h0 : 0 / 8 ≡ 0 = refl in
+    (omega, refl,
+     (λ l hl.
+         ap (λ xs. clane_f64 xs l) known.splat-vacc0.ensures.value
+         ∙ ap canonicalize (get_or_replicate 4 zero64 canonical_nan l hl)
+         ∙ canon_zero64),
+     (λ l hl.
+         ap (λ xs. clane_f64 xs l) known.splat-vacc1.ensures.value
+         ∙ ap canonicalize (get_or_replicate 4 zero64 canonical_nan l hl)
+         ∙ canon_zero64))
+
+pub mv_dot_opt-mvd_row_simd8-preserved {𝓁} : needs.mv_dot_opt-mvd_row_simd8-preserved-goal {𝓁}
+unfolding dot_stride_acc
+mv_dot_opt-mvd_row_simd8-preserved known =
+    let i = known.mvd_row_simd8.i in
+    let col = known.mvd_col_opt.col in
+    let t = i / 8 in
+    let hmul : i ≡ 8 * t = known.mvd_row_simd8.invariant.1 in
+    let hnext : known.i.result ≡ 8 * suc t = omega only (known.i.is, hmul) in
+    let hdiv : known.i.result / 8 ≡ suc t = div-eq_of_eq-mul_right omega hnext in
+    let hmul_next : known.i.result ≡ 8 * (known.i.result / 8) = hnext ∙ ap (λ k. 8 * k) (sym hdiv) in
+    (omega, hmul_next,
+     (λ l hl.
+         let hidx : col + i + l ≡ col + l + t * 8 = omega only hmul in
+         let hs = known.dot_step_f64x4-vacc0.ensures.value l hl in
+         let hprev = known.mvd_row_simd8.invariant.2 l hl in
+         let hx = known.load_f64x4.ensures.value l hl ∙ ap (lane_f64 known.args.x.now) hidx in
+         let hy = known.load_f64x4-then-col-total.ensures.value l hl ∙ ap (lane_f64 known.args.y.now) hidx in
+         hs
+         ∙ ap (λ a. dot_step_spec a (lane_f64 known.load_f64x4.result l) (lane_f64 known.load_f64x4-then-col-total.result l)) hprev
+         ∙ ap (λ vx. dot_step_spec (dot_stride_acc zero64 known.args.x.now known.args.y.now (col + l) 8 t) vx (lane_f64 known.load_f64x4-then-col-total.result l)) hx
+         ∙ ap (λ vy. dot_step_spec (dot_stride_acc zero64 known.args.x.now known.args.y.now (col + l) 8 t) (lane_f64 known.args.x.now (col + l + t * 8)) vy) hy
+         ∙ ap (dot_stride_acc zero64 known.args.x.now known.args.y.now (col + l) 8) (sym hdiv)),
+     (λ l hl.
+         let hidx : col + i + 4 + l ≡ col + 4 + l + t * 8 = omega only hmul in
+         let hs = known.dot_step_f64x4-vacc1.ensures.value l hl in
+         let hprev = known.mvd_row_simd8.invariant.3 l hl in
+         let hx = known.load_f64x4-then-col-total-2.ensures.value l hl ∙ ap (lane_f64 known.args.x.now) hidx in
+         let hy = known.load_f64x4-then-col-total-3.ensures.value l hl ∙ ap (lane_f64 known.args.y.now) hidx in
+         hs
+         ∙ ap (λ a. dot_step_spec a (lane_f64 known.load_f64x4-then-col-total-2.result l) (lane_f64 known.load_f64x4-then-col-total-3.result l)) hprev
+         ∙ ap (λ vx. dot_step_spec (dot_stride_acc zero64 known.args.x.now known.args.y.now (col + 4 + l) 8 t) vx (lane_f64 known.load_f64x4-then-col-total-3.result l)) hx
+         ∙ ap (λ vy. dot_step_spec (dot_stride_acc zero64 known.args.x.now known.args.y.now (col + 4 + l) 8 t) (lane_f64 known.args.x.now (col + 4 + l + t * 8)) vy) hy
+         ∙ ap (dot_stride_acc zero64 known.args.x.now known.args.y.now (col + 4 + l) 8) (sym hdiv)))
+
+pub mv_dot_opt-mvd_row_tail-init {𝓁} : needs.mv_dot_opt-mvd_row_tail-init-goal {𝓁}
+unfolding dot_stride_acc
+mv_dot_opt-mvd_row_tail-init known =
+    let i = known.mvd_row_simd8.i in
+    let n = known.args.n in
+    let col = known.mvd_col_opt.col in
+    let t = i / 8 in
+    let hmul : i ≡ 8 * t = known.mvd_row_simd8.invariant.1 in
+    let hle : t * 8 ≤ n = omega only (known.mvd_row_simd8.invariant.0, hmul) in
+    let hlt : n < (t + 1) * 8 = omega only (known.mvd_row_simd8-test.is, hmul) in
+    let hq : n / 8 ≡ t = div-eq_of_lt-le 8 hle hlt in
+    let hi : i ≡ 8 * (n / 8) = hmul ∙ ap (λ k. 8 * k) (sym hq) in
+    let hsub : i - 8 * (n / 8) ≡ 0 = omega only hi in
+    let hv00 = known.mvd_row_simd8.invariant.2 0 omega ∙ ap (dot_stride_acc zero64 known.args.x.now known.args.y.now (col + 0) 8) (sym hq) in
+    let hv01 = known.mvd_row_simd8.invariant.2 1 omega ∙ ap (dot_stride_acc zero64 known.args.x.now known.args.y.now (col + 1) 8) (sym hq) in
+    let hv02 = known.mvd_row_simd8.invariant.2 2 omega ∙ ap (dot_stride_acc zero64 known.args.x.now known.args.y.now (col + 2) 8) (sym hq) in
+    let hv03 = known.mvd_row_simd8.invariant.2 3 omega ∙ ap (dot_stride_acc zero64 known.args.x.now known.args.y.now (col + 3) 8) (sym hq) in
+    let hv10 = known.mvd_row_simd8.invariant.3 0 omega ∙ ap (dot_stride_acc zero64 known.args.x.now known.args.y.now (col + 4 + 0) 8) (sym hq) in
+    let hv11 = known.mvd_row_simd8.invariant.3 1 omega ∙ ap (dot_stride_acc zero64 known.args.x.now known.args.y.now (col + 4 + 1) 8) (sym hq) in
+    let hv12 = known.mvd_row_simd8.invariant.3 2 omega ∙ ap (dot_stride_acc zero64 known.args.x.now known.args.y.now (col + 4 + 2) 8) (sym hq) in
+    let hv13 = known.mvd_row_simd8.invariant.3 3 omega ∙ ap (dot_stride_acc zero64 known.args.x.now known.args.y.now (col + 4 + 3) 8) (sym hq) in
+    let hh = known.hsum_f64x4-acc.ensures.value in
+    let hsum_eq : canonicalize known.hsum_f64x4-acc.result ≡ mv_dot_opt_hsum known.args.x.now known.args.y.now col (n / 8) =
+        grind_qf only (hh, hv00, hv01, hv02, hv03, hv10, hv11, hv12, hv13) in
+    (omega only hi, omega,
+     hsum_eq ∙ ap (dot_stride_acc (mv_dot_opt_hsum known.args.x.now known.args.y.now col (n / 8))
+                      known.args.x.now known.args.y.now (col + 8 * (n / 8)) 1) (sym hsub))
+
+pub mv_dot_opt-mvd_row_tail-preserved {𝓁} : needs.mv_dot_opt-mvd_row_tail-preserved-goal {𝓁}
+unfolding dot_stride_acc
+mv_dot_opt-mvd_row_tail-preserved known =
+    let i = known.mvd_row_tail.i in
+    let n = known.args.n in
+    let col = known.mvd_col_opt.col in
+    let base = 8 * (n / 8) in
+    let hge : base ≤ i = known.mvd_row_tail.invariant.0 in
+    let hstep : known.i.result - base ≡ suc (i - base) = omega only (known.i.is, hge) in
+    let hidx : col + i ≡ col + base + (i - base) * 1 = omega only hge in
+    let hx = elem_lane_f64_rec known.args.x.now (col + i) known.element-x.value known.element-x.is in
+    let hy = elem_lane_f64_rec known.args.y.now (col + i) known.element-y.value known.element-y.is in
+    let hacc = known.mvd_row_tail.invariant.2 in
+    let hadd = known.add64-acc.ensures.value
+        ∙ sym (add-canon-l binary64 known.mvd_row_tail.acc known.mul64.result)
+        ∙ sym (add-canon-r binary64 (canonicalize known.mvd_row_tail.acc) known.mul64.result) in
+    let init = mv_dot_opt_hsum known.args.x.now known.args.y.now col (n / 8) in
+    (omega only (known.i.is, hge), omega,
+     hadd
+     ∙ ap (λ a. add binary64 a (canonicalize known.mul64.result)) hacc
+     ∙ ap (λ b. add binary64 (dot_stride_acc init known.args.x.now known.args.y.now (col + base) 1 (i - base)) b)
+          known.mul64.ensures.value
+     ∙ ap (λ vx. add binary64 (dot_stride_acc init known.args.x.now known.args.y.now (col + base) 1 (i - base))
+                     (mul binary64 vx known.element-y.value))
+          (hx ∙ ap (lane_f64 known.args.x.now) hidx)
+     ∙ ap (λ vy. add binary64 (dot_stride_acc init known.args.x.now known.args.y.now (col + base) 1 (i - base))
+                     (mul binary64 (lane_f64 known.args.x.now (col + base + (i - base) * 1)) vy))
+          (hy ∙ ap (lane_f64 known.args.y.now) hidx)
+     ∙ ap (dot_stride_acc init known.args.x.now known.args.y.now (col + base) 1) (sym hstep))
