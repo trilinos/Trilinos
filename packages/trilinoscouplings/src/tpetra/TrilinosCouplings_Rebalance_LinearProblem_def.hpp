@@ -68,45 +68,53 @@ Rebalance_LinearProblem<Scalar, LocalOrdinal, GlobalOrdinal, Node>::operator()( 
   Teuchos::RCP<mv_t>       origLHS    = origProblem->getLHS();
   Teuchos::RCP<mv_t>       origRHS    = origProblem->getRHS();
 
-  // ****************************************************************
-  // Instantiate a partitioning problem and solve it.
-  // ****************************************************************
-  using GraphAdapter_t = Zoltan2::XpetraCrsGraphAdapter<cg_t>;
-  GraphAdapter_t graphAdapter(origGraph);
-  Zoltan2::PartitioningProblem<GraphAdapter_t> partitioningProblem(&graphAdapter, paramListForZoltan2PartitioningProblem_.get());
-  partitioningProblem.solve();
+  // Determine whether this linear problem is trivial before sending it to Zoltan2
+  auto numGlobalRows = origMatrix->getGlobalNumRows();   
+  if ( numGlobalRows > 1 ) {
 
-  // Build importer
-  {
-    Teuchos::ArrayRCP<GlobalOrdinal> importList;
-    Zoltan2::getImportList<GraphAdapter_t, GraphAdapter_t>(partitioningProblem.getSolution(), &graphAdapter, importList);
-    // source map
-    auto smap = origGraph->getRowMap();
-    // target map
-    auto tmap = rcp(new map_t(smap->getGlobalNumElements(), importList(), smap->getIndexBase(), smap->getComm()));
-    // importer
-    importer_ = Teuchos::rcp(new import_t(smap, tmap));
+    // ****************************************************************
+    // Instantiate a partitioning problem and solve it.
+    // ****************************************************************
+    using GraphAdapter_t = Zoltan2::XpetraCrsGraphAdapter<cg_t>;
+    GraphAdapter_t graphAdapter(origGraph);
+    Zoltan2::PartitioningProblem<GraphAdapter_t> partitioningProblem(&graphAdapter, paramListForZoltan2PartitioningProblem_.get());
+    partitioningProblem.solve();
+
+    // Build importer
+    {
+      Teuchos::ArrayRCP<GlobalOrdinal> importList;
+      Zoltan2::getImportList<GraphAdapter_t, GraphAdapter_t>(partitioningProblem.getSolution(), &graphAdapter, importList);
+      // source map
+      auto smap = origGraph->getRowMap();
+      // target map
+      auto tmap = rcp(new map_t(smap->getGlobalNumElements(), importList(), smap->getIndexBase(), smap->getComm()));
+      // importer
+      importer_ = Teuchos::rcp(new import_t(smap, tmap));
+    }
+
+    // ****************************************************************
+    // Rebalance the matrix
+    // ****************************************************************
+    Teuchos::RCP<cm_t> newMatrix;
+    origMatrix->importAndFillComplete(newMatrix, *importer_, importer_->getTargetMap(), importer_->getTargetMap());
+
+    // ****************************************************************
+    // Rebalance the lhs vector
+    // ****************************************************************
+    Teuchos::RCP<mv_t> newLHS = Teuchos::rcp(new mv_t(importer_->getTargetMap(), origLHS->getNumVectors(), false));
+    newLHS->doImport(*origLHS, *importer_, Tpetra::INSERT);
+
+    // ****************************************************************
+    // Rebalance the rhs vector
+    // ****************************************************************
+    Teuchos::RCP<mv_t> newRHS = Teuchos::rcp(new mv_t(importer_->getTargetMap(), origRHS->getNumVectors(), false));
+    newRHS->doImport(*origRHS, *importer_, Tpetra::INSERT);
+
+    this->newObj_ = Teuchos::rcp<lp_t>( new lp_t(newMatrix, newLHS, newRHS) );
   }
-
-  // ****************************************************************
-  // Rebalance the matrix
-  // ****************************************************************
-  Teuchos::RCP<cm_t> newMatrix;
-  origMatrix->importAndFillComplete(newMatrix, *importer_, importer_->getTargetMap(), importer_->getTargetMap());
-
-  // ****************************************************************
-  // Rebalance the lhs vector
-  // ****************************************************************
-  Teuchos::RCP<mv_t> newLHS = Teuchos::rcp(new mv_t(importer_->getTargetMap(), origLHS->getNumVectors(), false));
-  newLHS->doImport(*origLHS, *importer_, Tpetra::INSERT);
-
-  // ****************************************************************
-  // Rebalance the rhs vector
-  // ****************************************************************
-  Teuchos::RCP<mv_t> newRHS = Teuchos::rcp(new mv_t(importer_->getTargetMap(), origRHS->getNumVectors(), false));
-  newRHS->doImport(*origRHS, *importer_, Tpetra::INSERT);
-
-  this->newObj_ = Teuchos::rcp<lp_t>( new lp_t(newMatrix, newLHS, newRHS) );
+  else {
+    this->newObj_ = this->origObj_;
+  }
 
   return this->newObj_;
 }
@@ -120,20 +128,30 @@ void
 Rebalance_LinearProblem<Scalar, LocalOrdinal, GlobalOrdinal, Node>::fwd() {
   using cm_t  = Tpetra::CrsMatrix    <Scalar, LocalOrdinal, GlobalOrdinal, Node>;
 
-  auto origProblem = this->origObj_;
-  auto origMatrix = Teuchos::rcp_dynamic_cast<cm_t>(origProblem->getMatrix(), true);
-  auto origRHS = origProblem->getRHS();
 
-  TEUCHOS_ASSERT(this->isConstructed());
-  auto rebalProblem = this->newObj_;
-  auto rebalMatrix = Teuchos::rcp_dynamic_cast<cm_t>(rebalProblem->getMatrix(), true);
-  auto rebalRHS = rebalProblem->getRHS();
+  if (!Teuchos::is_null(importer_)) {
+    auto origProblem = this->origObj_;
+    auto origMatrix = Teuchos::rcp_dynamic_cast<cm_t>(origProblem->getMatrix(), true);
+    auto origRHS = origProblem->getRHS();
 
-  rebalMatrix->resumeFill();
-  rebalMatrix->doImport(*origMatrix, *importer_, Tpetra::INSERT);
-  rebalMatrix->fillComplete();
+    TEUCHOS_ASSERT(this->isConstructed());
+    auto rebalProblem = this->newObj_;
+    auto rebalMatrix = Teuchos::rcp_dynamic_cast<cm_t>(rebalProblem->getMatrix(), true);
+    auto rebalRHS = rebalProblem->getRHS();
 
-  rebalRHS->doImport(*origRHS, *importer_, Tpetra::INSERT);
+    rebalMatrix->resumeFill();
+    rebalMatrix->doImport(*origMatrix, *importer_, Tpetra::INSERT);
+    rebalMatrix->fillComplete();
+
+    rebalRHS->doImport(*origRHS, *importer_, Tpetra::INSERT);
+  }
+  else {
+    auto newProblem = this->newObj_;
+    auto newMatrix = Teuchos::rcp_dynamic_cast<cm_t>(newProblem->getMatrix(), true);
+    if (newMatrix->isFillActive()) {
+      newMatrix->fillComplete();
+    }
+  }
 }
 
 template <class Scalar,
@@ -142,12 +160,15 @@ template <class Scalar,
           class Node>
 void
 Rebalance_LinearProblem<Scalar, LocalOrdinal, GlobalOrdinal, Node>::rvs() {
-  auto origProblem = this->origObj_;
-  auto origLHS = origProblem->getLHS();
-  TEUCHOS_ASSERT(this->isConstructed());
-  auto rebalProblem = this->newObj_;
-  auto rebalLHS = rebalProblem->getLHS();
-  origLHS->doExport(*rebalLHS, *importer_, Tpetra::INSERT);
+
+  if (!Teuchos::is_null(importer_)) {
+    auto origProblem = this->origObj_;
+    auto origLHS = origProblem->getLHS();
+    TEUCHOS_ASSERT(this->isConstructed());
+    auto rebalProblem = this->newObj_;
+    auto rebalLHS = rebalProblem->getLHS();
+    origLHS->doExport(*rebalLHS, *importer_, Tpetra::INSERT);
+  }
 }
   
 //

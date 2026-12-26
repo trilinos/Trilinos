@@ -139,6 +139,7 @@ public:
     KOKKOS_INLINE_FUNCTION
     int getUnderlyingViewExtent(const int &dim) const
     {
+      if (dataRank_ <= dim) return 1; // Kokkos::View::extent_int() requires dim < rank
       switch (dataRank_)
       {
         case 1: return get_fixed_view<View1>(underlyingView_).extent_int(dim);
@@ -220,7 +221,7 @@ public:
             activeDims_[numActiveDims_] = i;
             numActiveDims_++;
           }
-          variationModulus_[i] = getUnderlyingViewExtent(numActiveDims_);
+          variationModulus_[i] = getUnderlyingViewExtent(numActiveDims_-1);
           INTREPID2_TEST_FOR_EXCEPTION(variationType_[i+1] != BLOCK_PLUS_DIAGONAL, std::invalid_argument, "BLOCK_PLUS_DIAGONAL ranks must be contiguous");
           i++; // skip over the next BLOCK_PLUS_DIAGONAL
           variationModulus_[i] = 1; // trivial modulus (should not ever be used)

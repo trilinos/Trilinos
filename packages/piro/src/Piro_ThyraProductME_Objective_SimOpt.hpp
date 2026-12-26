@@ -497,6 +497,8 @@ public:
     }
   }
 
+  using ROL::Objective_SimOpt<Real>::update;
+
   void update( const ROL::Vector<Real> &u, const ROL::Vector<Real> &z, ROL::UpdateType type, int iter = -1) {
     
     if(verbosityLevel_ >= Teuchos::VERB_HIGH)
@@ -554,10 +556,6 @@ public:
     }
 
     optParams_.set<int>("Optimizer Iteration Number", iter);
-  }
-
-  void update( const ROL::Vector<Real> &, const ROL::Vector<Real> &z, bool, int  = -1 ) {
-    TEUCHOS_TEST_FOR_EXCEPTION(true, std::logic_error, std::endl << "Piro::ThyraProductME_Objective_SimOpt::update:  Deprecated Update function, it should not be called." << std::endl);
   }
 
   //! Observes the last accepted iterate, if it was not observed when it was accepted because of the write interval.

@@ -635,7 +635,8 @@ int makeColMap(Teuchos::RCP<const Tpetra::Map<LO, GO, NT>>& colMap,
   maxGID = minMaxGID.max_val;
   // Now, know the full range of input GIDs.
   // Determine the set of GIDs in the column map using a dense bitset, which corresponds to the range [minGID, maxGID]
-  bitset_t presentGIDs(maxGID - minGID + 1);
+  // With no entries, minGID and maxGID keep the reduction identities and their difference overflows.
+  bitset_t presentGIDs(nentries > 0 ? maxGID - minGID + 1 : 0);
   Kokkos::parallel_for(RangePolicy<exec_space>(0, nentries), GatherPresentEntries<GOView, bitset_t>(minGID, gids, presentGIDs));
   const_bitset_t constPresentGIDs(presentGIDs);
   // Get the set of local and remote GIDs on device

@@ -283,6 +283,8 @@ bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
       useCoordinates_ = true;
     } else if (test_param_2list<std::string>(paramList, *defaultList, "aggregation: drop scheme", "block diagonal distance laplacian")) {
       useCoordinates_ = true;
+    } else if (test_param_2list<std::string>(paramList, *defaultList, "aggregation: drop scheme", "signed classical distance laplacian")) {
+      useCoordinates_ = true;
     }
 
     // Rotations need coordinates
@@ -1617,6 +1619,8 @@ bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
     ParameterList aggParams;
     test_and_set_param_2list<std::string>(paramList, defaultList, "aggregation: classical scheme", aggParams);
     test_and_set_param_2list<std::string>(paramList, defaultList, "aggregation: drop scheme", aggParams);
+    test_and_set_param_2list<std::string>(paramList, defaultList, "filtered matrix: lumping choice", aggParams);
+    test_and_set_param_2list<std::string>(paramList, defaultList, "aggregation: coloring algorithm", aggParams);
     aggFactory->SetParameterList(aggParams);
     aggFactory->SetFactory("FC Splitting", manager.GetFactory("FC Splitting"));
     aggFactory->SetFactory("CoarseMap", manager.GetFactory("CoarseMap"));
@@ -1860,9 +1864,18 @@ bool ParameterListInterpreter<Scalar, LocalOrdinal, GlobalOrdinal, Node>::
       manager.SetFactory("Coordinates", NoFactory::getRCP());
 
     } else {
-      RCP<Factory> coords = rcp(new CoordinatesTransferFactory());
-      coords->SetFactory("Aggregates", manager.GetFactory("Aggregates"));
-      coords->SetFactory("CoarseMap", manager.GetFactory("CoarseMap"));
+      RCP<Factory> coords   = rcp(new CoordinatesTransferFactory());
+      auto coarseMapFactory = manager.GetFactory("CoarseMap");
+      coords->SetFactory("CoarseMap", coarseMapFactory);
+
+      if (!Teuchos::rcp_dynamic_cast<const ClassicalMapFactory>(coarseMapFactory).is_null()) {
+        // coarse coordinates are fine coordinates at C-points
+        coords->SetFactory("FC Splitting", coarseMapFactory);
+        coords->SetParameter("Classical", Teuchos::ParameterEntry(true));
+      } else {
+        // coarse coordinates are averages of fine coordinates over aggregates
+        coords->SetFactory("Aggregates", manager.GetFactory("Aggregates"));
+      }
       manager.SetFactory("Coordinates", coords);
 
       auto RAP = rcp_const_cast<RAPFactory>(rcp_dynamic_cast<const RAPFactory>(manager.GetFactory("A")));

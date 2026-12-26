@@ -98,7 +98,8 @@ class AdelusHandle {
     if (my_first_col < nrhs % nprocs_row) my_rhs++;
 
      // Probe GPU-aware MPI environment variable
-     isMpiGPUAware = probeMpiIsGPUAware(); fprintf(stderr, "Rank %d, Probe ADELUS_USE_GPU_AWARE_MPI env var: %d\n", myrank, isMpiGPUAware);
+     isMpiGPUAware = probeMpiIsGPUAware(); 
+     if (myrank == 0) fprintf(stderr, "Probe ADELUS_USE_GPU_AWARE_MPI env var: %d\n", isMpiGPUAware);
   }
 
   ~AdelusHandle(){}

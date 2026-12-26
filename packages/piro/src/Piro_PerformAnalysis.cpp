@@ -31,10 +31,8 @@
 #ifdef HAVE_PIRO_ROL
 #include "ROL_ThyraVector.hpp"
 #include "ROL_ScaledThyraVector.hpp"
-#include "ROL_Thyra_BoundConstraint.hpp"
 #include "Piro_ThyraProductME_Objective_SimOpt.hpp"
 #include "Piro_ThyraProductME_Constraint_SimOpt.hpp"
-#include "ROL_Algorithm.hpp"
 #include "ROL_TypeB_AlgorithmFactory.hpp"
 #include "ROL_TypeU_AlgorithmFactory.hpp"
 #include "ROL_Reduced_Objective_SimOpt.hpp"

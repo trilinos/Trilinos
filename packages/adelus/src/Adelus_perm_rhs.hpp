@@ -53,19 +53,25 @@ namespace Adelus {
     int nrows_matrix  = ahandle.get_nrows_matrix();
 
     int pivot_row, k_row;
-    ViewVectorType tmpr( "tmpr", RHS.extent(1) );
-    ViewVectorType tmps( "tmps", RHS.extent(1) );
+    int RHS_dim;
+    if constexpr ((int)ZViewType::rank == 1) {
+      RHS_dim = 1;
+    } else if constexpr ((int)ZViewType::rank == 2) {
+      RHS_dim = RHS.extent(1);
+    }
+    ViewVectorType tmpr( "tmpr", RHS_dim );
+    ViewVectorType tmps( "tmps", RHS_dim );
     ViewVectorHostPinnType h_tmpr, h_tmps;
     if (!(ahandle.get_gpuawarempi_behavior()) && isOnDeviceSpace) {
-      h_tmpr = ViewVectorHostPinnType( Kokkos::view_alloc(Kokkos::WithoutInitializing, "h_tmpr"), RHS.extent(1) );
-      h_tmps = ViewVectorHostPinnType( Kokkos::view_alloc(Kokkos::WithoutInitializing, "h_tmps"), RHS.extent(1) );
+      h_tmpr = ViewVectorHostPinnType( Kokkos::view_alloc(Kokkos::WithoutInitializing, "h_tmpr"), RHS_dim );
+      h_tmps = ViewVectorHostPinnType( Kokkos::view_alloc(Kokkos::WithoutInitializing, "h_tmps"), RHS_dim );
     }
 
     MPI_Status msgstatus;
 
     //TODO: try this later
     //MPI_Datatype strided_vec_type;
-    //int strided_vec_nblocks  = RHS.extent(1);
+    //int strided_vec_nblocks  = RHS_dim;
     //int strided_vec_blocklen = 1;
     //int strided_vec_stride   = RHS.extent(0);
     //MPI_Type_vector( strided_vec_nblocks, strided_vec_blocklen, strided_vec_stride,
@@ -91,7 +97,7 @@ namespace Adelus {
             if (myrow == k_row) {
               int curr_lrid = k/nprocs_col;
               int piv_lrid  = pivot_row/nprocs_col;
-              Kokkos::parallel_for(Kokkos::RangePolicy<execution_space>(0,RHS.extent(1)), KOKKOS_LAMBDA (const int i) {
+              Kokkos::parallel_for(Kokkos::RangePolicy<execution_space>(0,RHS_dim), KOKKOS_LAMBDA (const int i) {
                 value_type tmp   = RHS(curr_lrid,i);
                 RHS(curr_lrid,i) = RHS(piv_lrid,i);
                 RHS(piv_lrid,i)  = tmp;
@@ -102,48 +108,48 @@ namespace Adelus {
           else {//pivot row is is a different rank
             if (myrow == k_row) {
               int curr_lrid = k/nprocs_col;
-              Kokkos::parallel_for(Kokkos::RangePolicy<execution_space>(0,RHS.extent(1)), KOKKOS_LAMBDA (const int i) {
+              Kokkos::parallel_for(Kokkos::RangePolicy<execution_space>(0,RHS_dim), KOKKOS_LAMBDA (const int i) {
                 tmps(i) = RHS(curr_lrid,i);
               });
 
               if (!(ahandle.get_gpuawarempi_behavior()) && isOnDeviceSpace) {
                 Kokkos::deep_copy(h_tmps,tmps);
-                MPI_Send(reinterpret_cast<char *>(h_tmps.data()),RHS.extent(1)*sizeof(value_type),MPI_CHAR,pivot_row_pid,2,col_comm);
-                MPI_Recv(reinterpret_cast<char *>(h_tmpr.data()),RHS.extent(1)*sizeof(value_type),MPI_CHAR,pivot_row_pid,3,col_comm,&msgstatus);
+                MPI_Send(reinterpret_cast<char *>(h_tmps.data()),RHS_dim*sizeof(value_type),MPI_CHAR,pivot_row_pid,2,col_comm);
+                MPI_Recv(reinterpret_cast<char *>(h_tmpr.data()),RHS_dim*sizeof(value_type),MPI_CHAR,pivot_row_pid,3,col_comm,&msgstatus);
                 Kokkos::deep_copy(tmpr,h_tmpr);
               }
               else { //GPU-aware MPI
                 Kokkos::fence();
 
-                MPI_Send(reinterpret_cast<char *>(tmps.data()),RHS.extent(1)*sizeof(value_type),MPI_CHAR,pivot_row_pid,2,col_comm);
-                MPI_Recv(reinterpret_cast<char *>(tmpr.data()),RHS.extent(1)*sizeof(value_type),MPI_CHAR,pivot_row_pid,3,col_comm,&msgstatus);
+                MPI_Send(reinterpret_cast<char *>(tmps.data()),RHS_dim*sizeof(value_type),MPI_CHAR,pivot_row_pid,2,col_comm);
+                MPI_Recv(reinterpret_cast<char *>(tmpr.data()),RHS_dim*sizeof(value_type),MPI_CHAR,pivot_row_pid,3,col_comm,&msgstatus);
               }
 
-              Kokkos::parallel_for(Kokkos::RangePolicy<execution_space>(0,RHS.extent(1)), KOKKOS_LAMBDA (const int i) {
+              Kokkos::parallel_for(Kokkos::RangePolicy<execution_space>(0,RHS_dim), KOKKOS_LAMBDA (const int i) {
                 RHS(curr_lrid,i) = tmpr(i);
               });
               Kokkos::fence();
             }
             if (myrow == pivot_row_pid) {
               int piv_lrid = pivot_row/nprocs_col;
-              Kokkos::parallel_for(Kokkos::RangePolicy<execution_space>(0,RHS.extent(1)), KOKKOS_LAMBDA (const int i) {
+              Kokkos::parallel_for(Kokkos::RangePolicy<execution_space>(0,RHS_dim), KOKKOS_LAMBDA (const int i) {
                 tmps(i) = RHS(piv_lrid,i);
               });
 
               if (!(ahandle.get_gpuawarempi_behavior()) && isOnDeviceSpace) {
                 Kokkos::deep_copy(h_tmps,tmps);
-                MPI_Recv(reinterpret_cast<char *>(h_tmpr.data()),RHS.extent(1)*sizeof(value_type),MPI_CHAR,k_row,2,col_comm,&msgstatus);
-                MPI_Send(reinterpret_cast<char *>(h_tmps.data()),RHS.extent(1)*sizeof(value_type),MPI_CHAR,k_row,3,col_comm);
+                MPI_Recv(reinterpret_cast<char *>(h_tmpr.data()),RHS_dim*sizeof(value_type),MPI_CHAR,k_row,2,col_comm,&msgstatus);
+                MPI_Send(reinterpret_cast<char *>(h_tmps.data()),RHS_dim*sizeof(value_type),MPI_CHAR,k_row,3,col_comm);
                 Kokkos::deep_copy(tmpr,h_tmpr);
               }
               else { // GPU-aware MPI
                 Kokkos::fence();
 
-                MPI_Recv(reinterpret_cast<char *>(tmpr.data()),RHS.extent(1)*sizeof(value_type),MPI_CHAR,k_row,2,col_comm,&msgstatus);
-                MPI_Send(reinterpret_cast<char *>(tmps.data()),RHS.extent(1)*sizeof(value_type),MPI_CHAR,k_row,3,col_comm);
+                MPI_Recv(reinterpret_cast<char *>(tmpr.data()),RHS_dim*sizeof(value_type),MPI_CHAR,k_row,2,col_comm,&msgstatus);
+                MPI_Send(reinterpret_cast<char *>(tmps.data()),RHS_dim*sizeof(value_type),MPI_CHAR,k_row,3,col_comm);
               }
 
-              Kokkos::parallel_for(Kokkos::RangePolicy<execution_space>(0,RHS.extent(1)), KOKKOS_LAMBDA (const int i) {
+              Kokkos::parallel_for(Kokkos::RangePolicy<execution_space>(0,RHS_dim), KOKKOS_LAMBDA (const int i) {
                 RHS(piv_lrid,i) = tmpr(i);
               });
               Kokkos::fence();

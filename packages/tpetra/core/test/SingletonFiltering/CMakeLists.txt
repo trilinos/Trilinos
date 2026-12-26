@@ -12,6 +12,12 @@ TRIBITS_ADD_EXECUTABLE(
   COMM mpi
 )
 
+TRIBITS_ADD_EXECUTABLE(
+  SingletonFiltering_Parallel_np2
+  SOURCES SingletonFiltering_Parallel_np2_UnitTests.cpp SingletonFiltering_TestUtils.hpp ${TEUCHOS_STD_UNIT_TEST_MAIN}
+  COMM mpi
+)
+
 TRIBITS_ADD_TEST(
   SingletonFiltering_Parallel
   NAME SingletonFiltering_Parallel
@@ -27,6 +33,15 @@ TRIBITS_ADD_TEST(
   ARGS ""
   COMM mpi
   NUM_MPI_PROCS 4
+  STANDARD_PASS_OUTPUT
+)
+
+TRIBITS_ADD_TEST(
+  SingletonFiltering_Parallel_np2
+  NAME SingletonFiltering_Parallel_np2
+  ARGS ""
+  COMM mpi
+  NUM_MPI_PROCS 2
   STANDARD_PASS_OUTPUT
 )
 
@@ -53,4 +68,10 @@ TRIBITS_COPY_FILES_TO_BINARY_DIR(
     SF3_Matrix_Reduced.mm
     SF3_RHS_Original.mm
     SF3_RHS_Reduced.mm
+    SF4_ColMap.mm
+    SF4_DomainMap.mm
+    SF4_Matrix_Original.mm
+    SF4_RangeMap.mm
+    SF4_RHS_Original.mm
+    SF4_RowMap.mm
 )
