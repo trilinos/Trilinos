@@ -200,7 +200,10 @@ void set_rotmg_input_ref_vals(const int test_case, View0& d1, View0& d2, View0& 
 }  // namespace Test
 
 template <class Scalar, class Device>
-int test_rotmg() {
+void test_rotmg() {
+  if constexpr (TestUtils::is_half_v<Scalar>) {
+    GTEST_SKIP() << "rotmg is not supported for half_t";
+  }
   Kokkos::View<Scalar, Device> d1("d1"), d2("d2"), x1("x1"), y1("y1");
   Kokkos::View<Scalar[5], Device> param("param");
   Kokkos::View<Scalar[9], Kokkos::DefaultHostExecutionSpace> ref_vals("reference values");
@@ -217,8 +220,6 @@ int test_rotmg() {
     Test::set_rotmg_input_ref_vals(test_case, d1, d2, x1, y1, param, ref_vals);
     Test::test_rotmg_impl(d1, d2, x1, y1, param, ref_vals);
   }
-
-  return 1;
 }
 
 #define KOKKOSKERNELS_EXECUTE_TEST(SCALAR, ORDINAL, OFFSET, DEVICE)          \

@@ -4,7 +4,7 @@ API: Batched Dense (DLA)
 .. toctree::
    :maxdepth: 2
    :hidden:
-   
+
    dense/batched_rotg
    dense/batched_rot
    dense/batched_rotmg
@@ -14,6 +14,7 @@ API: Batched Dense (DLA)
    dense/batched_dot
    dense/batched_nrm
    dense/batched_iamax
+   dense/batched_trmv
    dense/batched_trsv
    dense/batched_tbsv
    dense/batched_ger
@@ -22,7 +23,10 @@ API: Batched Dense (DLA)
    dense/batched_syr
    dense/batched_syr2
    dense/batched_syrk
+   dense/batched_syr2k
+   dense/batched_symm
    dense/batched_symv
+   dense/batched_sypmv
    dense/batched_getrf
    dense/batched_getrs
    dense/batched_gbtrf
@@ -201,11 +205,15 @@ BLAS 2
      - --
      - --
    * - SPMV
-     - --
-     - --
-     - --
+     - :doc:`SerialSypmv <dense/batched_sypmv>`
+     - :doc:`TeamSypmv <dense/batched_sypmv>`
+     - :doc:`TeamVectorSypmv <dense/batched_sypmv>`
+   * - HPMV
+     - :doc:`SerialSypmv <dense/batched_sypmv>`
+     - :doc:`TeamSypmv <dense/batched_sypmv>`
+     - :doc:`TeamVectorSypmv <dense/batched_sypmv>`
    * - TRMV
-     - --
+     - :doc:`SerialTrmv <dense/batched_trmv>`
      - --
      - --
    * - TBMV
@@ -281,29 +289,29 @@ BLAS 3
      - `TeamGemm`
      - `TeamVectorGemm`
    * - SYMM
-     - --
-     - --
-     - --
+     - :doc:`SerialSymm <dense/batched_symm>`
+     - :doc:`TeamSymm <dense/batched_symm>`
+     - :doc:`TeamVectorSymm <dense/batched_symm>`
    * - SYRK
      - :doc:`SerialSyrk <dense/batched_syrk>`
      - :doc:`TeamSyrk <dense/batched_syrk>`
      - :doc:`TeamVectorSyrk <dense/batched_syrk>`
-   * - SYRK2
-     - --
-     - --
-     - --
+   * - SYR2K
+     - :doc:`SerialSyr2k <dense/batched_syr2k>`
+     - :doc:`TeamSyr2k <dense/batched_syr2k>`
+     - :doc:`TeamVectorSyr2k <dense/batched_syr2k>`
    * - HEMM
-     - --
-     - --
-     - --
+     - :doc:`SerialSymm <dense/batched_symm>`
+     - :doc:`TeamSymm <dense/batched_symm>`
+     - :doc:`TeamVectorSymm <dense/batched_symm>`
    * - HERK
      - :doc:`SerialSyrk <dense/batched_syrk>`
      - :doc:`TeamSyrk <dense/batched_syrk>`
      - :doc:`TeamVectorSyrk <dense/batched_syrk>`
-   * - HERK2
-     - --
-     - --
-     - --
+   * - HER2K
+     - :doc:`SerialSyr2k <dense/batched_syr2k>`
+     - :doc:`TeamSyr2k <dense/batched_syr2k>`
+     - :doc:`TeamVectorSyr2k <dense/batched_syr2k>`
    * - TRMM
      - `SerialTrmm`
      - `TeamTrmm`

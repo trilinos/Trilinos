@@ -36,7 +36,7 @@ struct Functor_TestBatchedSerialCopy {
   inline int run() {
     using value_type = typename AViewType::non_const_value_type;
     std::string name_region("KokkosBatched::Test::SerialCopy");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     int info_sum                      = 0;
     Kokkos::Profiling::pushRegion(name.c_str());
@@ -83,7 +83,7 @@ struct Functor_TestBatchedTeamCopy {
     std::string name_region           = std::is_same_v<ArgMode, KokkosBatched::Mode::Team>
                                             ? "KokkosBatched::Test::TeamCopy"
                                             : "KokkosBatched::Test::TeamVectorCopy";
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     Kokkos::Profiling::pushRegion(name.c_str());
     const int league_size = m_A.extent_int(0);
@@ -187,7 +187,7 @@ void impl_test_batched_copy_analytical(const std::size_t N) {
     Functor_TestBatchedTeamCopy<DeviceType, StridedView3DType, StridedView3DType, ArgTrans, ArgMode>(A1_s, B1_s).run();
   }
 
-  RealType eps  = 1.0e1 * ats::epsilon();
+  RealType eps  = TestUtils::is_half_v<ScalarType> ? RealType(0.1) : RealType(1.0e1 * ats::epsilon());
   auto h_B0     = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, B0);
   auto h_B1     = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, B1);
   auto h_Ref_B0 = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, Ref_B0);
@@ -286,7 +286,7 @@ void impl_test_batched_copy(const std::size_t N, const std::size_t m_A, const st
     Functor_TestBatchedTeamCopy<DeviceType, View3DType, View3DType, ArgTrans, ArgMode>(A1, B1).run();
   }
 
-  RealType eps = 1.0e1 * ats::epsilon();
+  RealType eps = TestUtils::is_half_v<ScalarType> ? RealType(0.1) : RealType(1.0e1 * ats::epsilon());
   auto h_B0    = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, B0);
   auto h_B1    = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, B1);
 
@@ -409,6 +409,51 @@ TEST_F(TestCategory, test_batched_teamvector_copy_t_double) {
 }
 TEST_F(TestCategory, test_batched_teamvector_copy_c_double) {
   test_batched_copy<TestDevice, double, KokkosBatched::Trans::ConjTranspose, KokkosBatched::Mode::TeamVector>();
+}
+#endif
+
+#if defined(KOKKOSKERNELS_INST_HALF) || \
+    (!defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS) && !KOKKOS_HALF_T_IS_FLOAT)
+// Serial
+TEST_F(TestCategory, test_batched_serial_copy_nt_half) {
+  test_batched_copy<TestDevice, Kokkos::Experimental::half_t, KokkosBatched::Trans::NoTranspose,
+                    KokkosBatched::Mode::Serial>();
+}
+TEST_F(TestCategory, test_batched_serial_copy_t_half) {
+  test_batched_copy<TestDevice, Kokkos::Experimental::half_t, KokkosBatched::Trans::Transpose,
+                    KokkosBatched::Mode::Serial>();
+}
+TEST_F(TestCategory, test_batched_serial_copy_c_half) {
+  test_batched_copy<TestDevice, Kokkos::Experimental::half_t, KokkosBatched::Trans::ConjTranspose,
+                    KokkosBatched::Mode::Serial>();
+}
+
+// Team
+TEST_F(TestCategory, test_batched_team_copy_nt_half) {
+  test_batched_copy<TestDevice, Kokkos::Experimental::half_t, KokkosBatched::Trans::NoTranspose,
+                    KokkosBatched::Mode::Team>();
+}
+TEST_F(TestCategory, test_batched_team_copy_t_half) {
+  test_batched_copy<TestDevice, Kokkos::Experimental::half_t, KokkosBatched::Trans::Transpose,
+                    KokkosBatched::Mode::Team>();
+}
+TEST_F(TestCategory, test_batched_team_copy_c_half) {
+  test_batched_copy<TestDevice, Kokkos::Experimental::half_t, KokkosBatched::Trans::ConjTranspose,
+                    KokkosBatched::Mode::Team>();
+}
+
+// TeamVector
+TEST_F(TestCategory, test_batched_teamvector_copy_nt_half) {
+  test_batched_copy<TestDevice, Kokkos::Experimental::half_t, KokkosBatched::Trans::NoTranspose,
+                    KokkosBatched::Mode::TeamVector>();
+}
+TEST_F(TestCategory, test_batched_teamvector_copy_t_half) {
+  test_batched_copy<TestDevice, Kokkos::Experimental::half_t, KokkosBatched::Trans::Transpose,
+                    KokkosBatched::Mode::TeamVector>();
+}
+TEST_F(TestCategory, test_batched_teamvector_copy_c_half) {
+  test_batched_copy<TestDevice, Kokkos::Experimental::half_t, KokkosBatched::Trans::ConjTranspose,
+                    KokkosBatched::Mode::TeamVector>();
 }
 #endif
 

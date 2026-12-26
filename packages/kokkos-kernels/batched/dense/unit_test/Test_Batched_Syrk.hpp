@@ -11,6 +11,9 @@
 #include <KokkosBatched_Syrk.hpp>
 
 #include "Test_Batched_DenseUtils.hpp"
+#include "KokkosKernels_TestUtils.hpp"
+
+using namespace KokkosBatched;
 
 namespace Test {
 namespace Syrk {
@@ -59,7 +62,7 @@ struct Functor_BatchedSyrk {
                               : std::same_as<ArgMode, KokkosBatched::Mode::Team>
                                   ? "KokkosBatched::Test::TeamSyrk"
                                   : "KokkosBatched::Test::TeamVectorSyrk";
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     int info_sum                      = 0;
     Kokkos::Profiling::pushRegion(name.c_str());
@@ -102,7 +105,7 @@ struct Functor_BatchedGemm {
                               : std::same_as<ArgMode, KokkosBatched::Mode::Team>
                                   ? "KokkosBatched::Test::TeamSyrk"
                                   : "KokkosBatched::Test::TeamVectorSyrk";
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     Kokkos::Profiling::pushRegion(name.c_str());
 
@@ -379,16 +382,10 @@ void impl_test_batched_syrk(const std::size_t Nb, const std::size_t M, const std
 
   if (is_trans) {
     if (M == 0 && N > 0) {
-// Quick return case: M=0, N>0, this is not allowed in blas
-#ifndef NDEBUG
-      EXPECT_GT(info0, 0);
-      EXPECT_GT(info1, 0);
-      EXPECT_GT(info2, 0);
-#else
+      // Quick return case: M=0, N>0, this is not allowed in blas
       EXPECT_EQ(info0, 0);
       EXPECT_EQ(info1, 0);
       EXPECT_EQ(info2, 0);
-#endif
       return;
     }
   }
@@ -454,15 +451,12 @@ template <typename DeviceType, typename ScalarType, typename ParamTagType, typen
 void test_batched_syrk_layout() {
   Test::Syrk::impl_test_batched_syrk_analytical<DeviceType, ScalarType, LayoutType, ParamTagType>(1);
   Test::Syrk::impl_test_batched_syrk_analytical<DeviceType, ScalarType, LayoutType, ParamTagType>(2);
-  for (int i = 1; i < 5; i++) {
-    for (int j = 1; j < 5; j++) {
+  for (int i = 0; i < 5; i++) {
+    for (int j = 0; j < 5; j++) {
       Test::Syrk::impl_test_batched_syrk<DeviceType, ScalarType, LayoutType, ParamTagType>(1, i, j);
       Test::Syrk::impl_test_batched_syrk<DeviceType, ScalarType, LayoutType, ParamTagType>(2, i, j);
     }
   }
-  Test::Syrk::impl_test_batched_syrk<DeviceType, ScalarType, LayoutType, ParamTagType>(1, 0, 0);
-  Test::Syrk::impl_test_batched_syrk<DeviceType, ScalarType, LayoutType, ParamTagType>(1, 5, 0);
-  Test::Syrk::impl_test_batched_syrk<DeviceType, ScalarType, LayoutType, ParamTagType>(1, 0, 5);
 }
 
 template <typename DeviceType, typename ScalarType, typename ParamTagType>

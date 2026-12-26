@@ -46,7 +46,7 @@ struct Functor_TestBatchedSerialGemm {
   inline int run() {
     using value_type = typename ViewType::non_const_value_type;
     std::string name_region("KokkosBatched::Test::SerialGemm");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     int info_sum                      = 0;
     Kokkos::Profiling::pushRegion(name.c_str());
@@ -120,7 +120,7 @@ void impl_test_batched_gemm(const int N, const int matAdim1, const int matAdim2,
   mag_type eps = ats::epsilon();
   eps *= std::is_same_v<ValueType, Kokkos::Experimental::half_t> ||
                  std::is_same_v<ValueType, Kokkos::Experimental::bhalf_t>
-             ? 4
+             ? 4 * (TestUtils::is_half_v<ValueType> ? Kokkos::sqrt(static_cast<double>(matAdim2)) : 1.0)
              : 1e3;
 
   for (int k = 0; k < N; ++k)

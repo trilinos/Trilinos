@@ -93,7 +93,7 @@ void cublasIamaxWrapper(const ExecutionSpace& space, RViewType& R, const XViewTy
   const int XST = X.stride(0);
   const int LDX = (XST == 0) ? 1 : XST;
 
-  KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();
+  KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());
   KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));
 
   cublasPointerMode_t prevPtrMode;

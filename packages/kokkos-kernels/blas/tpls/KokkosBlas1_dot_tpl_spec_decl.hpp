@@ -99,7 +99,7 @@ namespace Impl {
       if (numElems <= static_cast<size_type>(std::numeric_limits<int>::max())) {                                       \
         dot_print_specialization<RV, XV, XV>();                                                                        \
         const int N                            = static_cast<int>(numElems);                                           \
-        KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                     \
+        KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());  \
         KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                              \
         KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(TPL_DOT(s.handle, N, reinterpret_cast<const TPL_TYPE*>(X.data()), 1,          \
                                                  reinterpret_cast<const TPL_TYPE*>(Y.data()), 1,                       \

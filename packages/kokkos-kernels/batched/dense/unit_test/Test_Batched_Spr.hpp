@@ -10,6 +10,9 @@
 #include <KokkosBatched_Spr.hpp>
 #include <KokkosBatched_Syr.hpp>
 #include "Test_Batched_DenseUtils.hpp"
+#include "KokkosKernels_TestUtils.hpp"
+
+using namespace KokkosBatched;
 
 namespace Test {
 namespace Spr {
@@ -57,7 +60,7 @@ struct Functor_BatchedSpr {
     std::string name_region = std::same_as<ArgMode, KokkosBatched::Mode::Serial> ? "KokkosBatched::Test::SerialSpr"
                               : std::same_as<ArgMode, KokkosBatched::Mode::Team> ? "KokkosBatched::Test::TeamSpr"
                                                                                  : "KokkosBatched::Test::TeamVectorSpr";
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     int info_sum                      = 0;
     Kokkos::Profiling::pushRegion(name.c_str());
@@ -89,7 +92,7 @@ struct Functor_BatchedSyr {
   inline void run() {
     using value_type = typename AViewType::non_const_value_type;
     std::string name_region("KokkosBatched::Test::SerialSyr");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     Kokkos::Profiling::pushRegion(name.c_str());
     Kokkos::RangePolicy<execution_space> policy(0, m_A.extent(0));
@@ -214,7 +217,7 @@ void impl_test_batched_spr_analytical(const std::size_t Nb) {
   Kokkos::fence();
   EXPECT_EQ(info, 0);
 
-  RealType eps = 1.0e1 * ats::epsilon();
+  RealType eps = TestUtils::is_half_v<ScalarType> ? RealType(0.1) : RealType(1.0e1 * ats::epsilon());
   Kokkos::deep_copy(h_ap, ap);
   auto h_ap_s = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, ap_s);
 
@@ -287,7 +290,7 @@ void impl_test_batched_spr(const std::size_t Nb, const std::size_t BlkSize) {
   packed_to_dense<ArgUplo, ArgTrans>(ap0, A0);
   packed_to_dense<ArgUplo, ArgTrans>(ap, A);
 
-  RealType eps  = 1.0e1 * ats::epsilon();
+  RealType eps  = TestUtils::is_half_v<ScalarType> ? RealType(0.1) : RealType(1.0e1 * ats::epsilon());
   auto h_A      = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, A);
   auto h_A0     = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, A0);
   auto h_A_ref  = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, A_ref);
@@ -444,6 +447,39 @@ TEST_F(TestCategory, test_batched_team_vector_spr_u_t_double) {
 TEST_F(TestCategory, test_batched_team_vector_spr_u_c_double) {
   using param_tag_type = ::Test::Spr::ParamTag<Uplo::Upper, Trans::ConjTranspose, Mode::TeamVector>;
   test_batched_spr<TestDevice, double, param_tag_type>();
+}
+#endif
+
+#if defined(KOKKOSKERNELS_INST_HALF) || \
+    (!defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS) && !KOKKOS_HALF_T_IS_FLOAT)
+// Serial
+TEST_F(TestCategory, test_batched_serial_spr_l_t_half) {
+  using param_tag_type = ::Test::Spr::ParamTag<Uplo::Lower, Trans::Transpose, Mode::Serial>;
+  test_batched_spr<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
+}
+TEST_F(TestCategory, test_batched_serial_spr_u_t_half) {
+  using param_tag_type = ::Test::Spr::ParamTag<Uplo::Upper, Trans::Transpose, Mode::Serial>;
+  test_batched_spr<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
+}
+
+// Team
+TEST_F(TestCategory, test_batched_team_spr_l_t_half) {
+  using param_tag_type = ::Test::Spr::ParamTag<Uplo::Lower, Trans::Transpose, Mode::Team>;
+  test_batched_spr<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
+}
+TEST_F(TestCategory, test_batched_team_spr_u_t_half) {
+  using param_tag_type = ::Test::Spr::ParamTag<Uplo::Upper, Trans::Transpose, Mode::Team>;
+  test_batched_spr<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
+}
+
+// TeamVector
+TEST_F(TestCategory, test_batched_team_vector_spr_l_t_half) {
+  using param_tag_type = ::Test::Spr::ParamTag<Uplo::Lower, Trans::Transpose, Mode::TeamVector>;
+  test_batched_spr<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
+}
+TEST_F(TestCategory, test_batched_team_vector_spr_u_t_half) {
+  using param_tag_type = ::Test::Spr::ParamTag<Uplo::Upper, Trans::Transpose, Mode::TeamVector>;
+  test_batched_spr<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
 }
 #endif
 

@@ -189,7 +189,7 @@ namespace Impl {
                      const YViewType& Y) {                                                                           \
       Kokkos::Profiling::pushRegion("KokkosBlas::gemv[TPL_CUBLAS,double]");                                          \
       KOKKOSBLAS2_GEMV_CUBLAS_DETERMINE_ARGS(LAYOUT);                                                                \
-      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                     \
+      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());  \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                              \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(                                                                              \
           cublasDgemv(s.handle, transa, M, N, &alpha, A.data(), LDA, X.data(), one, &beta, Y.data(), one));          \
@@ -214,7 +214,7 @@ namespace Impl {
                      const YViewType& Y) {                                                                          \
       Kokkos::Profiling::pushRegion("KokkosBlas::gemv[TPL_CUBLAS,float]");                                          \
       KOKKOSBLAS2_GEMV_CUBLAS_DETERMINE_ARGS(LAYOUT);                                                               \
-      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                    \
+      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device()); \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                             \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(                                                                             \
           cublasSgemv(s.handle, transa, M, N, &alpha, A.data(), LDA, X.data(), one, &beta, Y.data(), one));         \
@@ -241,7 +241,7 @@ namespace Impl {
                      const YViewType& Y) {                                                                             \
       Kokkos::Profiling::pushRegion("KokkosBlas::gemv[TPL_CUBLAS,complex<double>]");                                   \
       KOKKOSBLAS2_GEMV_CUBLAS_DETERMINE_ARGS(LAYOUT);                                                                  \
-      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                       \
+      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());    \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                                \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasZgemv(                                                                    \
           s.handle, transa, M, N, reinterpret_cast<const cuDoubleComplex*>(&alpha),                                    \
@@ -270,7 +270,7 @@ namespace Impl {
                      const YViewType& Y) {                                                                             \
       Kokkos::Profiling::pushRegion("KokkosBlas::gemv[TPL_CUBLAS,complex<float>]");                                    \
       KOKKOSBLAS2_GEMV_CUBLAS_DETERMINE_ARGS(LAYOUT);                                                                  \
-      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                       \
+      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());    \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                                \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(                                                                                \
           cublasCgemv(s.handle, transa, M, N, reinterpret_cast<const cuComplex*>(&alpha),                              \

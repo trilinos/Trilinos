@@ -16,26 +16,6 @@ using namespace KokkosBatched;
 namespace Test {
 namespace Trmm {
 
-template <class ViewTypeA, class ExecutionSpace>
-struct UnitDiagTRMM {
-  ViewTypeA A_;
-  using ScalarA = typename ViewTypeA::value_type;
-
-  UnitDiagTRMM(const ViewTypeA& A) : A_(A) {}
-
-  KOKKOS_INLINE_FUNCTION
-  void operator()(const int& i) const { A_(i, i) = ScalarA(1); }
-};
-template <class ViewTypeA, class ExecutionSpace>
-struct NonUnitDiagTRMM {
-  ViewTypeA A_;
-  using ScalarA = typename ViewTypeA::value_type;
-
-  NonUnitDiagTRMM(const ViewTypeA& A) : A_(A) {}
-
-  KOKKOS_INLINE_FUNCTION
-  void operator()(const int& i) const { A_(i, i) = A_(i, i) + 10; }
-};
 template <class ViewTypeA, class ViewTypeB, class ViewTypeC, class ExecutionSpace>
 struct VanillaGEMM {
   bool A_t, B_t, A_c, B_c;
@@ -116,7 +96,7 @@ struct Functor_TestBatchedSerialTrmm {
   inline void run() {
     typedef typename ViewType::value_type value_type;
     std::string name_region("KokkosBatched::Test::SerialTrmm");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     Kokkos::Profiling::pushRegion(name.c_str());
     Kokkos::RangePolicy<execution_space, ParamTagType> policy(0, _a.extent(0));
@@ -148,31 +128,18 @@ void impl_test_batched_trmm(const int N, const int nRows, const int nCols, const
 
   Kokkos::Random_XorShift64_Pool<execution_space> rand_pool(seed);
 
-  if (std::is_same<typename ParamTagType::diag, Diag::NonUnit>::value) {
-    // Initialize A with deterministic random numbers
-    Kokkos::fill_random(A, rand_pool, Kokkos::rand<Kokkos::Random_XorShift64<execution_space>, ScalarType>::max());
-    using functor_type = UnitDiagTRMM<ViewTypeSubA, execution_space>;
-    for (int k = 0; k < N; ++k) {
-      functor_type udtrmm(Kokkos::subview(A, k, Kokkos::ALL(), Kokkos::ALL()));
-      // Initialize As diag with 1s
-      Kokkos::parallel_for("KokkosBlas::Test::UnitDiagTRMM", Kokkos::RangePolicy<execution_space>(0, K), udtrmm);
-    }
-  } else {  //(diag[0]=='N')||(diag[0]=='n')
-    // Initialize A with random numbers
-    Kokkos::fill_random(A, rand_pool, Kokkos::rand<Kokkos::Random_XorShift64<execution_space>, ScalarType>::max());
-    using functor_type = NonUnitDiagTRMM<ViewTypeSubA, execution_space>;
-    for (int k = 0; k < N; ++k) {
-      functor_type nudtrmm(Kokkos::subview(A, k, Kokkos::ALL(), Kokkos::ALL()));
-      // Initialize As diag with A(i,i)+10
-      Kokkos::parallel_for("KokkosBlas::Test::NonUnitDiagTRMM", Kokkos::RangePolicy<execution_space>(0, K), nudtrmm);
-    }
-  }
+  const bool is_unit_diag = std::is_same<typename ParamTagType::diag, Diag::Unit>::value;
+
+  // Initialize A with random numbers
+  Kokkos::fill_random(A, rand_pool, Kokkos::rand<Kokkos::Random_XorShift64<execution_space>, ScalarType>::max());
+  // Initialize As diag with A(i,i)+10.
+  // For Diag::Unit, trmm must not read these entries: it should behave as if they were 1.
+  // Storing non-unit values here checks that (e.g. A holds an in-place LU factorization).
+  Kokkos::parallel_for(
+      "KokkosBatched::Test::InitDiagTRMM", Kokkos::MDRangePolicy<execution_space, Kokkos::Rank<2>>({0, 0}, {N, K}),
+      KOKKOS_LAMBDA(const int k, const int i) { A(k, i, i) += ScalarType(10); });
   Kokkos::fill_random(B_actual, rand_pool, Kokkos::rand<Kokkos::Random_XorShift64<execution_space>, ScalarType>::max());
-  Kokkos::fence();
-
   Kokkos::deep_copy(B_expected, B_actual);
-  Kokkos::fence();
-
   Kokkos::deep_copy(A_host, A);
   // Make A_host a lower triangle
   for (int k = 0; k < N; k++) {
@@ -187,6 +154,16 @@ void impl_test_batched_trmm(const int N, const int nRows, const int nCols, const
   }
   Kokkos::deep_copy(A, A_host);
 
+  // A_ref is the triangular matrix that A represents given diag: identical to A for Diag::NonUnit,
+  // and A with its diagonal replaced by ones for Diag::Unit.
+  ViewType A_ref("A_ref", N, K, K);
+  Kokkos::deep_copy(A_ref, A);
+  if (is_unit_diag) {
+    Kokkos::parallel_for(
+        "KokkosBatched::Test::UnitDiagTRMM", Kokkos::MDRangePolicy<execution_space, Kokkos::Rank<2>>({0, 0}, {N, K}),
+        KOKKOS_LAMBDA(const int k, const int i) { A_ref(k, i, i) = ScalarType(1); });
+  }
+
   if (!is_side_right) {
     // B_expected = alpha * op(A) * B + beta * C = 1 * op(A) * B + 0 * C
     struct VanillaGEMM<ViewTypeSubA, ViewTypeSubB, ViewTypeSubB, execution_space> vgemm;
@@ -199,7 +176,7 @@ void impl_test_batched_trmm(const int N, const int nRows, const int nCols, const
     vgemm.alpha = alpha;
     vgemm.beta  = beta;
     for (int i = 0; i < N; i++) {
-      vgemm.A = Kokkos::subview(A, i, Kokkos::ALL(), Kokkos::ALL());
+      vgemm.A = Kokkos::subview(A_ref, i, Kokkos::ALL(), Kokkos::ALL());
       vgemm.B = Kokkos::subview(B_actual, i, Kokkos::ALL(), Kokkos::ALL());
       vgemm.C = Kokkos::subview(B_expected, i, Kokkos::ALL(), Kokkos::ALL());
       Kokkos::parallel_for("KokkosBlas::Test::VanillaGEMM",
@@ -218,7 +195,7 @@ void impl_test_batched_trmm(const int N, const int nRows, const int nCols, const
     vgemm.beta  = beta;
     for (int i = 0; i < N; i++) {
       vgemm.A = Kokkos::subview(B_actual, i, Kokkos::ALL(), Kokkos::ALL());
-      vgemm.B = Kokkos::subview(A, i, Kokkos::ALL(), Kokkos::ALL());
+      vgemm.B = Kokkos::subview(A_ref, i, Kokkos::ALL(), Kokkos::ALL());
       vgemm.C = Kokkos::subview(B_expected, i, Kokkos::ALL(), Kokkos::ALL());
       Kokkos::parallel_for("KokkosBlas::Test::VanillaGEMM",
                            Kokkos::TeamPolicy<execution_space>(nRows, Kokkos::AUTO, 16), vgemm);
@@ -229,26 +206,35 @@ void impl_test_batched_trmm(const int N, const int nRows, const int nCols, const
                                                                                                        B_actual)
       .run();
 
-  Kokkos::fence();
+  // trmm must not modify A (including its diagonal, which for Diag::Unit must not even be read)
+  {
+    typename ViewType::host_mirror_type A_after_host = Kokkos::create_mirror_view(A);
+    Kokkos::deep_copy(A_after_host, A);
+    bool A_modified = false;
+    for (int k = 0; k < N; ++k)
+      for (int i = 0; i < K; ++i)
+        for (int j = 0; j < K; ++j)
+          if (A_after_host(k, i, j) != A_host(k, i, j)) A_modified = true;
+    EXPECT_FALSE(A_modified) << "SerialTrmm modified A";
+  }
 
   Kokkos::deep_copy(B_actual_host, B_actual);
   Kokkos::deep_copy(B_expected_host, B_expected);
 
-  Kokkos::fence();
-
-  // eps is ~ 10^-13 for double
+  // Compute absolute tolerance for B entries based on how its entries get computed as a
+  // length K dot product. Take upper bound for that and add a small constant fudge factor.
   typedef typename ats::mag_type mag_type;
-  const mag_type eps = 1.0e8 * ats::epsilon();
-  bool fail_flag     = false;
+  const ScalarType rand_max  = Kokkos::rand<Kokkos::Random_XorShift64<execution_space>, ScalarType>::max();
+  const mag_type val_max     = ats::abs(rand_max);
+  const mag_type diag_max    = ats::abs(rand_max + ScalarType(10));
+  const mag_type abs_dot_max = (diag_max + mag_type(K - 1) * val_max) * val_max;
+  const mag_type tol         = mag_type(4) * mag_type(K + 2) * ats::epsilon() * abs_dot_max;
+  bool fail_flag             = false;
 
   for (int k = 0; k < N; ++k) {
     for (int i = 0; i < nRows; ++i) {
       for (int j = 0; j < nCols; ++j) {
-        if (ats::abs(B_actual_host(k, i, j) - B_expected_host(k, i, j)) > eps) {
-          // printf("   Error: eps ( %g ), abs_result( %.15lf ) != abs_solution(
-          // %.15lf ) (abs result-solution %g) at (k %d, i %d, j %d)\n", eps,
-          // ats::abs(B_actual_host(k,i,j)), ats::abs(B_expected_host(k,i,j)),
-          // ats::abs(B_actual_host(k,i,j) - B_expected_host(k,i,j)), k, i, j);
+        if (ats::abs(B_actual_host(k, i, j) - B_expected_host(k, i, j)) > tol) {
           fail_flag = true;
         }
       }

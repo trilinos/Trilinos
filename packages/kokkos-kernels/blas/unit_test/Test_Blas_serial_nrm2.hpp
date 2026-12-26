@@ -46,7 +46,7 @@ struct Functor_TestBlasSerialNrm2 {
 
   inline void run() {
     std::string name_region("KokkosBlas::Test::SerialNrm2");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name_work_tag         = (std::is_same<AlgoTagType, KokkosKernelTag>::value ? "::KokkosBlas"
                                          : std::is_same<AlgoTagType, NaiveTag>::value      ? "::Naive"
                                                                                            : "::UnknownWorkTag");
@@ -97,7 +97,7 @@ struct Functor_TestBlasSerialNrm2MV {
 
   inline void run() {
     std::string name_region("KokkosBlas::Test::SerialNrm2MV");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name_work_tag         = (std::is_same<AlgoTagType, KokkosKernelTag>::value ? "::KokkosBlas"
                                          : std::is_same<AlgoTagType, NaiveTag>::value      ? "::Naive"
                                                                                            : "::UnknownWorkTag");
@@ -239,6 +239,11 @@ TEST_F(TestCategory, serial_nrm2_fcomplex_float) { test_blas_serial_nrm2<TestDev
 
 #if defined(KOKKOSKERNELS_INST_COMPLEX_DOUBLE)
 TEST_F(TestCategory, serial_nrm2_dcomplex_dcomplex) { test_blas_serial_nrm2<TestDevice, Kokkos::complex<double> >(); }
+#endif
+
+#if defined(KOKKOSKERNELS_INST_HALF) || \
+    (!defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS) && !KOKKOS_HALF_T_IS_FLOAT)
+TEST_F(TestCategory, serial_nrm2_half_half) { test_blas_serial_nrm2<TestDevice, Kokkos::Experimental::half_t>(); }
 #endif
 
 #endif  // TEST_BLAS_SERIAL_NRM2_HPP_
