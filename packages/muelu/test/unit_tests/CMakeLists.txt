@@ -139,6 +139,7 @@ APPEND_SET(
   InverseApproximationFactory.cpp
   SchurComplementFactory.cpp
   SubBlockAFactory.cpp
+  MultiPhysReuse.cpp
 )
 IF(TPL_ENABLE_MPI)
   APPEND_SET(SOURCES_BLOCKED BlockedRepartition.cpp)
