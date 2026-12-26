@@ -27,6 +27,7 @@ static_assert(false,
 #include <array>
 #include <cmath>
 #include <limits>
+#include <cstdint>
 
 namespace Kokkos {
 
@@ -79,10 +80,10 @@ constexpr To checked_narrow_cast(From arg, std::size_t idx) {
 }
 // NOTE prefer C array U[M] to std::initalizer_list<U> so that the number of
 // elements can be deduced (https://stackoverflow.com/q/40241370)
-// NOTE for some unfortunate reason the policy bounds are stored as signed
-// integer arrays (point_type which is Kokkos::Array<std::int64_t>) so we
-// specify the index type (actual policy index_type from the traits) and check
-// ahead of time that narrowing conversions will be safe.
+// Since Kokkos 5.3, point_type & tile_type are Kokkos::Array<index_type, ...>
+// where index_type is that of the execution policy. A conditional check with
+// respect to index_type ensures that the check always happens irrespective
+// of how point_type and tile_type will be defined in the future.
 template <class IndexType, class Array, class U, std::size_t M>
 constexpr Array to_array_potentially_narrowing(const U (&init)[M]) {
   using T = typename Array::value_type;
@@ -96,7 +97,9 @@ constexpr Array to_array_potentially_narrowing(const U (&init)[M]) {
   // except that std::transform is not constexpr.
   for (std::size_t i = 0; i < M; ++i) {
     *ptr++ = checked_narrow_cast<T>(init[i], i);
-    (void)checked_narrow_cast<IndexType>(init[i], i);  // see note above
+    if constexpr (!std::is_same_v<T, IndexType>) {  // see note above
+      (void)checked_narrow_cast<IndexType>(init[i], i);
+    }
   }
   return a;
 }
@@ -115,7 +118,9 @@ constexpr NVCC_WONT_LET_ME_CALL_YOU_Array to_array_potentially_narrowing(
   static_assert(M <= N);
   for (std::size_t i = 0; i < M; ++i) {
     a[i] = checked_narrow_cast<T>(other[i], i);
-    (void)checked_narrow_cast<IndexType>(other[i], i);  // see note above
+    if constexpr (!std::is_same_v<T, IndexType>) {  // see note above
+      (void)checked_narrow_cast<IndexType>(other[i], i);
+    }
   }
   return a;
 }
@@ -155,11 +160,10 @@ auto TileSizeRecommended<ExecutionSpace>::get(Policy const& policy) {
   constexpr auto InnerDirection = Policy::inner_direction;
   constexpr int Rank            = Policy::rank;
 
-  using tile_type = typename Policy::tile_type;
+  using tile_type  = typename Policy::tile_type;
+  using index_type = typename Policy::index_type;
 
   tile_type recommended_tile_sizes{};
-  int default_tile_size   = 2;
-  int max_total_tile_size = policy.max_total_tile_size();
 
   int inner_rank  = (InnerDirection == Iterate::Right) ? Rank - 1 : 0;
   int outer_bound = (InnerDirection == Iterate::Right) ? -1 : Rank;
@@ -167,20 +171,26 @@ auto TileSizeRecommended<ExecutionSpace>::get(Policy const& policy) {
   auto inner_work_range =
       policy.upper()[inner_rank] - policy.lower()[inner_rank];
 
-  int prod_tile_size = 1;
+  // FIXME: index_type may not be enough to fit policy.max_total_tile_size().
+  // Once get_tile_size_properties() is based on index_type this clamping
+  // will go away.
+  auto max_total_tile_size = static_cast<index_type>(std::clamp<std::uint64_t>(
+      policy.max_total_tile_size(), 1, std::numeric_limits<index_type>::max()));
+
+  index_type prod_tile_size    = 1;
+  index_type default_tile_size = 2;
   for (int i = inner_rank; i != outer_bound; i += iter_step) {
-    int rank_tile_size = 1;
-    if (prod_tile_size * default_tile_size <= max_total_tile_size) {
+    index_type rank_tile_size = 1;
+    if (prod_tile_size <= max_total_tile_size / default_tile_size) {
       rank_tile_size = default_tile_size;
     } else {
       rank_tile_size = 1;
     }
     if (i == inner_rank) {
-      rank_tile_size = std::max<int>(inner_work_range, 1);
+      rank_tile_size = std::max<index_type>(inner_work_range, 1);
     }
     prod_tile_size *= rank_tile_size;
-    recommended_tile_sizes[i] =
-        static_cast<typename tile_type::value_type>(rank_tile_size);
+    recommended_tile_sizes[i] = rank_tile_size;
   }
   return recommended_tile_sizes;
 }
@@ -436,8 +446,9 @@ class MDRangePolicy<P, Properties...>
  private:
   void check_bounds_and_flat_extent(int inner_rank, int outer_bound,
                                     int iter_step) const {
-    // widest possible unsigned integer type
-    using flat_extent_type = std::size_t;
+    // 64-bit unsigned: wide enough for any index_type, including on
+    // 32-bit platforms where std::size_t is only 32 bits
+    using flat_extent_type = std::uint64_t;
 
     flat_extent_type total_flat_extent = 1;
 
@@ -474,9 +485,9 @@ class MDRangePolicy<P, Properties...>
                  std::to_string(this->m_upper[j]) + "), (";
         }
         msg += std::to_string(this->m_lower[j]) + ", " +
-               std::to_string(this->m_upper[j]) + ")";
+               std::to_string(this->m_upper[j]);
 
-        msg += " exceeds the largest value representable by ";
+        msg += ") exceeds the largest value representable by ";
 #ifdef KOKKOS_ENABLE_IMPL_TYPEINFO
         msg += Impl::TypeInfo<std::remove_const_t<index_type>>::name();
 #else
@@ -490,25 +501,23 @@ class MDRangePolicy<P, Properties...>
   }
 
   void update_tiling_properties() {
-    // FIXME: some assumptions are being made to make m_prod_tile_dims,
-    // m_max_total_tile_size and m_tile work together. Refer to FIXMEs below.
-    // Maybe get_tile_size_properties could be parameterized on the value_type
-    // of m_tile. Then all three can have same underlying type.
-
     auto properties                = Impl::get_tile_size_properties(m_space);
     this->m_num_tiles              = 1;
     this->m_prod_tile_dims         = 1;
     this->m_max_total_tile_size    = properties.max_total_tile_size;
     this->m_max_threads_dimensions = properties.max_threads_dimensions;
 
-    using tile_size_type = typename tile_type::value_type;
+    // FIXME: m_max_total_tile_size and m_prod_tile_dims are int
+    // because get_tile_size_properties uses int internally.
+    // Thus, a few static_casts are needed. Consider parameterizing
+    // get_tile_size_properties on index_type.
 
     // Effective cap on the product of tile sizes: starts at the device limit,
     // then tightened below by LaunchBounds when applicable
-    auto effective_max_tile_size = static_cast<tile_size_type>(
-        std::min<std::common_type_t<int, tile_size_type>>(
+    auto effective_max_tile_size =
+        static_cast<index_type>(std::min<std::common_type_t<int, index_type>>(
             this->m_max_total_tile_size,
-            std::numeric_limits<tile_size_type>::max()));
+            std::numeric_limits<index_type>::max()));
     constexpr bool enforce_launch_bounds =
 #if defined(KOKKOS_ENABLE_CUDA)
         std::is_same_v<execution_space, Kokkos::Cuda>;
@@ -521,7 +530,7 @@ class MDRangePolicy<P, Properties...>
     if constexpr (enforce_launch_bounds && launch_bounds::maxTperB != 0) {
       effective_max_tile_size =
           std::min(effective_max_tile_size,
-                   static_cast<tile_size_type>(launch_bounds::maxTperB));
+                   static_cast<index_type>(launch_bounds::maxTperB));
     }
 
     int inner_rank  = (inner_direction == Iterate::Right) ? rank - 1 : 0;
@@ -540,19 +549,15 @@ class MDRangePolicy<P, Properties...>
       // If tile size is not specified or <= 0 set to recommended tile size
       if (this->m_tile[i] <= 0) {
         this->m_tune_tile_size = true;
-        // FIXME: m_prod_tile_dims may take a value that won't fit in
-        // tile_size_type, though not in practice
         // Set to recommended tile size if it fits within effective limit
-        if (static_cast<tile_size_type>(this->m_prod_tile_dims) *
-                default_tile[i] <=
-            effective_max_tile_size) {
+        if (static_cast<index_type>(this->m_prod_tile_dims) <=
+            effective_max_tile_size / default_tile[i]) {
           this->m_tile[i] = default_tile[i];
         } else {
           // Try to fit within effective limit by reducing tile size
-          while (default_tile[i] > 1 &&
-                 static_cast<tile_size_type>(this->m_prod_tile_dims) *
-                         default_tile[i] >
-                     effective_max_tile_size) {
+          while ((default_tile[i] > 1) &&
+                 (static_cast<index_type>(this->m_prod_tile_dims) >
+                  effective_max_tile_size / default_tile[i])) {
             default_tile[i] >>= 1;
           }
           this->m_tile[i] = (default_tile[i] > 1) ? default_tile[i] : 1;
@@ -560,15 +565,25 @@ class MDRangePolicy<P, Properties...>
       }
 
       this->m_tile_end[i] = static_cast<index_type>(
-          (length + this->m_tile[i] - 1) / this->m_tile[i]);
+          length / this->m_tile[i] + (length % this->m_tile[i] != 0));
       this->m_num_tiles *= this->m_tile_end[i];
-      // FIXME: m_tile could be of a type wider than int and have a value
-      // that won't fit in int, though not in practice
+      // Validate before narrowing or multiplying the tile product.
+      if (this->m_prod_tile_dims <= 0 ||
+          static_cast<std::uintmax_t>(this->m_tile[i]) >
+              static_cast<std::uintmax_t>(this->m_max_total_tile_size) /
+                  static_cast<std::uintmax_t>(this->m_prod_tile_dims)) {
+        std::string msg =
+            "Kokkos::MDRangePolicy tile dimensions error: Product of tile "
+            "dimensions is greater than the maximum total tile size (" +
+            std::to_string(this->m_max_total_tile_size) +
+            ") - choose smaller tile dims\n";
+        Kokkos::abort(msg.c_str());
+      }
       this->m_prod_tile_dims *= static_cast<int>(this->m_tile[i]);
     }
 
     if constexpr (enforce_launch_bounds && launch_bounds::maxTperB != 0) {
-      if (static_cast<tile_size_type>(launch_bounds::maxTperB) <
+      if (static_cast<index_type>(launch_bounds::maxTperB) <
           this->m_prod_tile_dims) {
         std::string msg =
             "Kokkos::MDRangePolicy tile dimensions error: Product of tile "
@@ -579,20 +594,6 @@ class MDRangePolicy<P, Properties...>
             ") - choose smaller tile dims\n";
         Kokkos::abort(msg.c_str());
       }
-    }
-
-    // FIXME: in practice, m_prod_tile_dims and m_max_total_tiles_size are of
-    // the same type and m_max_total_tile_size = max. value of that type.
-    // Better to check this condition without getting into UB.
-    if (this->m_prod_tile_dims > this->m_max_total_tile_size) {
-      std::string msg =
-          "Kokkos::MDRangePolicy tile dimensions error: Product of tile "
-          "dimensions (" +
-          std::to_string(this->m_prod_tile_dims) +
-          ") is greater than the maximum total tile size (" +
-          std::to_string(this->m_max_total_tile_size) +
-          ") - choose smaller tile dims\n";
-      Kokkos::abort(msg.c_str());
     }
   }
 };

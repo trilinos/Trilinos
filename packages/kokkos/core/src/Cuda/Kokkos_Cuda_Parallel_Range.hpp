@@ -67,11 +67,10 @@ class ParallelFor<FunctorType, Kokkos::RangePolicy<Traits...>, Kokkos::Cuda> {
              iwork < static_cast<Member>(work_end - work_stride * batch_size)
                  ? iwork + work_stride * batch_size
                  : work_end) {
-// FIXME: batch_size == 1 can be treated without nested loops but faced issue
-// with cuda-12.6.2 on Hopper90 GPU (compiler hangs) when implementing that
-#if defined(KOKKOS_COMPILER_NVCC)
+// cicc from CUDA 12.6.x hangs on some Trilinos (Panzer) translation units;
+// keep the original loop there so behavior is unchanged on those compilers.
+#if defined(KOKKOS_COMPILER_NVCC) && (KOKKOS_COMPILER_NVCC <= 1269)
 #pragma unroll
-#endif
       for (Member i = 0; i < static_cast<Member>(work_stride * batch_size) &&
                          i < work_end - iwork;
            i = (i < static_cast<Member>(work_end - work_stride - iwork))
@@ -79,6 +78,19 @@ class ParallelFor<FunctorType, Kokkos::RangePolicy<Traits...>, Kokkos::Cuda> {
                    : work_end - iwork) {
         this->template exec_range<WorkTag>(iwork + i);
       }
+#else
+// clang-tidy 17 reports '#pragma unroll' as an unknown pragma for CUDA in
+// C++20 mode
+#if !defined(__clang_analyzer__) || (__clang_major__ >= 18)
+#pragma unroll
+#endif
+      for (Member b = 0; b < batch_size; ++b) {
+        const Member offset = b * static_cast<Member>(work_stride);
+        if (offset < work_end - iwork) {
+          this->template exec_range<WorkTag>(iwork + offset);
+        }
+      }
+#endif
     }
   }
 
@@ -594,13 +606,16 @@ class ParallelScan<FunctorType, Kokkos::RangePolicy<Traits...>, Kokkos::Cuda> {
   __device__ inline void operator()() const {
 #ifdef KOKKOS_IMPL_DEBUG_CUDA_SERIAL_EXECUTION
     if (m_run_serial) {
-      typename Analysis::value_type value;
-      ValueInit::init(m_functor, (void*)&value);
+      const auto& reducer = m_functor_reducer.get_reducer();
+      pointer_type const value =
+          reinterpret_cast<pointer_type>(m_scratch_space);
+      reducer.init(value);
       const WorkRange range(m_policy, blockIdx.x, gridDim.x);
 
       for (typename Policy::member_type iwork_base = range.begin();
            iwork_base < range.end(); iwork_base++) {
-        this->template exec_range<WorkTag>(iwork_base, value, true);
+        this->template exec_range<WorkTag>(iwork_base, reducer.reference(value),
+                                           true);
       }
     } else {
 #endif
@@ -932,15 +947,17 @@ class ParallelScanWithTotal<FunctorType, Kokkos::RangePolicy<Traits...>,
   __device__ inline void operator()() const {
 #ifdef KOKKOS_IMPL_DEBUG_CUDA_SERIAL_EXECUTION
     if (m_run_serial) {
-      typename Analysis::value_type value;
-      ValueInit::init(m_functor, (void*)&value);
+      const auto& reducer = m_functor_reducer.get_reducer();
+      pointer_type const value =
+          reinterpret_cast<pointer_type>(m_scratch_space);
+      reducer.init(value);
       const WorkRange range(m_policy, blockIdx.x, gridDim.x);
 
       for (typename Policy::member_type iwork_base = range.begin();
            iwork_base < range.end(); iwork_base++) {
-        this->template exec_range<WorkTag>(iwork_base, value, true);
+        this->template exec_range<WorkTag>(iwork_base, reducer.reference(value),
+                                           true);
       }
-      *((typename Analysis::value_type*)m_scratch_space) = value;
     } else {
 #endif
       if (!m_final) {
@@ -1045,10 +1062,14 @@ class ParallelScanWithTotal<FunctorType, Kokkos::RangePolicy<Traits...>,
 
     const int size = final_reducer.value_size();
 #ifdef KOKKOS_IMPL_DEBUG_CUDA_SERIAL_EXECUTION
-    if (m_run_serial)
-      DeepCopy<HostSpace, CudaSpace, Cuda>(m_policy.space(), &m_returnvalue,
-                                           m_scratch_space, size);
-    else
+    if (m_run_serial) {
+      if (m_result_ptr_device_accessible)
+        DeepCopy<CudaSpace, CudaSpace, Cuda>(m_policy.space(), m_result_ptr,
+                                             m_scratch_space, size);
+      else
+        DeepCopy<HostSpace, CudaSpace, Cuda>(m_policy.space(), m_result_ptr,
+                                             m_scratch_space, size);
+    } else
 #endif
     {
       if (!m_result_ptr_device_accessible)

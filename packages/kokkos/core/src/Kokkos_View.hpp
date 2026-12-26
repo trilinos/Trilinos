@@ -45,8 +45,6 @@ namespace Impl {
 template <class ViewType, int Traits>
 struct ViewUniformType;
 
-template <class ParentView>
-struct ViewTracker;
 } /* namespace Impl */
 
 namespace Impl {
@@ -329,8 +327,6 @@ class View
  private:
   template <class, class...>
   friend class View;
-  template <typename V>
-  friend struct Kokkos::Impl::ViewTracker;
 
   using basic_view_from_traits =
       Impl::BasicViewFromTraits<DataOrElementType, Properties...>;
@@ -352,7 +348,6 @@ class View
   using data_type            = typename basic_view_from_traits::data_type;
   using const_data_type      = typename traits::const_data_type;
   using non_const_data_type  = typename traits::non_const_data_type;
-  using view_tracker_type    = Impl::ViewTracker<View>;
   using array_layout         = typename traits::array_layout;
   using device_type          = typename traits::device_type;
   using execution_space      = typename traits::execution_space;
@@ -517,10 +512,10 @@ class View
 
   // The following are shortcuts to allow implicit integer precision
   // in offset calculations - meaning index calculation happens in the common
-  // type of the used indices. If and when these are not needed, the data access
-  // operator should come from BasicView only. BasicView will not support this
-  // directly, since BasicView anyway requires you to be explicit about the
-  // desired index_type
+  // type of the used indices, promoted to at least int. If and when these are
+  // not needed, the data access operator should come from BasicView only.
+  // BasicView will not support this directly, since BasicView anyway requires
+  // you to be explicit about the desired index_type
 
   // ROCM: The below code segfaults the compiler with ROCM 6.3 and ROCM 6.2
   // We will simply avoid the performance optimization code path for those.
@@ -542,10 +537,13 @@ class View
   KOKKOS_FUNCTION constexpr auto compute_offset(
       std::index_sequence<0>, IndexOffset index_offset) const {
     if constexpr (std::is_same_v<typename base_t::layout_type,
-                                 Kokkos::layout_stride>)
-      return index_offset * static_cast<IndexOffset>(m_map.stride(0));
-    else
+                                 Kokkos::layout_stride>) {
+      using idx_type = std::common_type_t<int, IndexOffset>;
+      return static_cast<idx_type>(index_offset) *
+             static_cast<idx_type>(m_map.stride(0));
+    } else {
       return index_offset;
+    }
   }
 
   // Rank > 1
@@ -554,7 +552,7 @@ class View
   template <size_t... I, class... IndexOffsets>
   KOKKOS_FUNCTION constexpr auto compute_offset(
       std::index_sequence<I...>, IndexOffsets... index_offsets) const {
-    using idx_type = std::common_type_t<IndexOffsets...>;
+    using idx_type = std::common_type_t<int, IndexOffsets...>;
 
     if constexpr (Kokkos::Impl::IsLayoutLeftPadded<
                       typename base_t::layout_type>::value) {
@@ -801,7 +799,9 @@ class View
 #endif
 #ifdef KOKKOS_IMPL_VIEW_HOOKS_NVCC_WORKAROUND
   KOKKOS_FUNCTION
-  View(const View& other) : base_t{other} {
+  View(const View& other) noexcept(!has_hooks_policy &&
+                                   std::is_nothrow_copy_constructible_v<base_t>)
+      : base_t{other} {
     if constexpr (has_hooks_policy) {
       KOKKOS_IF_ON_HOST((hooks_policy::copy_construct(*this, other);))
     }
@@ -822,7 +822,9 @@ class View
 
 #ifdef KOKKOS_IMPL_VIEW_HOOKS_NVCC_WORKAROUND
   KOKKOS_FUNCTION
-  View(View&& other) : base_t{std::move(static_cast<base_t&&>(other))} {
+  View(View&& other) noexcept(!has_hooks_policy &&
+                              std::is_nothrow_move_constructible_v<base_t>)
+      : base_t{std::move(static_cast<base_t&&>(other))} {
     if constexpr (has_hooks_policy) {
       KOKKOS_IF_ON_HOST((hooks_policy::move_construct(*this, other);))
     }
@@ -843,7 +845,8 @@ class View
 
 #ifdef KOKKOS_IMPL_VIEW_HOOKS_NVCC_WORKAROUND
   KOKKOS_FUNCTION
-  View& operator=(const View& other) {
+  View& operator=(const View& other) noexcept(
+      !has_hooks_policy && std::is_nothrow_copy_assignable_v<base_t>) {
     base_t::operator=(other);
 
     if constexpr (has_hooks_policy) {
@@ -876,7 +879,8 @@ class View
 // differently
 #ifdef KOKKOS_IMPL_VIEW_HOOKS_NVCC_WORKAROUND
   KOKKOS_FUNCTION
-  View& operator=(View&& other) {
+  View& operator=(View&& other) noexcept(
+      !has_hooks_policy && std::is_nothrow_move_assignable_v<base_t>) {
     base_t::operator=(std::move(static_cast<base_t&&>(other)));
 
     if constexpr (has_hooks_policy) {

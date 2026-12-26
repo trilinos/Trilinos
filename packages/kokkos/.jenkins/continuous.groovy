@@ -320,6 +320,7 @@ pipeline {
                                 -DCMAKE_CXX_COMPILER=clang++-19 \
                                 -DCMAKE_CXX_FLAGS="-Werror" \
                                 -DCMAKE_CXX_STANDARD=20 \
+                                -DKokkos_ARCH_NATIVE=ON \
                                 -DKokkos_ENABLE_COMPILER_WARNINGS=ON \
                                 -DKokkos_ENABLE_EXPERIMENTAL_CXX20_MODULES=ON \
                                 -DKokkos_ENABLE_DEPRECATED_CODE_5=OFF \
@@ -350,17 +351,17 @@ pipeline {
                     }
                 }
 
-                stage('OPENACC-NVHPC-CUDA-12.2') {
+                stage('OPENACC-NVHPC-CUDA-13.4') {
                     agent {
                         dockerfile {
                             filename 'Dockerfile.nvhpc'
                             dir 'scripts/docker'
-                            label 'nvidia-docker && volta && large_images'
+                            label 'nvidia-docker && ampere'
                             args '--env NVIDIA_VISIBLE_DEVICES=$NVIDIA_VISIBLE_DEVICES --env NODE_NAME=${env.NODE_NAME} --env STAGE_NAME=${env.STAGE_NAME}'
                         }
                     }
                     environment {
-                        NVHPC_CUDA_HOME = '/opt/nvidia/hpc_sdk/Linux_x86_64/23.7/cuda/12.2'
+                        NVHPC_CUDA_HOME = '/opt/nvidia/hpc_sdk/Linux_x86_64/26.11/cuda/13.4'
                     }
                     steps {
                         sh '''#!/bin/bash
@@ -376,7 +377,7 @@ pipeline {
                                 -DKokkos_ENABLE_COMPILER_WARNINGS=ON \
                                 -DKokkos_ENABLE_TESTS=ON \
                                 -DKokkos_ENABLE_OPENACC=ON \
-                                -DKokkos_ARCH_VOLTA70=ON \
+                                -DKokkos_ARCH_AMPERE80=ON \
                               .. && \
                               set +x && \
                               ulimit -c 0 && \
@@ -390,12 +391,12 @@ pipeline {
                     }
 
                 }
-                stage('CUDA-12.2-NVHPC-AS-HOST-COMPILER') {
+                stage('CUDA-13.4-NVHPC-AS-HOST-COMPILER') {
                     agent {
                         dockerfile {
                             filename 'Dockerfile.nvhpc'
                             dir 'scripts/docker'
-                            label 'nvidia-docker && large_images && volta'
+                            label 'nvidia-docker && ampere'
                             args '-v /tmp/ccache.kokkos:/tmp/ccache --env NVIDIA_VISIBLE_DEVICES=$NVIDIA_VISIBLE_DEVICES --env NODE_NAME=${env.NODE_NAME} --env STAGE_NAME=${env.STAGE_NAME}'
                         }
                     }
@@ -406,7 +407,8 @@ pipeline {
                         OMP_MAX_ACTIVE_LEVELS = 1
                         OMP_PLACES = 'threads'
                         OMP_PROC_BIND = 'spread'
-                        NVHPC_CUDA_HOME = '/opt/nvidia/hpc_sdk/Linux_x86_64/23.7/cuda/12.2'
+                        NVHPC_CUDA_HOME = '/opt/nvidia/hpc_sdk/Linux_x86_64/26.11/cuda/13.4'
+                        NVCC_APPEND_FLAGS = '--diag-suppress=20014'
                     }
                     steps {
                         sh '''#!/bin/bash
