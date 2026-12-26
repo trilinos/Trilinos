@@ -6,6 +6,9 @@
 #include <Kokkos_Random.hpp>
 #include <KokkosBatched_Util.hpp>
 #include <KokkosBatched_Lacgv.hpp>
+#include "KokkosKernels_TestUtils.hpp"
+
+using namespace KokkosBatched;
 
 namespace Test {
 namespace Lacgv {
@@ -27,7 +30,7 @@ struct Functor_BatchedSerialLacgv {
   inline int run() {
     using value_type = typename XViewType::non_const_value_type;
     std::string name_region("KokkosBatched::Test::SerialLacgv");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     int info_sum                      = 0;
     Kokkos::Profiling::pushRegion(name.c_str());
@@ -101,7 +104,7 @@ void impl_test_batched_lacgv_analytical(const std::size_t Nb) {
   EXPECT_EQ(info0, 0);
   EXPECT_EQ(info1, 0);
 
-  RealType eps = 1.0e1 * ats::epsilon();
+  RealType eps = TestUtils::is_half_v<ScalarType> ? RealType(0.1) : RealType(1.0e1 * ats::epsilon());
   Kokkos::deep_copy(h_x, x);
   // Check if x is conjugated
   for (std::size_t ib = 0; ib < Nb; ib++) {
@@ -168,7 +171,7 @@ void impl_test_batched_lacgv(const std::size_t Nb, const std::size_t BlkSize) {
     }
   }
 
-  RealType eps = 1.0e1 * ats::epsilon();
+  RealType eps = TestUtils::is_half_v<ScalarType> ? RealType(0.1) : RealType(1.0e1 * ats::epsilon());
   auto h_x     = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), x);
   // Check if x is conjugated
   for (std::size_t ib = 0; ib < Nb; ib++) {
@@ -224,6 +227,11 @@ TEST_F(TestCategory, test_batched_lacgv_float) { test_batched_lacgv<TestDevice, 
 
 #if defined(KOKKOSKERNELS_INST_DOUBLE)
 TEST_F(TestCategory, test_batched_lacgv_double) { test_batched_lacgv<TestDevice, double>(); }
+#endif
+
+#if defined(KOKKOSKERNELS_INST_HALF) || \
+    (!defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS) && !KOKKOS_HALF_T_IS_FLOAT)
+TEST_F(TestCategory, test_batched_lacgv_half) { test_batched_lacgv<TestDevice, Kokkos::Experimental::half_t>(); }
 #endif
 
 #if defined(KOKKOSKERNELS_INST_COMPLEX_FLOAT)

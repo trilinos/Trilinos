@@ -34,7 +34,7 @@ namespace Impl {
       Kokkos::Profiling::pushRegion("KokkosBlas::syr2[TPL_CUBLAS,double]");                                            \
       KOKKOSBLAS2_SYR2_CUBLAS_DETERMINE_ARGS(LAYOUT, uplo[0]);                                                         \
       if (A_is_ll) {                                                                                                   \
-        KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                     \
+        KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());  \
         KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                              \
         KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(                                                                              \
             cublasDsyr2(s.handle, fillMode, N, &alpha, X.data(), one, Y.data(), one, A.data(), LDA));                  \
@@ -65,7 +65,7 @@ namespace Impl {
       Kokkos::Profiling::pushRegion("KokkosBlas::syr2[TPL_CUBLAS,float]");                                             \
       KOKKOSBLAS2_SYR2_CUBLAS_DETERMINE_ARGS(LAYOUT, uplo[0]);                                                         \
       if (A_is_ll) {                                                                                                   \
-        KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                     \
+        KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());  \
         KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                              \
         KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(                                                                              \
             cublasSsyr2(s.handle, fillMode, N, &alpha, X.data(), one, Y.data(), one, A.data(), LDA));                  \
@@ -100,7 +100,8 @@ namespace Impl {
       bool justTranspose = (trans[0] == 'T') || (trans[0] == 't');                                                    \
       if (justTranspose) {                                                                                            \
         if (A_is_ll) {                                                                                                \
-          KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                  \
+          KokkosBlas::Impl::CudaBlasSingleton& s =                                                                    \
+              KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());                                    \
           KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                           \
           KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasZsyr2(s.handle, fillMode, N,                                         \
                                                        reinterpret_cast<const cuDoubleComplex*>(&alpha),              \
@@ -115,7 +116,8 @@ namespace Impl {
         }                                                                                                             \
       } else {                                                                                                        \
         if (A_is_ll) {                                                                                                \
-          KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                  \
+          KokkosBlas::Impl::CudaBlasSingleton& s =                                                                    \
+              KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());                                    \
           KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                           \
           KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasZher2(s.handle, fillMode, N,                                         \
                                                        reinterpret_cast<const cuDoubleComplex*>(&alpha),              \
@@ -154,7 +156,8 @@ namespace Impl {
       bool justTranspose = (trans[0] == 'T') || (trans[0] == 't');                                                    \
       if (justTranspose) {                                                                                            \
         if (A_is_ll) {                                                                                                \
-          KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                  \
+          KokkosBlas::Impl::CudaBlasSingleton& s =                                                                    \
+              KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());                                    \
           KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                           \
           KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasCsyr2(                                                               \
               s.handle, fillMode, N, reinterpret_cast<const cuComplex*>(&alpha),                                      \
@@ -168,7 +171,8 @@ namespace Impl {
         }                                                                                                             \
       } else {                                                                                                        \
         if (A_is_ll) {                                                                                                \
-          KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                  \
+          KokkosBlas::Impl::CudaBlasSingleton& s =                                                                    \
+              KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());                                    \
           KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                           \
           KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasCher2(                                                               \
               s.handle, fillMode, N, reinterpret_cast<const cuComplex*>(&alpha),                                      \

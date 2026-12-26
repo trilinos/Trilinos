@@ -200,21 +200,12 @@ struct SptrsvWrap {
       KOKKOS_INLINE_FUNCTION
       ArrayType() { init(); }
 
-      KOKKOS_INLINE_FUNCTION
-      ArrayType(const ArrayType &rhs_) {
-        for (size_type i = 0; i < MAX_VEC_SIZE; ++i) m_data[i] = rhs_.m_data[i];
-      }
+      // Keep ArrayType trivially copyable (see static_assert below).
+      KOKKOS_DEFAULTED_FUNCTION
+      ArrayType(const ArrayType &) = default;
 
-      // copy-assignment
-      KOKKOS_INLINE_FUNCTION
-      ArrayType &operator=(const ArrayType &rhs_) {
-        if (this != &rhs_) {
-          for (size_type i = 0; i < MAX_VEC_SIZE; ++i) {
-            m_data[i] = rhs_.m_data[i];
-          }
-        }
-        return *this;
-      }
+      KOKKOS_DEFAULTED_FUNCTION
+      ArrayType &operator=(const ArrayType &) = default;
 
       KOKKOS_INLINE_FUNCTION
       ArrayType(const Vector &) { init(); }

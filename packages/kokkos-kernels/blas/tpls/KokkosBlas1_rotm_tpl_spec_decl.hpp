@@ -68,7 +68,7 @@ namespace Impl {
     static void rotm(Kokkos::Cuda const& space, VectorView const& X, VectorView const& Y, ParamView const& param) {  \
       Kokkos::Profiling::pushRegion("KokkosBlas::rotm[TPL_CUBLAS,double]");                                          \
       rotm_print_specialization<double>();                                                                           \
-      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                     \
+      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());  \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                              \
       cublasPointerMode_t pointer_mode;                                                                              \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasGetPointerMode(s.handle, &pointer_mode));                               \
@@ -93,7 +93,7 @@ KOKKOSBLAS1_DROTM_TPL_SPEC_DECL_CUBLAS(Kokkos::LayoutRight)
     static void rotm(Kokkos::Cuda const& space, VectorView const& X, VectorView const& Y, ParamView const& param) { \
       Kokkos::Profiling::pushRegion("KokkosBlas::rotm[TPL_CUBLAS,float]");                                          \
       rotm_print_specialization<float>();                                                                           \
-      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                    \
+      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device()); \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                             \
       cublasPointerMode_t pointer_mode;                                                                             \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasGetPointerMode(s.handle, &pointer_mode));                              \

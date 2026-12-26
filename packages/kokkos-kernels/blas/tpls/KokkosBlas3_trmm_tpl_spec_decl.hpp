@@ -164,7 +164,7 @@ namespace Impl {
       else                                                                                                           \
         diag_ = CUBLAS_DIAG_NON_UNIT;                                                                                \
                                                                                                                      \
-      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                     \
+      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());  \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                              \
       if (A_is_layout_left) {                                                                                        \
         KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(CUBLAS_FN(                                                                  \

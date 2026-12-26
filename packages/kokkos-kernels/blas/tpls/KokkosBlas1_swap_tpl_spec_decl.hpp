@@ -118,7 +118,8 @@ namespace Impl {
     static void swap(Kokkos::Cuda const& space, XVector const& X, YVector const& Y) {                             \
       Kokkos::Profiling::pushRegion("KokkosBlas::swap[TPL_CUBLAS,double]");                                       \
       swap_print_specialization<Kokkos::Cuda, XVector, YVector>();                                                \
-      KokkosBlas::Impl::CudaBlasSingleton& singleton = KokkosBlas::Impl::CudaBlasSingleton::singleton();          \
+      KokkosBlas::Impl::CudaBlasSingleton& singleton =                                                            \
+          KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());                                    \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(singleton.handle, space.cuda_stream()));                   \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasDswap(singleton.handle, X.extent_int(0), X.data(), 1, Y.data(), 1)); \
       Kokkos::Profiling::popRegion();                                                                             \
@@ -135,7 +136,8 @@ namespace Impl {
     static void swap(Kokkos::Cuda const& space, XVector const& X, YVector const& Y) {                             \
       Kokkos::Profiling::pushRegion("KokkosBlas::swap[TPL_CUBLAS,float]");                                        \
       swap_print_specialization<Kokkos::Cuda, XVector, YVector>();                                                \
-      KokkosBlas::Impl::CudaBlasSingleton& singleton = KokkosBlas::Impl::CudaBlasSingleton::singleton();          \
+      KokkosBlas::Impl::CudaBlasSingleton& singleton =                                                            \
+          KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());                                    \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(singleton.handle, space.cuda_stream()));                   \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSswap(singleton.handle, X.extent_int(0), X.data(), 1, Y.data(), 1)); \
       Kokkos::Profiling::popRegion();                                                                             \
@@ -155,7 +157,8 @@ namespace Impl {
     static void swap(Kokkos::Cuda const& space, XVector const& X, YVector const& Y) {                                \
       Kokkos::Profiling::pushRegion("KokkosBlas::swap[TPL_CUBLAS,complex<double>]");                                 \
       swap_print_specialization<Kokkos::Cuda, XVector, YVector>();                                                   \
-      KokkosBlas::Impl::CudaBlasSingleton& singleton = KokkosBlas::Impl::CudaBlasSingleton::singleton();             \
+      KokkosBlas::Impl::CudaBlasSingleton& singleton =                                                               \
+          KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());                                       \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(singleton.handle, space.cuda_stream()));                      \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasZswap(singleton.handle, X.extent_int(0),                                \
                                                    reinterpret_cast<cuDoubleComplex*>(X.data()), 1,                  \
@@ -177,7 +180,8 @@ namespace Impl {
     static void swap(Kokkos::Cuda const& space, XVector const& X, YVector const& Y) {                               \
       Kokkos::Profiling::pushRegion("KokkosBlas::swap[TPL_CUBLAS,complex<float>]");                                 \
       swap_print_specialization<Kokkos::Cuda, XVector, YVector>();                                                  \
-      KokkosBlas::Impl::CudaBlasSingleton& singleton = KokkosBlas::Impl::CudaBlasSingleton::singleton();            \
+      KokkosBlas::Impl::CudaBlasSingleton& singleton =                                                              \
+          KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());                                      \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(singleton.handle, space.cuda_stream()));                     \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasCswap(singleton.handle, X.extent_int(0),                               \
                                                    reinterpret_cast<cuComplex*>(X.data()), 1,                       \

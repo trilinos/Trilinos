@@ -17,56 +17,56 @@ namespace Impl {
   const int LDA             = A_is_lr ? A.stride(0) : A.stride(1);                   \
   cublasFillMode_t fillMode = (uploChar == 'L' || uploChar == 'l') ? CUBLAS_FILL_MODE_LOWER : CUBLAS_FILL_MODE_UPPER;
 
-#define KOKKOSBLAS2_DSYR_CUBLAS(LAYOUT, EXEC_SPACE, ETI_SPEC_AVAIL)                                                 \
-  template <>                                                                                                       \
-  struct SYR<EXEC_SPACE, Kokkos::View<const double*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >, \
-             Kokkos::View<double**, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >, true,            \
-             ETI_SPEC_AVAIL> {                                                                                      \
-    using SCALAR    = double;                                                                                       \
-    using XViewType = Kokkos::View<const SCALAR*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >;    \
-    using AViewType = Kokkos::View<SCALAR**, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >;         \
-                                                                                                                    \
-    static void syr(const typename AViewType::execution_space& space, const char trans[], const char uplo[],        \
-                    typename AViewType::const_value_type& alpha, const XViewType& X, const AViewType& A) {          \
-      Kokkos::Profiling::pushRegion("KokkosBlas::syr[TPL_CUBLAS,double]");                                          \
-      KOKKOSBLAS2_SYR_CUBLAS_DETERMINE_ARGS(LAYOUT, uplo[0]);                                                       \
-      if (A_is_ll) {                                                                                                \
-        KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                  \
-        KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                           \
-        KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasDsyr(s.handle, fillMode, N, &alpha, X.data(), one, A.data(), LDA));  \
-        KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, NULL));                                          \
-      } else {                                                                                                      \
-        /* cublasDsyr() + ~A_ll => call kokkos-kernels' implementation */                                           \
-        SYR<EXEC_SPACE, XViewType, AViewType, false, ETI_SPEC_AVAIL>::syr(space, trans, uplo, alpha, X, A);         \
-      }                                                                                                             \
-      Kokkos::Profiling::popRegion();                                                                               \
-    }                                                                                                               \
+#define KOKKOSBLAS2_DSYR_CUBLAS(LAYOUT, EXEC_SPACE, ETI_SPEC_AVAIL)                                                   \
+  template <>                                                                                                         \
+  struct SYR<EXEC_SPACE, Kokkos::View<const double*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >,   \
+             Kokkos::View<double**, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >, true,              \
+             ETI_SPEC_AVAIL> {                                                                                        \
+    using SCALAR    = double;                                                                                         \
+    using XViewType = Kokkos::View<const SCALAR*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >;      \
+    using AViewType = Kokkos::View<SCALAR**, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >;           \
+                                                                                                                      \
+    static void syr(const typename AViewType::execution_space& space, const char trans[], const char uplo[],          \
+                    typename AViewType::const_value_type& alpha, const XViewType& X, const AViewType& A) {            \
+      Kokkos::Profiling::pushRegion("KokkosBlas::syr[TPL_CUBLAS,double]");                                            \
+      KOKKOSBLAS2_SYR_CUBLAS_DETERMINE_ARGS(LAYOUT, uplo[0]);                                                         \
+      if (A_is_ll) {                                                                                                  \
+        KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device()); \
+        KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                             \
+        KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasDsyr(s.handle, fillMode, N, &alpha, X.data(), one, A.data(), LDA));    \
+        KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, NULL));                                            \
+      } else {                                                                                                        \
+        /* cublasDsyr() + ~A_ll => call kokkos-kernels' implementation */                                             \
+        SYR<EXEC_SPACE, XViewType, AViewType, false, ETI_SPEC_AVAIL>::syr(space, trans, uplo, alpha, X, A);           \
+      }                                                                                                               \
+      Kokkos::Profiling::popRegion();                                                                                 \
+    }                                                                                                                 \
   };
 
-#define KOKKOSBLAS2_SSYR_CUBLAS(LAYOUT, EXEC_SPACE, ETI_SPEC_AVAIL)                                                \
-  template <>                                                                                                      \
-  struct SYR<EXEC_SPACE, Kokkos::View<const float*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >, \
-             Kokkos::View<float**, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >, true,            \
-             ETI_SPEC_AVAIL> {                                                                                     \
-    using SCALAR    = float;                                                                                       \
-    using XViewType = Kokkos::View<const SCALAR*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >;   \
-    using AViewType = Kokkos::View<SCALAR**, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >;        \
-                                                                                                                   \
-    static void syr(const typename AViewType::execution_space& space, const char trans[], const char uplo[],       \
-                    typename AViewType::const_value_type& alpha, const XViewType& X, const AViewType& A) {         \
-      Kokkos::Profiling::pushRegion("KokkosBlas::syr[TPL_CUBLAS,float]");                                          \
-      KOKKOSBLAS2_SYR_CUBLAS_DETERMINE_ARGS(LAYOUT, uplo[0]);                                                      \
-      if (A_is_ll) {                                                                                               \
-        KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                 \
-        KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                          \
-        KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSsyr(s.handle, fillMode, N, &alpha, X.data(), one, A.data(), LDA)); \
-        KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, NULL));                                         \
-      } else {                                                                                                     \
-        /* cublasSsyr() + ~A_ll => call kokkos-kernels' implementation */                                          \
-        SYR<EXEC_SPACE, XViewType, AViewType, false, ETI_SPEC_AVAIL>::syr(space, trans, uplo, alpha, X, A);        \
-      }                                                                                                            \
-      Kokkos::Profiling::popRegion();                                                                              \
-    }                                                                                                              \
+#define KOKKOSBLAS2_SSYR_CUBLAS(LAYOUT, EXEC_SPACE, ETI_SPEC_AVAIL)                                                   \
+  template <>                                                                                                         \
+  struct SYR<EXEC_SPACE, Kokkos::View<const float*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >,    \
+             Kokkos::View<float**, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >, true,               \
+             ETI_SPEC_AVAIL> {                                                                                        \
+    using SCALAR    = float;                                                                                          \
+    using XViewType = Kokkos::View<const SCALAR*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >;      \
+    using AViewType = Kokkos::View<SCALAR**, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >;           \
+                                                                                                                      \
+    static void syr(const typename AViewType::execution_space& space, const char trans[], const char uplo[],          \
+                    typename AViewType::const_value_type& alpha, const XViewType& X, const AViewType& A) {            \
+      Kokkos::Profiling::pushRegion("KokkosBlas::syr[TPL_CUBLAS,float]");                                             \
+      KOKKOSBLAS2_SYR_CUBLAS_DETERMINE_ARGS(LAYOUT, uplo[0]);                                                         \
+      if (A_is_ll) {                                                                                                  \
+        KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device()); \
+        KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                             \
+        KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSsyr(s.handle, fillMode, N, &alpha, X.data(), one, A.data(), LDA));    \
+        KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, NULL));                                            \
+      } else {                                                                                                        \
+        /* cublasSsyr() + ~A_ll => call kokkos-kernels' implementation */                                             \
+        SYR<EXEC_SPACE, XViewType, AViewType, false, ETI_SPEC_AVAIL>::syr(space, trans, uplo, alpha, X, A);           \
+      }                                                                                                               \
+      Kokkos::Profiling::popRegion();                                                                                 \
+    }                                                                                                                 \
   };
 
 #define KOKKOSBLAS2_ZSYR_CUBLAS(LAYOUT, EXEC_SPACE, ETI_SPEC_AVAIL)                                                \
@@ -87,7 +87,8 @@ namespace Impl {
       bool justTranspose = (trans[0] == 'T') || (trans[0] == 't');                                                 \
       if (justTranspose) {                                                                                         \
         if (A_is_ll) {                                                                                             \
-          KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();               \
+          KokkosBlas::Impl::CudaBlasSingleton& s =                                                                 \
+              KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());                                 \
           KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                        \
           KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasZsyr(s.handle, fillMode, N,                                       \
                                                       reinterpret_cast<const cuDoubleComplex*>(&alpha),            \
@@ -100,8 +101,9 @@ namespace Impl {
         }                                                                                                          \
       } else {                                                                                                     \
         if (A_is_ll && (alpha.imag() == 0.)) {                                                                     \
-          const double alpha_val                 = alpha.real();                                                   \
-          KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();               \
+          const double alpha_val = alpha.real();                                                                   \
+          KokkosBlas::Impl::CudaBlasSingleton& s =                                                                 \
+              KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());                                 \
           KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                        \
           KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasZher(s.handle, fillMode, N, &alpha_val,                           \
                                                       reinterpret_cast<const cuDoubleComplex*>(X.data()), one,     \
@@ -135,7 +137,8 @@ namespace Impl {
       bool justTranspose = (trans[0] == 'T') || (trans[0] == 't');                                                \
       if (justTranspose) {                                                                                        \
         if (A_is_ll) {                                                                                            \
-          KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();              \
+          KokkosBlas::Impl::CudaBlasSingleton& s =                                                                \
+              KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());                                \
           KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                       \
           KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasCsyr(                                                            \
               s.handle, fillMode, N, reinterpret_cast<const cuComplex*>(&alpha),                                  \
@@ -147,8 +150,9 @@ namespace Impl {
         }                                                                                                         \
       } else {                                                                                                    \
         if (A_is_ll && (alpha.imag() == 0.)) {                                                                    \
-          const float alpha_val                  = alpha.real();                                                  \
-          KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();              \
+          const float alpha_val = alpha.real();                                                                   \
+          KokkosBlas::Impl::CudaBlasSingleton& s =                                                                \
+              KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());                                \
           KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                       \
           KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasCher(s.handle, fillMode, N, &alpha_val,                          \
                                                       reinterpret_cast<const cuComplex*>(X.data()), one,          \

@@ -97,7 +97,7 @@ namespace Impl {
         scal_print_specialization<RV, AS, XV>();                                                                       \
         const int N                            = static_cast<int>(numElems);                                           \
         constexpr int one                      = 1;                                                                    \
-        KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                     \
+        KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());  \
         KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                              \
         KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(CUBLAS_FN(s.handle, N, reinterpret_cast<const CUDA_SCALAR_TYPE*>(&alpha),     \
                                                    reinterpret_cast<CUDA_SCALAR_TYPE*>(R.data()), one));               \

@@ -62,6 +62,9 @@ class Controls {
 #ifdef KOKKOSKERNELS_ENABLE_TPL_CUBLAS
   mutable cublasHandle_t cublasHandle = 0;
 
+  // Controls carries no execution space instance: the handle belongs to the
+  // currently active device. Users running on another device should call
+  // setCublasHandle() with a handle created for that device.
   cublasHandle_t getCublasHandle() const {
     if (cublasHandle == 0) {
       KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();

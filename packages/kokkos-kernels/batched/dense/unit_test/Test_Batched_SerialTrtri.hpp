@@ -18,26 +18,6 @@ using namespace KokkosBatched;
 namespace Test {
 namespace Trtri {
 
-template <class ViewTypeA, class ExecutionSpace>
-struct UnitDiagTRTRI {
-  ViewTypeA A_;
-  using ScalarA = typename ViewTypeA::value_type;
-
-  UnitDiagTRTRI(const ViewTypeA& A) : A_(A) {}
-
-  KOKKOS_INLINE_FUNCTION
-  void operator()(const int& i) const { A_(i, i) = ScalarA(1); }
-};
-template <class ViewTypeA, class ExecutionSpace>
-struct NonUnitDiagTRTRI {
-  ViewTypeA A_;
-  using ScalarA = typename ViewTypeA::value_type;
-
-  NonUnitDiagTRTRI(const ViewTypeA& A) : A_(A) {}
-
-  KOKKOS_INLINE_FUNCTION
-  void operator()(const int& i) const { A_(i, i) = A_(i, i) + 10; }
-};
 template <class ViewTypeA, class ViewTypeB, class ViewTypeC, class ExecutionSpace>
 struct VanillaGEMM {
   bool A_t, B_t, A_c, B_c;
@@ -111,7 +91,7 @@ struct Functor_TestBatchedSerialTrtri {
   inline void run() {
     typedef typename ViewType::value_type value_type;
     std::string name_region("KokkosBatched::Test::SerialTrtri");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     Kokkos::Profiling::pushRegion(name.c_str());
     Kokkos::RangePolicy<execution_space, ParamTagType> policy(0, _a.extent(0));
@@ -149,26 +129,16 @@ void impl_test_batched_trtri(const int N, const int K) {
 
   Kokkos::Random_XorShift64_Pool<execution_space> rand_pool(seed);
 
-  if (std::is_same<typename ParamTagType::diag, Diag::Unit>::value) {
-    // Initialize A with deterministic random numbers
-    Kokkos::fill_random(A, rand_pool, Kokkos::rand<Kokkos::Random_XorShift64<execution_space>, ScalarType>::max());
-    using functor_type = UnitDiagTRTRI<ViewTypeSubA, execution_space>;
-    for (int k = 0; k < N; ++k) {
-      functor_type udtrtri(Kokkos::subview(A, k, Kokkos::ALL(), Kokkos::ALL()));
-      // Initialize As diag with 1s
-      Kokkos::parallel_for("KokkosBlas::Test::UnitDiagTRTRI", Kokkos::RangePolicy<execution_space>(0, K), udtrtri);
-    }
-  } else {  //(diag[0]=='N')||(diag[0]=='n')
-    // Initialize A with random numbers
-    Kokkos::fill_random(A, rand_pool, Kokkos::rand<Kokkos::Random_XorShift64<execution_space>, ScalarType>::max());
-    using functor_type = NonUnitDiagTRTRI<ViewTypeSubA, execution_space>;
-    for (int k = 0; k < N; ++k) {
-      functor_type nudtrtri(Kokkos::subview(A, k, Kokkos::ALL(), Kokkos::ALL()));
-      // Initialize As diag with A(i,i)+10
-      Kokkos::parallel_for("KokkosBlas::Test::NonUnitDiagTRTRI", Kokkos::RangePolicy<execution_space>(0, K), nudtrtri);
-    }
-  }
-  Kokkos::fence();
+  const bool is_unit_diag = std::is_same<typename ParamTagType::diag, Diag::Unit>::value;
+
+  // Initialize A with random numbers
+  Kokkos::fill_random(A, rand_pool, Kokkos::rand<Kokkos::Random_XorShift64<execution_space>, ScalarType>::max());
+  // Initialize As diag with A(i,i)+10.
+  // For Diag::Unit, trtri must neither read nor write these entries: it should behave as if they were 1.
+  // Storing non-unit values here checks that (e.g. A holds an in-place LU factorization).
+  Kokkos::parallel_for(
+      "KokkosBatched::Test::InitDiagTRTRI", Kokkos::MDRangePolicy<execution_space, Kokkos::Rank<2>>({0, 0}, {N, K}),
+      KOKKOS_LAMBDA(const int k, const int i) { A(k, i, i) += ScalarType(10); });
 
   Kokkos::deep_copy(A_host, A);
   // Make A_host a lower triangle
@@ -184,7 +154,6 @@ void impl_test_batched_trtri(const int N, const int K) {
   }
   Kokkos::deep_copy(A, A_host);
   Kokkos::deep_copy(A_original, A);
-  Kokkos::fence();
 
 #if PRINT_MAT
   printf("A_original:\n");
@@ -238,6 +207,25 @@ void impl_test_batched_trtri(const int N, const int K) {
 
   Kokkos::fence();
 
+  if (is_unit_diag) {
+    // The stored diagonal of A must be left untouched by trtri
+    typename ViewType::host_mirror_type A_original_host = Kokkos::create_mirror_view(A_original);
+    Kokkos::deep_copy(A_host, A);
+    Kokkos::deep_copy(A_original_host, A_original);
+    bool diag_modified = false;
+    for (int k = 0; k < N; ++k) {
+      for (int i = 0; i < K; ++i) {
+        if (A_host(k, i, i) != A_original_host(k, i, i)) diag_modified = true;
+        // Both A and A^{-1} have an implicit unit diagonal; substitute it before checking A^{-1} * A = I
+        A_host(k, i, i)          = ScalarType(1);
+        A_original_host(k, i, i) = ScalarType(1);
+      }
+    }
+    EXPECT_FALSE(diag_modified) << "SerialTrtri with Diag::Unit modified the stored diagonal of A";
+    Kokkos::deep_copy(A, A_host);
+    Kokkos::deep_copy(A_original, A_original_host);
+  }
+
   struct VanillaGEMM<ViewTypeSubA, ViewTypeSubA, ViewTypeSubA, execution_space> vgemm;
   vgemm.A_t   = false;
   vgemm.B_t   = false;
@@ -255,9 +243,7 @@ void impl_test_batched_trtri(const int N, const int K) {
                          vgemm);
   }
 
-  Kokkos::fence();
   Kokkos::deep_copy(I_host, A_I);
-  Kokkos::fence();
 
 #if PRINT_MAT
   printf("I_host:\n");
