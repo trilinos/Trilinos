@@ -46,13 +46,22 @@ copy (const XMV& X, const YMV& Y)
                  "YMV and XMV must either have rank 1 or rank 2.");
 
   // Check compatibility of dimensions at run time.
-  if (X.extent(0) != Y.extent(0) ||
-      X.extent(1) != Y.extent(1)) {
-    std::ostringstream os;
-    os << "BlasWrapper::copy (MV): Dimensions of Y and X do not match: "
-       << "Y: " << Y.extent(0) << " x " << Y.extent(1)
-       << ", X: " << X.extent(0) << " x " << X.extent(1);
-    throw std::runtime_error (os.str ());
+  if constexpr ((int)XMV::rank == 1) {
+    if (X.extent(0) != Y.extent(0)) {
+      std::ostringstream os;
+      os << "BlasWrapper::copy (MV): Dimensions of Y and X do not match: "
+         << "Y: " << Y.extent(0) << ", X: " << X.extent(0);
+      throw std::runtime_error (os.str ());
+    }
+  } else if constexpr ((int)XMV::rank == 2) {
+    if (X.extent(0) != Y.extent(0) ||
+        X.extent(1) != Y.extent(1)) {
+      std::ostringstream os;
+      os << "BlasWrapper::copy (MV): Dimensions of Y and X do not match: "
+         << "Y: " << Y.extent(0) << " x " << Y.extent(1)
+         << ", X: " << X.extent(0) << " x " << X.extent(1);
+      throw std::runtime_error (os.str ());
+    }
   }
 
   // Create unmanaged versions of the input Views.  RMV and XMV may be

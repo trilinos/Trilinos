@@ -17,6 +17,7 @@
 
 #include "MueLu_Aggregates.hpp"
 #include "MueLu_AmalgamationFactory.hpp"
+#include "MueLu_ClassicalMapFactory.hpp"
 #include "MueLu_CoordinatesTransferFactory_decl.hpp"
 #include "MueLu_Utilities.hpp"
 
@@ -37,10 +38,12 @@ RCP<const ParameterList> CoordinatesTransferFactory<Scalar, LocalOrdinal, Global
 
   validParamList->set<RCP<const FactoryBase> >("Coordinates", Teuchos::null, "Factory for coordinates generation");
   validParamList->set<RCP<const FactoryBase> >("Aggregates", Teuchos::null, "Factory for coordinates generation");
+  validParamList->set<RCP<const FactoryBase> >("FC Splitting", Teuchos::null, "Factory for the FC splitting");
   validParamList->set<RCP<const FactoryBase> >("CoarseMap", Teuchos::null, "Generating factory of the coarse map");
   validParamList->set<bool>("structured aggregation", false, "Flag specifying that the geometric data is transferred for StructuredAggregationFactory");
   validParamList->set<bool>("aggregation coupled", false, "Flag specifying if the aggregation algorithm was used in coupled mode.");
   validParamList->set<bool>("Geometric", false, "Flag specifying that the coordinates are transferred for GeneralGeometricPFactory");
+  validParamList->set<bool>("Classical", false, "Flag specifying that the coordinates are transferred for ClassicalMapFactory");
   validParamList->set<RCP<const FactoryBase> >("coarseCoordinates", Teuchos::null, "Factory for coarse coordinates generation");
   validParamList->set<RCP<const FactoryBase> >("gCoarseNodesPerDim", Teuchos::null, "Factory providing the global number of nodes per spatial dimensions of the mesh");
   validParamList->set<RCP<const FactoryBase> >("lCoarseNodesPerDim", Teuchos::null, "Factory providing the local number of nodes per spatial dimensions of the mesh");
@@ -78,6 +81,15 @@ void CoordinatesTransferFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::Decl
     if (pL.get<bool>("interface aggregation") == true) {
       Input(fineLevel, "coarseInterfacesDimensions");
       Input(fineLevel, "nodeOnCoarseInterface");
+    }
+  } else if (pL.get<bool>("Classical")) {
+    if (coarseLevel.GetRequestMode() == Level::REQUEST)
+      isAvailableCoords = coarseLevel.IsAvailable("Coordinates", this);
+
+    if (isAvailableCoords == false) {
+      Input(fineLevel, "Coordinates");
+      Input(fineLevel, "FC Splitting");
+      Input(fineLevel, "CoarseMap");
     }
   } else {
     if (coarseLevel.GetRequestMode() == Level::REQUEST)
@@ -175,50 +187,84 @@ void CoordinatesTransferFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::Buil
     // Build the coarseCoords MultiVector
     coarseCoords = Xpetra::MultiVectorFactory<typename Teuchos::ScalarTraits<Scalar>::magnitudeType, LO, GO, NO>::Build(coarseCoordMap, fineCoords->getNumVectors(), false);
 
-    RCP<Aggregates> aggregates;
-    bool aggregatesCrossProcessors;
-    aggregates                = Get<RCP<Aggregates> >(fineLevel, "Aggregates");
-    aggregatesCrossProcessors = aggregates->AggregatesCrossProcessors();
+    const bool useAggregates = !pL.get<bool>("Classical");
+    if (useAggregates) {
+      RCP<Aggregates> aggregates;
+      bool aggregatesCrossProcessors;
+      aggregates                = Get<RCP<Aggregates> >(fineLevel, "Aggregates");
+      aggregatesCrossProcessors = aggregates->AggregatesCrossProcessors();
 
-    // Create overlapped fine coordinates to reduce global communication
-    RCP<xdMV> ghostedCoords = fineCoords;
-    if (aggregatesCrossProcessors) {
-      RCP<const Map> nonUniqueMap = aggregates->GetMap();
-      RCP<const Import> importer  = ImportFactory::Build(uniqueMap, nonUniqueMap);
+      // Create overlapped fine coordinates to reduce global communication
+      RCP<xdMV> ghostedCoords = fineCoords;
+      if (aggregatesCrossProcessors) {
+        RCP<const Map> nonUniqueMap = aggregates->GetMap();
+        RCP<const Import> importer  = ImportFactory::Build(uniqueMap, nonUniqueMap);
 
-      ghostedCoords = Xpetra::MultiVectorFactory<typename Teuchos::ScalarTraits<Scalar>::magnitudeType, LO, GO, NO>::Build(nonUniqueMap, fineCoords->getNumVectors(), false);
-      ghostedCoords->doImport(*fineCoords, *importer, Xpetra::INSERT);
-    }
+        ghostedCoords = Xpetra::MultiVectorFactory<typename Teuchos::ScalarTraits<Scalar>::magnitudeType, LO, GO, NO>::Build(nonUniqueMap, fineCoords->getNumVectors(), false);
+        ghostedCoords->doImport(*fineCoords, *importer, Xpetra::INSERT);
+      }
 
-    // The good news is that this graph has already been constructed for the
-    // TentativePFactory and was cached in Aggregates. So this is a no-op.
-    auto aggGraph = aggregates->GetGraph();
-    auto numAggs  = aggGraph.numRows();
+      // The good news is that this graph has already been constructed for the
+      // TentativePFactory and was cached in Aggregates. So this is a no-op.
+      auto aggGraph = aggregates->GetGraph();
+      auto numAggs  = aggGraph.numRows();
 
-    auto fineCoordsView   = ghostedCoords->getLocalViewDevice(Tpetra::Access::ReadOnly);
-    auto coarseCoordsView = coarseCoords->getLocalViewDevice(Tpetra::Access::OverwriteAll);
+      auto fineCoordsView   = ghostedCoords->getLocalViewDevice(Tpetra::Access::ReadOnly);
+      auto coarseCoordsView = coarseCoords->getLocalViewDevice(Tpetra::Access::OverwriteAll);
 
-    // Fill in coarse coordinates
-    {
-      SubFactoryMonitor m2(*this, "AverageCoords", coarseLevel);
+      // Fill in coarse coordinates
+      {
+        SubFactoryMonitor m2(*this, "AverageCoords", coarseLevel);
 
-      const auto dim = ghostedCoords->getNumVectors();
+        const auto dim = ghostedCoords->getNumVectors();
 
-      typename AppendTrait<decltype(fineCoordsView), Kokkos::RandomAccess>::type fineCoordsRandomView = fineCoordsView;
-      for (size_t j = 0; j < dim; j++) {
-        Kokkos::parallel_for(
-            "MueLu:CoordinatesTransferF:Build:coord", Kokkos::RangePolicy<local_ordinal_type, execution_space>(0, numAggs),
-            KOKKOS_LAMBDA(const LO i) {
-              // A row in this graph represents all node ids in the aggregate
-              // Therefore, averaging is very easy
+        typename AppendTrait<decltype(fineCoordsView), Kokkos::RandomAccess>::type fineCoordsRandomView = fineCoordsView;
+        for (size_t j = 0; j < dim; j++) {
+          Kokkos::parallel_for(
+              "MueLu:CoordinatesTransferF:Build:coord", Kokkos::RangePolicy<local_ordinal_type, execution_space>(0, numAggs),
+              KOKKOS_LAMBDA(const LO i) {
+                // A row in this graph represents all node ids in the aggregate
+                // Therefore, averaging is very easy
 
-              auto aggregate = aggGraph.rowConst(i);
+                auto aggregate = aggGraph.rowConst(i);
 
-              typename Teuchos::ScalarTraits<Scalar>::magnitudeType sum = 0.0;  // do not use Scalar here (Stokhos)
-              for (size_t colID = 0; colID < static_cast<size_t>(aggregate.length); colID++)
-                sum += fineCoordsRandomView(aggregate(colID), j);
+                typename Teuchos::ScalarTraits<Scalar>::magnitudeType sum = 0.0;  // do not use Scalar here (Stokhos)
+                for (size_t colID = 0; colID < static_cast<size_t>(aggregate.length); colID++)
+                  sum += fineCoordsRandomView(aggregate(colID), j);
 
-              coarseCoordsView(i, j) = sum / aggregate.length;
+                coarseCoordsView(i, j) = sum / aggregate.length;
+              });
+        }
+      }
+    } else {
+      auto fc_splitting = Get<RCP<LocalOrdinalVector> >(fineLevel, "FC Splitting");
+
+      auto fineCoordsView   = fineCoords->getLocalViewDevice(Tpetra::Access::ReadOnly);
+      auto fcSplittingView  = fc_splitting->getLocalViewDevice(Tpetra::Access::ReadOnly);
+      auto coarseCoordsView = coarseCoords->getLocalViewDevice(Tpetra::Access::OverwriteAll);
+
+      // Fill in coarse coordinates
+      {
+        SubFactoryMonitor m2(*this, "PickCoordsAtCPoints", coarseLevel);
+
+        const auto numFineNodes   = fcSplittingView.extent(0);
+        const auto numCoarseNodes = coarseMap->getLocalNumElements();
+        const auto dim            = fineCoords->getNumVectors();
+
+        typename AppendTrait<decltype(fineCoordsView), Kokkos::RandomAccess>::type fineCoordsRandomView = fineCoordsView;
+        Kokkos::parallel_scan(
+            "MueLu:CoordinatesTransferF:Build:coord", Kokkos::RangePolicy<local_ordinal_type, execution_space>(0, numFineNodes * dim),
+            KOKKOS_LAMBDA(const LO ij, LO& kl, const bool is_final) {
+              auto i = ij % numFineNodes;
+              auto j = ij / numFineNodes;
+              if (fcSplittingView(i, 0) == ClassicalMapFactory::C_PT) {
+                if (is_final) {
+                  auto k                 = kl % numCoarseNodes;
+                  auto l                 = kl / numCoarseNodes;
+                  coarseCoordsView(k, l) = fineCoordsRandomView(i, j);
+                }
+                ++kl;
+              }
             });
       }
     }

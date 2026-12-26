@@ -205,7 +205,7 @@ namespace Belos {
     getValidParameters () const
     {
       if (defaultParams_.is_null()) {
-        defaultParams_ = Belos::getIMGSDefaultParameters<ScalarType, MV, OP>();
+        defaultParams_ = Belos::getIMGSDefaultParameters<ScalarType, MV, OP, DM>();
       }
 
       return defaultParams_;
@@ -1687,7 +1687,7 @@ namespace Belos {
     using Teuchos::ParameterList;
     using Teuchos::RCP;
 
-    RCP<ParameterList> params = getIMGSDefaultParameters<ScalarType, MV, OP>();
+    RCP<ParameterList> params = getIMGSDefaultParameters<ScalarType, MV, OP, DM>();
 
     params->set ("maxNumOrthogPasses",
                  IMGSOrthoManager<ScalarType, MV, OP, DM>::max_ortho_steps_fast_);

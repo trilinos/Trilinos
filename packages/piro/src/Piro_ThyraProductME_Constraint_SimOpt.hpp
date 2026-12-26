@@ -669,6 +669,8 @@ public:
       computeJacobian1_ = computeAdjointJacobian1_  = true;
   }
 
+  using ROL::Constraint_SimOpt<Real>::update_1;
+
   void update_1( const ROL::Vector<Real> &u, ROL::UpdateType type, int iter = -1 ) {
 
     if(verbosityLevel_ >= Teuchos::VERB_HIGH) {
@@ -681,6 +683,8 @@ public:
     optParams_.set<int>("Optimizer Iteration Number", iter);
   }
 
+
+  using ROL::Constraint_SimOpt<Real>::update_2;
 
   void update_2( const ROL::Vector<Real> &z, ROL::UpdateType type, int iter = -1 ) {
 
@@ -695,15 +699,6 @@ public:
     }
     
     optParams_.set<int>("Optimizer Iteration Number", iter);
-  }
-
-
-  void update_1( const ROL::Vector<Real> & , bool , int  = -1 ) {
-    TEUCHOS_TEST_FOR_EXCEPTION(true, std::logic_error, std::endl << "Piro::ThyraProductME_Constraint_SimOpt::update_1:  Deprecated Update function, it should not be called." << std::endl);
-  }
-
-  void update_2( const ROL::Vector<Real> & , bool , int  = -1 ) {
-    TEUCHOS_TEST_FOR_EXCEPTION(true, std::logic_error, std::endl << "Piro::ThyraProductME_Constraint_SimOpt::update_2:  Deprecated Update function, it should not be called." << std::endl);
   }
 
 private:

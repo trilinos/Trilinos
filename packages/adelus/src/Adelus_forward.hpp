@@ -64,12 +64,19 @@ void forward(HandleType& ahandle, ZViewType& Z, RHSViewType& RHS)
   value_type d_one     = static_cast<value_type>( 1.0);
   value_type d_min_one = static_cast<value_type>(-1.0);
 
+  int RHS_dim;
+  if constexpr ((int)RHSViewType::rank == 1) {
+    RHS_dim = 1;
+  } else if constexpr ((int)RHSViewType::rank == 2) {
+    RHS_dim = RHS.extent(1);
+  }
+
   ViewMatrixType piv_col( "piv_col", my_rows, 1 ); // portion of pivot column I am sending
-  ViewMatrixType ck( "ck", 1, RHS.extent(1) ); // rhs corresponding to current column of the backsubstitution
+  ViewMatrixType ck( "ck", 1, RHS_dim ); // rhs corresponding to current column of the backsubstitution
   ViewMatrixHostPinnType h_piv_col, h_ck;
   if (!(ahandle.get_gpuawarempi_behavior()) && isOnDeviceSpace) {
     h_piv_col = ViewMatrixHostPinnType( Kokkos::view_alloc(Kokkos::WithoutInitializing, "h_piv_col"), my_rows, 1 );
-    h_ck      = ViewMatrixHostPinnType( Kokkos::view_alloc(Kokkos::WithoutInitializing, "h_ck"), 1, RHS.extent(1) );
+    h_ck      = ViewMatrixHostPinnType( Kokkos::view_alloc(Kokkos::WithoutInitializing, "h_ck"), 1, RHS_dim );
   }
 
 #ifdef PRINT_STATUS
@@ -117,19 +124,19 @@ void forward(HandleType& ahandle, ZViewType& Z, RHSViewType& RHS)
       //}
       int curr_lrid = k/nprocs_col;//note: nprocs_col (global var) cannot be read in a device function
       if (curr_lrid < static_cast<int>(RHS.extent(0))) { //note: to avoid out-of-bounds access on the RHS
-        Kokkos::parallel_for(Kokkos::RangePolicy<execution_space>(0,RHS.extent(1)), KOKKOS_LAMBDA (const int i) {
+        Kokkos::parallel_for(Kokkos::RangePolicy<execution_space>(0,RHS_dim), KOKKOS_LAMBDA (const int i) {
           ck(0,i) = RHS(curr_lrid,i);
         });
       }
 
       if (!(ahandle.get_gpuawarempi_behavior()) && isOnDeviceSpace) {
         Kokkos::deep_copy(h_ck,ck);
-        MPI_Bcast(reinterpret_cast<char *>(h_ck.data()), RHS.extent(1)*sizeof(ADELUS_DATA_TYPE), MPI_CHAR, k_row, col_comm);
+        MPI_Bcast(reinterpret_cast<char *>(h_ck.data()), RHS_dim*sizeof(ADELUS_DATA_TYPE), MPI_CHAR, k_row, col_comm);
         Kokkos::deep_copy(ck,h_ck);
       }
       else { //GPU-aware MPI
         Kokkos::fence();
-        MPI_Bcast(reinterpret_cast<char *>(ck.data()), RHS.extent(1)*sizeof(ADELUS_DATA_TYPE), MPI_CHAR, k_row, col_comm);
+        MPI_Bcast(reinterpret_cast<char *>(ck.data()), RHS_dim*sizeof(ADELUS_DATA_TYPE), MPI_CHAR, k_row, col_comm);
       }
 
       auto sub_pivot_col = subview(piv_col, Kokkos::make_pair(0, my_rows - istart), Kokkos::ALL());
