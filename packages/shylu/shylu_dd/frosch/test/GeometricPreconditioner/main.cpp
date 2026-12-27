@@ -73,7 +73,7 @@ main(int argc, char* argv[])
   int rank = CommWorld->getRank();
 
   // The test is designed to be executed with 2 ranks!
-  assert(CommWorld->getSize() == 2); 
+  TEUCHOS_ASSERT_EQUALITY(CommWorld->getSize(), 2);
 
 
   /* We consider the following grid:
@@ -355,7 +355,7 @@ main(int argc, char* argv[])
     for (LO i = 0; i < nVerticesPerCell; ++i)
       cellVectorError += cellVectorCopy->getVector(i)->norm2();
 
-    assert(cellVectorError < 1e-8);
+    TEUCHOS_ASSERT_INEQUALITY(cellVectorError, <, 1e-8);
   }
 
 

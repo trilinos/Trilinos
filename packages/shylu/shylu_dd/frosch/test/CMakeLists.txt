@@ -1,5 +1,4 @@
 ADD_SUBDIRECTORIES(
-    GeometricPreconditioner
     Import_Tpetra
     InterfacePartitionOfUnity
     InterfaceSets
@@ -16,3 +15,8 @@ ADD_SUBDIRECTORIES(
 )
 ENDIF()
 
+IF(ShyLU_DDFROSch_ENABLE_Belos)
+    ADD_SUBDIRECTORIES(
+        GeometricPreconditioner
+    )
+ENDIF()
