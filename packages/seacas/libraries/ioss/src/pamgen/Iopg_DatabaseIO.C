@@ -494,7 +494,7 @@ namespace Iopg {
     // maps into. An particular element block contains all elements in
     // the range:
     //     offset < file_descriptor <= offset+number_elements_per_block
-    [[maybe_unused]] int offset = 0;
+    int offset = 0;
 
     for (iblk = 0; iblk < elementBlockCount; iblk++) {
       int         id           = element_block_ids[iblk];
