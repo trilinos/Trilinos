@@ -320,6 +320,111 @@ int main(int argc, char* argv[])
   numberFailedTests += CompareVectors( *x3, xhat, tol );
   numberFailedTests += ReturnCodeCheck(testName, returnCode, 0, verbose);
 
+  // Test4: Solve with both matrix equilibration and iterative refinement.
+#ifdef HAVE_TEUCHOSNUMERICS_EIGEN
+  // Iterative refinement not implemented in Eigen
+#else
+  {
+    Teuchos::RCP<DMatrix> A4 = GetRandomBandedMatrix(n,n,kl,ku);
+    for (int i=0; i<n; i++) {
+      // Ensure diagonal dominance before scaling so the equilibrated system is well-conditioned.
+      (*A4)(i,i) += STYPE(100);
+      MagnitudeType rowScale = (i % 2 == 0) ? MagnitudeType(1e-6) : MagnitudeType(1e6);
+      for (int j=TEUCHOS_MAX(0, i-kl); j<=TEUCHOS_MIN(n-1, i+ku); j++)
+        (*A4)(i,j) *= rowScale;
+    }
+    Teuchos::RCP<DVector> x4 = GetRandomVector(n);
+    Teuchos::RCP<DVector> x4_t = Teuchos::rcp( new DVector( *x4 ) );
+    for (int i=0; i<n; i++) {
+      MagnitudeType rowScale = (i % 2 == 0) ? MagnitudeType(1e-6) : MagnitudeType(1e6);
+      (*x4_t)(i) /= rowScale;
+    }
+
+    xhat.putScalar( ScalarTraits<STYPE>::zero() );
+    b.multiply(Teuchos::NO_TRANS, Teuchos::NO_TRANS, ScalarTraits<STYPE>::one(), *A4, *x4, ScalarTraits<STYPE>::zero());
+    bt.multiply(Teuchos::TRANS, Teuchos::NO_TRANS, ScalarTraits<STYPE>::one(), *A4, *x4_t, ScalarTraits<STYPE>::zero());
+#ifdef HAVE_TEUCHOS_COMPLEX
+    bct.multiply(Teuchos::CONJ_TRANS, Teuchos::NO_TRANS, ScalarTraits<STYPE>::one(), *A4, *x4_t, ScalarTraits<STYPE>::zero());
+#endif
+
+    Teuchos::RCP<BDMatrix> AB4 = Teuchos::generalToBanded( A4, kl, ku, true );
+    Teuchos::RCP<BDMatrix> AB4bak = Teuchos::rcp( new BDMatrix( *AB4 ) );
+    Teuchos::RCP<DVector> b4bak = Teuchos::rcp( new DVector( Teuchos::Copy, b ) );
+
+    Teuchos::SerialBandDenseSolver<OTYPE, STYPE> solver4;
+    solver4.factorWithEquilibration( true );
+    solver4.solveToRefinedSolution( true );
+    solver4.setMatrix( AB4 );
+    solver4.setVectors( Teuchos::rcp( &xhat, false ), Teuchos::rcp( &b, false ) );
+
+    returnCode = solver4.factor();
+    testName = "Solve with equilibration and refinement: factor() scaled A:";
+    numberFailedTests += ReturnCodeCheck(testName, returnCode, 0, verbose);
+
+    returnCode = solver4.solve();
+    testName = "Solve with equilibration and refinement: solve() scaled A (NO_TRANS):";
+    int cmp = CompareVectors( *x4, xhat, tol );
+    numberFailedTests += ReturnCodeCheck(testName, (returnCode != 0 ? returnCode : cmp), 0, verbose);
+
+    xhat.putScalar( ScalarTraits<STYPE>::zero() );
+    solver4.setVectors( Teuchos::rcp( &xhat, false ), Teuchos::rcp( &bt, false ) );
+    solver4.solveWithTransposeFlag( Teuchos::TRANS );
+    returnCode = solver4.solve();
+    testName = "Solve with equilibration and refinement: solve() scaled A (TRANS):";
+    cmp = CompareVectors( *x4_t, xhat, tol );
+    numberFailedTests += ReturnCodeCheck(testName, (returnCode != 0 ? returnCode : cmp), 0, verbose);
+
+#ifdef HAVE_TEUCHOS_COMPLEX
+    xhat.putScalar( ScalarTraits<STYPE>::zero() );
+    solver4.setVectors( Teuchos::rcp( &xhat, false ), Teuchos::rcp( &bct, false ) );
+    solver4.solveWithTransposeFlag( Teuchos::CONJ_TRANS );
+    returnCode = solver4.solve();
+    testName = "Solve with equilibration and refinement: solve() scaled A (CONJ_TRANS):";
+    cmp = CompareVectors( *x4_t, xhat, tol );
+    numberFailedTests += ReturnCodeCheck(testName, (returnCode != 0 ? returnCode : cmp), 0, verbose);
+#endif
+
+    // Solve without calling factor() first.
+    xhat.putScalar( ScalarTraits<STYPE>::zero() );
+    solver4.setMatrix( AB4bak );
+    solver4.setVectors( Teuchos::rcp( &xhat, false ), b4bak );
+    solver4.solveWithTransposeFlag( Teuchos::NO_TRANS );
+    returnCode = solver4.solve();
+    testName = "Solve with equilibration and refinement: solve() without factor() scaled A (NO_TRANS):";
+    cmp = CompareVectors( *x4, xhat, tol );
+    numberFailedTests += ReturnCodeCheck(testName, (returnCode != 0 ? returnCode : cmp), 0, verbose);
+
+    // Upper-triangular banded matrix (kl == 0) with equilibration and iterative refinement.
+    const int n_upper = 6, kl_upper = 0, ku_upper = 2;
+    Teuchos::RCP<DMatrix> A_upper = Teuchos::rcp( new DMatrix(n_upper, n_upper) );
+    for (int i=0; i<n_upper; i++) {
+      MagnitudeType rowScale = (i % 2 == 0) ? MagnitudeType(1e-6) : MagnitudeType(1e6);
+      for (int j=i; j<=TEUCHOS_MIN(n_upper-1, i+ku_upper); j++) {
+        (*A_upper)(i,j) = rowScale * ((i == j) ? STYPE(4 + i) : STYPE(0.5));
+      }
+    }
+    Teuchos::RCP<DVector> x_upper = GetRandomVector(n_upper);
+    DVector b_upper(n_upper), xhat_upper(n_upper);
+    b_upper.multiply(Teuchos::NO_TRANS, Teuchos::NO_TRANS, ScalarTraits<STYPE>::one(), *A_upper, *x_upper, ScalarTraits<STYPE>::zero());
+
+    Teuchos::RCP<BDMatrix> AB_upper = Teuchos::generalToBanded( A_upper, kl_upper, ku_upper, true );
+    Teuchos::SerialBandDenseSolver<OTYPE, STYPE> solver_upper;
+    solver_upper.factorWithEquilibration( true );
+    solver_upper.solveToRefinedSolution( true );
+    solver_upper.setMatrix( AB_upper );
+    solver_upper.setVectors( Teuchos::rcp( &xhat_upper, false ), Teuchos::rcp( &b_upper, false ) );
+
+    returnCode = solver_upper.factor();
+    testName = "Solve with equilibration and refinement: factor() upper banded (kl=0):";
+    numberFailedTests += ReturnCodeCheck(testName, returnCode, 0, verbose);
+
+    returnCode = solver_upper.solve();
+    testName = "Solve with equilibration and refinement: solve() upper banded (kl=0):";
+    cmp = CompareVectors( *x_upper, xhat_upper, tol );
+    numberFailedTests += ReturnCodeCheck(testName, (returnCode != 0 ? returnCode : cmp), 0, verbose);
+  }
+#endif
+
   //
   // If a test failed output the number of failed tests.
   //
