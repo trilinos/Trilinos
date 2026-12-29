@@ -10,6 +10,9 @@
 #ifndef SACADO_FAD_EXPRASSIGN_HPP
 #define SACADO_FAD_EXPRASSIGN_HPP
 
+#include <type_traits>
+#include "Sacado_Traits.hpp"
+
 namespace Sacado {
   namespace Fad {
 
@@ -49,6 +52,46 @@ namespace Sacado {
 #endif
 #endif
 
+    //! Customization point for dst = x expression assignment
+    template <typename DstType, typename SrcType, typename Enabled = void>
+    struct ExprAssignEqualImpl {
+      SACADO_INLINE_FUNCTION
+      static void apply(DstType& dst, const SrcType& x)
+      {
+        if constexpr (Sacado::IsStaticallySized<DstType>::value) {
+          const int sz = dst.size();
+          SACADO_FAD_DERIV_LOOP(i,sz)
+            dst.fastAccessDx(i) = x.fastAccessDx(i);
+          dst.val() = x.val();
+        }
+        else {
+          const int xsz = x.size();
+
+          if (xsz != dst.size())
+            dst.resizeAndZero(xsz);
+
+          const int sz = dst.size();
+
+          // For ViewStorage, the resize above may not in fact resize the
+          // derivative array, so it is possible that sz != xsz at this point.
+          // The only valid use case here is sz > xsz == 0, so we use sz in the
+          // assignment below
+
+          if (sz) {
+            if (x.hasFastAccess()) {
+              SACADO_FAD_DERIV_LOOP(i,sz)
+                dst.fastAccessDx(i) = x.fastAccessDx(i);
+            }
+            else
+              SACADO_FAD_DERIV_LOOP(i,sz)
+                dst.fastAccessDx(i) = x.dx(i);
+          }
+
+          dst.val() = x.val();
+        }
+      }
+    };
+
     //! Class that implements various forms of expression assignments
     /*!
      * GeneralFad uses this class to implement =, +=, -=, *=, and /= for
@@ -69,29 +112,7 @@ namespace Sacado {
       SACADO_INLINE_FUNCTION
       static void assign_equal(DstType& dst, const SrcType& x)
       {
-        const int xsz = x.size();
-
-        if (xsz != dst.size())
-          dst.resizeAndZero(xsz);
-
-        const int sz = dst.size();
-
-        // For ViewStorage, the resize above may not in fact resize the
-        // derivative array, so it is possible that sz != xsz at this point.
-        // The only valid use case here is sz > xsz == 0, so we use sz in the
-        // assignment below
-
-        if (sz) {
-          if (x.hasFastAccess()) {
-            SACADO_FAD_DERIV_LOOP(i,sz)
-              dst.fastAccessDx(i) = x.fastAccessDx(i);
-          }
-          else
-            SACADO_FAD_DERIV_LOOP(i,sz)
-              dst.fastAccessDx(i) = x.dx(i);
-        }
-
-        dst.val() = x.val();
+        ExprAssignEqualImpl<DstType, SrcType>::apply(dst, x);
       }
 
       //! Implementation of dst += x
@@ -278,10 +299,7 @@ namespace Sacado {
       SACADO_INLINE_FUNCTION
       static void assign_equal(DstType& dst, const SrcType& x)
       {
-        const int sz = dst.size();
-        SACADO_FAD_DERIV_LOOP(i,sz)
-          dst.fastAccessDx(i) = x.fastAccessDx(i);
-        dst.val() = x.val();
+        ExprAssignEqualImpl<DstType, SrcType>::apply(dst, x);
       }
 
       //! Implementation of dst += x

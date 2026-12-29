@@ -15,6 +15,7 @@
 
 #include "Sacado_Fad_Expression.hpp"
 #include "Sacado_Fad_ExpressionTraits.hpp"
+#include "Sacado_Fad_ExprAssign.hpp"
 #include "Sacado_Fad_Ops_Fwd.hpp"
 #include "Sacado_cmath.hpp"
 
@@ -71,6 +72,9 @@ namespace Sacado {                                                      \
         USING                                                           \
         return FASTACCESSDX;                                            \
       }                                                                 \
+                                                                        \
+      SACADO_INLINE_FUNCTION                                            \
+      const T& getExpr() const { return expr; }                         \
                                                                         \
     protected:                                                          \
                                                                         \
@@ -509,6 +513,12 @@ namespace Sacado {                                                      \
         USING                                                           \
         return FASTACCESSDX;                                            \
       }                                                                 \
+                                                                        \
+      SACADO_INLINE_FUNCTION                                            \
+      const T1& getExpr1() const { return expr1; }                      \
+                                                                        \
+      SACADO_INLINE_FUNCTION                                            \
+      const T2& getExpr2() const { return expr2; }                      \
                                                                         \
     protected:                                                          \
                                                                         \
@@ -2209,5 +2219,111 @@ namespace Sacado {
 } // namespace Sacado
 
 #endif // HAVE_SACADO_KOKKOS
+
+namespace Sacado {
+  namespace Fad {
+
+    // Hoist scalar exp(expr.val()) out of the derivative assignment loop so
+    // exp() is evaluated once per assignment instead of (size + 1) times.
+    template <typename DstType, typename T>
+    struct ExprAssignEqualImpl<DstType, ExpOp<T, ExprSpecDefault>> {
+      SACADO_INLINE_FUNCTION
+      static void apply(DstType& dst, const ExpOp<T, ExprSpecDefault>& x)
+      {
+        using std::exp;
+        using op_value_type = typename ExpOp<T, ExprSpecDefault>::value_type;
+        const auto& expr = x.getExpr();
+        const op_value_type ev = exp(expr.val());
+
+        if constexpr (Sacado::IsStaticallySized<DstType>::value) {
+          const int sz = dst.size();
+          SACADO_FAD_DERIV_LOOP(i,sz)
+            dst.fastAccessDx(i) = ev * expr.fastAccessDx(i);
+          dst.val() = ev;
+        }
+        else {
+          const int xsz = expr.size();
+          const bool fast_access = expr.hasFastAccess();
+
+          if (xsz != dst.size())
+            dst.resizeAndZero(xsz);
+
+          const int sz = dst.size();
+          if (sz) {
+            if (fast_access) {
+              SACADO_FAD_DERIV_LOOP(i,sz)
+                dst.fastAccessDx(i) = ev * expr.fastAccessDx(i);
+            }
+            else {
+              SACADO_FAD_DERIV_LOOP(i,sz)
+                dst.fastAccessDx(i) = ev * expr.dx(i);
+            }
+          }
+          dst.val() = ev;
+        }
+      }
+    };
+
+    // Hoist operand values out of the derivative assignment loop for Fad * Fad,
+    // eliminating redundant reloads under pointer aliasing and enabling SIMD
+    // vectorization of the derivative loop.
+    template <typename DstType, typename T1, typename T2>
+    struct ExprAssignEqualImpl<
+      DstType, MultiplicationOp<T1, T2, false, false, ExprSpecDefault>> {
+      SACADO_INLINE_FUNCTION
+      static void apply(
+        DstType& dst,
+        const MultiplicationOp<T1, T2, false, false, ExprSpecDefault>& x)
+      {
+        using OpType = MultiplicationOp<T1, T2, false, false, ExprSpecDefault>;
+        const auto& expr1 = x.getExpr1();
+        const auto& expr2 = x.getExpr2();
+        const typename OpType::value_type_1 v1 = expr1.val();
+        const typename OpType::value_type_2 v2 = expr2.val();
+
+        if constexpr (Sacado::IsStaticallySized<DstType>::value) {
+          const int sz = dst.size();
+          SACADO_FAD_DERIV_LOOP(i,sz)
+            dst.fastAccessDx(i) =
+              v1 * expr2.fastAccessDx(i) + expr1.fastAccessDx(i) * v2;
+          dst.val() = v1 * v2;
+        }
+        else {
+          const int sz1 = expr1.size();
+          const int sz2 = expr2.size();
+          const int xsz = sz1 > sz2 ? sz1 : sz2;
+          const bool fast_access = x.hasFastAccess();
+
+          if (xsz != dst.size())
+            dst.resizeAndZero(xsz);
+
+          const int sz = dst.size();
+          if (sz) {
+            if (fast_access) {
+              SACADO_FAD_DERIV_LOOP(i,sz)
+                dst.fastAccessDx(i) =
+                  v1 * expr2.fastAccessDx(i) + expr1.fastAccessDx(i) * v2;
+            }
+            else if (sz1 > 0 && sz2 > 0) {
+              SACADO_FAD_DERIV_LOOP(i,sz)
+                dst.fastAccessDx(i) =
+                  v1 * expr2.dx(i) + expr1.dx(i) * v2;
+            }
+            else if (sz1 > 0) {
+              SACADO_FAD_DERIV_LOOP(i,sz)
+                dst.fastAccessDx(i) = expr1.dx(i) * v2;
+            }
+            else {
+              SACADO_FAD_DERIV_LOOP(i,sz)
+                dst.fastAccessDx(i) = v1 * expr2.dx(i);
+            }
+          }
+          dst.val() = v1 * v2;
+        }
+      }
+    };
+
+  } // namespace Fad
+} // namespace Sacado
 
 #endif // SACADO_FAD_OPS_HPP
