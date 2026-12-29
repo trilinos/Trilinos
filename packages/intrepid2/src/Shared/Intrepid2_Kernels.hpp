@@ -22,6 +22,8 @@
 
 #include "Kokkos_Core.hpp"
 
+#include <type_traits>
+
 namespace Intrepid2 {
 
   namespace Kernels {
@@ -140,14 +142,20 @@ namespace Intrepid2 {
           r_val =  ( mat(0,0) * mat(1,1) -
                      mat(0,1) * mat(1,0) );
           break;
-        case 3:
-          r_val =  ( mat(0,0) * mat(1,1) * mat(2,2) +
-                     mat(1,0) * mat(2,1) * mat(0,2) +
-                     mat(2,0) * mat(0,1) * mat(1,2) -
-                     mat(2,0) * mat(1,1) * mat(0,2) -
-                     mat(0,0) * mat(2,1) * mat(1,2) -
-                     mat(1,0) * mat(0,1) * mat(2,2) );
+        case 3: {
+          using value_type = typename matViewType::non_const_value_type;
+          using elem_ref_t = typename std::conditional<
+            std::is_arithmetic<value_type>::value,
+            value_type,
+            decltype(mat(0,0))>::type;
+          const elem_ref_t m00 = mat(0,0), m01 = mat(0,1), m02 = mat(0,2);
+          const elem_ref_t m10 = mat(1,0), m11 = mat(1,1), m12 = mat(1,2);
+          const elem_ref_t m20 = mat(2,0), m21 = mat(2,1), m22 = mat(2,2);
+          r_val = m00 * ( m11 * m22 - m21 * m12 ) +
+                  m01 * ( m20 * m12 - m10 * m22 ) +
+                  m02 * ( m10 * m21 - m20 * m11 );
           break;
+        }
         }
         return r_val;
       }
@@ -164,49 +172,50 @@ namespace Intrepid2 {
         INTREPID2_TEST_FOR_ABORT(mat.extent(0) > 3, "Higher dimensions (> 3) are not supported.");
         INTREPID2_TEST_FOR_ABORT(mat.data() == inv.data(), "mat and inv must have different data pointer.");
         
-        const auto val = determinant(mat);
+        using value_type = typename matViewType::non_const_value_type;
+        using elem_ref_t = typename std::conditional<
+          std::is_arithmetic<value_type>::value,
+          value_type,
+          decltype(mat(0,0))>::type;
         const int m = mat.extent(0);
         switch (m) {
         case 1: {
-          inv(0,0) = 1.0/mat(0,0);
+          inv(0,0) = value_type(1)/mat(0,0);
           break;
         }
         case 2: {
-          inv(0,0) =   mat(1,1)/val;
-          inv(1,1) =   mat(0,0)/val;
+          const elem_ref_t m00 = mat(0,0), m01 = mat(0,1);
+          const elem_ref_t m10 = mat(1,0), m11 = mat(1,1);
+          const value_type inv_val = value_type(1)/(m00*m11 - m01*m10);
+          inv(0,0) =   m11*inv_val;
+          inv(1,1) =   m00*inv_val;
 
-          inv(1,0) = - mat(1,0)/val;
-          inv(0,1) = - mat(0,1)/val;
+          inv(1,0) = - m10*inv_val;
+          inv(0,1) = - m01*inv_val;
           break;
         }
         case 3: {
-          {
-            const auto val0 =   mat(1,1)*mat(2,2) - mat(2,1)*mat(1,2);
-            const auto val1 = - mat(1,0)*mat(2,2) + mat(2,0)*mat(1,2);
-            const auto val2 =   mat(1,0)*mat(2,1) - mat(2,0)*mat(1,1);
-            
-            inv(0,0) = val0/val;
-            inv(1,0) = val1/val;
-            inv(2,0) = val2/val;
-          }
-          {
-            const auto val0 =   mat(2,1)*mat(0,2) - mat(0,1)*mat(2,2);
-            const auto val1 =   mat(0,0)*mat(2,2) - mat(2,0)*mat(0,2);
-            const auto val2 = - mat(0,0)*mat(2,1) + mat(2,0)*mat(0,1);
-            
-            inv(0,1) = val0/val;
-            inv(1,1) = val1/val;
-            inv(2,1) = val2/val;
-          }
-          {
-            const auto val0 =   mat(0,1)*mat(1,2) - mat(1,1)*mat(0,2);
-            const auto val1 = - mat(0,0)*mat(1,2) + mat(1,0)*mat(0,2);
-            const auto val2 =   mat(0,0)*mat(1,1) - mat(1,0)*mat(0,1);
+          const elem_ref_t m00 = mat(0,0), m01 = mat(0,1), m02 = mat(0,2);
+          const elem_ref_t m10 = mat(1,0), m11 = mat(1,1), m12 = mat(1,2);
+          const elem_ref_t m20 = mat(2,0), m21 = mat(2,1), m22 = mat(2,2);
 
-            inv(0,2) = val0/val;
-            inv(1,2) = val1/val;
-            inv(2,2) = val2/val;
-          }
+          const value_type c00 = m11*m22 - m21*m12;
+          const value_type c10 = m20*m12 - m10*m22;
+          const value_type c20 = m10*m21 - m20*m11;
+
+          const value_type inv_val = value_type(1)/(m00*c00 + m01*c10 + m02*c20);
+
+          inv(0,0) = c00*inv_val;
+          inv(1,0) = c10*inv_val;
+          inv(2,0) = c20*inv_val;
+
+          inv(0,1) = (m21*m02 - m01*m22)*inv_val;
+          inv(1,1) = (m00*m22 - m20*m02)*inv_val;
+          inv(2,1) = (m20*m01 - m00*m21)*inv_val;
+
+          inv(0,2) = (m01*m12 - m11*m02)*inv_val;
+          inv(1,2) = (m10*m02 - m00*m12)*inv_val;
+          inv(2,2) = (m00*m11 - m10*m01)*inv_val;
           break;
         }
         }
