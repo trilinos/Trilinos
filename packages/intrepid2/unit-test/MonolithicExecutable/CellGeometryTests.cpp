@@ -636,6 +636,116 @@ namespace
     
   }
 
+  TEUCHOS_UNIT_TEST( CellGeometry, SetJacobianInv_BlockPlusDiagonal )
+  {
+    using DeviceType = DefaultTestDeviceType;
+    using PointScalar = double;
+    const double tol = 1.0e-13;
+
+    auto verify_bpd = [&](int numCells, int numPoints, int blockWidth, int spaceDim,
+                          DataVariationType cellVar, DataVariationType pointVar) {
+      const int numDiags = spaceDim - blockWidth;
+      const int nnz = blockWidth * blockWidth + numDiags;
+      const int lastNonDiag = blockWidth - 1;
+      Kokkos::Array<int, 4> extents{numCells, numPoints, spaceDim, spaceDim};
+      Kokkos::Array<DataVariationType, 4> var{cellVar, pointVar, BLOCK_PLUS_DIAGONAL, BLOCK_PLUS_DIAGONAL};
+
+      const bool cVaries = (cellVar != CONSTANT);
+      const bool pVaries = (pointVar != CONSTANT);
+
+      auto fill_block = [&](auto setEntry, int idx) {
+        if (blockWidth == 2) {
+          setEntry(0,  2.5 + 0.1 * idx); setEntry(1, -0.4 + 0.05 * idx);
+          setEntry(2,  0.3 - 0.02 * idx); setEntry(3, -3.1 - 0.1 * idx);
+        } else {
+          setEntry(0,  2.7 + 0.1 * idx); setEntry(1, -0.4 + 0.03 * idx); setEntry(2,  0.5);
+          setEntry(3,  0.35);            setEntry(4, -3.2 - 0.07 * idx); setEntry(5,  0.45);
+          setEntry(6, -0.25);            setEntry(7,  0.3);              setEntry(8,  2.9 + 0.05 * idx);
+        }
+        for (int d = 0; d < numDiags; ++d) {
+          setEntry(blockWidth * blockWidth + d, 2.0 + 0.5 * d + 0.1 * idx);
+        }
+      };
+
+      Data<PointScalar, DeviceType> jac, jacInv;
+      if (cVaries && pVaries) {
+        Kokkos::View<PointScalar***, DeviceType> inV("bpd3_in", numCells, numPoints, nnz);
+        Kokkos::View<PointScalar***, DeviceType> outV("bpd3_out", numCells, numPoints, nnz);
+        auto inH = Kokkos::create_mirror_view(Kokkos::HostSpace(), inV);
+        for (int c = 0; c < numCells; ++c)
+          for (int p = 0; p < numPoints; ++p)
+            fill_block([&](int k, double v) { inH(c, p, k) = v; }, c * numPoints + p);
+        Kokkos::deep_copy(inV, inH);
+        jac = Data<PointScalar, DeviceType>(inV, extents, var, lastNonDiag);
+        jacInv = Data<PointScalar, DeviceType>(outV, extents, var, lastNonDiag);
+      } else if (cVaries || pVaries) {
+        const int n0 = cVaries ? numCells : numPoints;
+        Kokkos::View<PointScalar**, DeviceType> inV("bpd2_in", n0, nnz);
+        Kokkos::View<PointScalar**, DeviceType> outV("bpd2_out", n0, nnz);
+        auto inH = Kokkos::create_mirror_view(Kokkos::HostSpace(), inV);
+        for (int i = 0; i < n0; ++i)
+          fill_block([&](int k, double v) { inH(i, k) = v; }, i);
+        Kokkos::deep_copy(inV, inH);
+        jac = Data<PointScalar, DeviceType>(inV, extents, var, lastNonDiag);
+        jacInv = Data<PointScalar, DeviceType>(outV, extents, var, lastNonDiag);
+      } else {
+        Kokkos::View<PointScalar*, DeviceType> inV("bpd1_in", nnz);
+        Kokkos::View<PointScalar*, DeviceType> outV("bpd1_out", nnz);
+        auto inH = Kokkos::create_mirror_view(Kokkos::HostSpace(), inV);
+        fill_block([&](int k, double v) { inH(k) = v; }, 0);
+        Kokkos::deep_copy(inV, inH);
+        jac = Data<PointScalar, DeviceType>(inV, extents, var, lastNonDiag);
+        jacInv = Data<PointScalar, DeviceType>(outV, extents, var, lastNonDiag);
+      }
+
+      CellTools<DeviceType>::setJacobianInv(jacInv, jac);
+      auto jacDet = CellTools<DeviceType>::allocateJacobianDet(jac);
+      CellTools<DeviceType>::setJacobianDet(jacDet, jac);
+
+      Kokkos::View<PointScalar****, DeviceType> jacFull("jacFull", numCells, numPoints, spaceDim, spaceDim);
+      Kokkos::View<PointScalar****, DeviceType> invFull("invFull", numCells, numPoints, spaceDim, spaceDim);
+      Kokkos::View<PointScalar**, DeviceType>   detFull("detFull", numCells, numPoints);
+      using ExecSpace = typename DeviceType::execution_space;
+      Kokkos::parallel_for("copy bpd data",
+        Kokkos::MDRangePolicy<ExecSpace, Kokkos::Rank<2>>({0, 0}, {numCells, numPoints}),
+        KOKKOS_LAMBDA(int c, int p) {
+          detFull(c, p) = jacDet(c, p);
+          for (int r = 0; r < spaceDim; ++r)
+            for (int col = 0; col < spaceDim; ++col) {
+              jacFull(c, p, r, col) = jac(c, p, r, col);
+              invFull(c, p, r, col) = jacInv(c, p, r, col);
+            }
+        });
+      Kokkos::fence();
+
+      auto jacH = getHostCopy(jacFull);
+      auto invH = getHostCopy(invFull);
+      auto detH = getHostCopy(detFull);
+      for (int c = 0; c < numCells; ++c) {
+        for (int p = 0; p < numPoints; ++p) {
+          TEST_COMPARE(std::abs(detH(c, p)), >, 1.0);
+          for (int r = 0; r < spaceDim; ++r) {
+            for (int col = 0; col < spaceDim; ++col) {
+              double prod = 0.0;
+              for (int k = 0; k < spaceDim; ++k) {
+                prod += jacH(c, p, r, k) * invH(c, p, k, col);
+              }
+              TEST_COMPARE(std::abs(prod - (r == col ? 1.0 : 0.0)), <=, tol);
+            }
+          }
+        }
+      }
+    };
+
+    // Exercise all 3 variation rank branches for blockWidth = 2 (with diagonal tail) and 3 (with diagonal tail)
+    verify_bpd(3, 4, 2, 3, GENERAL,  GENERAL);
+    verify_bpd(3, 4, 2, 3, GENERAL,  CONSTANT);
+    verify_bpd(3, 4, 2, 3, CONSTANT, CONSTANT);
+    verify_bpd(3, 4, 3, 4, GENERAL,  GENERAL);
+    verify_bpd(3, 4, 3, 4, GENERAL,  CONSTANT);
+    verify_bpd(3, 4, 3, 4, CONSTANT, CONSTANT);
+  }
+
 //TODO: write this test, using ProjectedGeometry.
 //  TEUCHOS_UNIT_TEST( CellGeometry, Jacobian_Quadratic_Quads )
 //  {

@@ -550,25 +550,25 @@ namespace Intrepid2 {
                 const auto val2 =   d*h - g*e;
                 
                 invData(cellOrdinal,pointOrdinal,0) = val0/det;
-                invData(cellOrdinal,pointOrdinal,1) = val1/det;
-                invData(cellOrdinal,pointOrdinal,2) = val2/det;
+                invData(cellOrdinal,pointOrdinal,3) = val1/det;
+                invData(cellOrdinal,pointOrdinal,6) = val2/det;
               }
               {
                 const auto val0 =   h*c - b*i;
                 const auto val1 =   a*i - g*c;
                 const auto val2 = - a*h + g*b;
                 
-                invData(cellOrdinal,pointOrdinal,3) = val0/det;
+                invData(cellOrdinal,pointOrdinal,1) = val0/det;
                 invData(cellOrdinal,pointOrdinal,4) = val1/det;
-                invData(cellOrdinal,pointOrdinal,5) = val2/det;
+                invData(cellOrdinal,pointOrdinal,7) = val2/det;
               }
               {
                 const auto val0 =   b*f - e*c;
                 const auto val1 = - a*f + d*c;
                 const auto val2 =   a*e - d*b;
 
-                invData(cellOrdinal,pointOrdinal,6) = val0/det;
-                invData(cellOrdinal,pointOrdinal,7) = val1/det;
+                invData(cellOrdinal,pointOrdinal,2) = val0/det;
+                invData(cellOrdinal,pointOrdinal,5) = val1/det;
                 invData(cellOrdinal,pointOrdinal,8) = val2/det;
               }
               break;
@@ -639,25 +639,25 @@ namespace Intrepid2 {
                 const auto val2 =   d*h - g*e;
                 
                 invData(cellPointOrdinal,0) = val0/det;
-                invData(cellPointOrdinal,1) = val1/det;
-                invData(cellPointOrdinal,2) = val2/det;
+                invData(cellPointOrdinal,3) = val1/det;
+                invData(cellPointOrdinal,6) = val2/det;
               }
               {
                 const auto val0 =   h*c - b*i;
                 const auto val1 =   a*i - g*c;
                 const auto val2 = - a*h + g*b;
                 
-                invData(cellPointOrdinal,3) = val0/det;
+                invData(cellPointOrdinal,1) = val0/det;
                 invData(cellPointOrdinal,4) = val1/det;
-                invData(cellPointOrdinal,5) = val2/det;
+                invData(cellPointOrdinal,7) = val2/det;
               }
               {
                 const auto val0 =   b*f - e*c;
                 const auto val1 = - a*f + d*c;
                 const auto val2 =   a*e - d*b;
 
-                invData(cellPointOrdinal,6) = val0/det;
-                invData(cellPointOrdinal,7) = val1/det;
+                invData(cellPointOrdinal,2) = val0/det;
+                invData(cellPointOrdinal,5) = val1/det;
                 invData(cellPointOrdinal,8) = val2/det;
               }
               break;
@@ -728,25 +728,25 @@ namespace Intrepid2 {
                 const auto val2 =   d*h - g*e;
                 
                 invData(0) = val0/det;
-                invData(1) = val1/det;
-                invData(2) = val2/det;
+                invData(3) = val1/det;
+                invData(6) = val2/det;
               }
               {
                 const auto val0 =   h*c - b*i;
                 const auto val1 =   a*i - g*c;
                 const auto val2 = - a*h + g*b;
                 
-                invData(3) = val0/det;
+                invData(1) = val0/det;
                 invData(4) = val1/det;
-                invData(5) = val2/det;
+                invData(7) = val2/det;
               }
               {
                 const auto val0 =   b*f - e*c;
                 const auto val1 = - a*f + d*c;
                 const auto val2 =   a*e - d*b;
 
-                invData(6) = val0/det;
-                invData(7) = val1/det;
+                invData(2) = val0/det;
+                invData(5) = val1/det;
                 invData(8) = val2/det;
               }
               break;
