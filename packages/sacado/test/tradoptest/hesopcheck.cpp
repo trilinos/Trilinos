@@ -50,10 +50,43 @@ UF4(tan)
 UF4(tanh)
 
 #undef UF
+#define UF_EXPR(T,expr,fn) T fn(T &x) { return (expr); }
+#define UF_EXPR4(name,expr) \
+  UF_EXPR(ADVar,expr,name ## _ADV) \
+  UF_EXPR(DADVar,expr,name ## _DADV) \
+  UF_EXPR(FDReal,expr,name ## _FDR) \
+  UF_EXPR(AFReal,expr,name ## _AFR)
+
+UF_EXPR4(recip_1,     1.0 / x)
+UF_EXPR4(recip_pos,   5.0 / x)
+UF_EXPR4(recip_neg,  -3.5 / x)
+UF_EXPR4(recip_2,     2.0 / x)
+UF_EXPR4(recip_0,     0.0 / x)
+UF_EXPR4(recip_expr,  5.0 / (x + 0.5))
+UF_EXPR4(div_rc,      x / 2.5)
+UF_EXPR4(mul_lc,      3.5 * x)
+UF_EXPR4(mul_rc,      x * 3.5)
+UF_EXPR4(pow_lc,      pow(2.5, x))
+UF_EXPR4(pow_rc,      pow(x, 2.5))
+UF_EXPR4(atan2_lc,    atan2(1.5, x))
+UF_EXPR4(atan2_rc,    atan2(x, 1.5))
+
 #define UF(T,f,fn) T fn(T &x, T &y) { return f(x,y); }
 
 UF4(atan2)
 UF4(pow)
+
+#define BF_EXPR(T,expr,fn) T fn(T &x, T &y) { return (expr); }
+#define BF_EXPR4(name,expr) \
+  BF_EXPR(ADVar,expr,name ## _ADV) \
+  BF_EXPR(DADVar,expr,name ## _DADV) \
+  BF_EXPR(FDReal,expr,name ## _FDR) \
+  BF_EXPR(AFReal,expr,name ## _AFR)
+
+BF_EXPR4(add, x + y)
+BF_EXPR4(sub, x - y)
+BF_EXPR4(mul, x * y)
+BF_EXPR4(div, x / y)
 
 typedef ADVar	(*ADVar_uf )(ADVar  &);
 typedef DADVar	(*DADVar_uf)(DADVar &);
@@ -101,7 +134,20 @@ static Func4 UT[] = {
 	U4f(sinh,  dom_all),
 	U4f(sqrt,  dom_log),
 	U4f(tan,   dom_all),
-	U4f(tanh,  dom_all)
+	U4f(tanh,  dom_all),
+	U4f(recip_1,    dom_all),
+	U4f(recip_pos,  dom_all),
+	U4f(recip_neg,  dom_all),
+	U4f(recip_2,    dom_all),
+	U4f(recip_0,    dom_all),
+	U4f(recip_expr, dom_all),
+	U4f(div_rc,     dom_all),
+	U4f(mul_lc,     dom_all),
+	U4f(mul_rc,     dom_all),
+	U4f(pow_lc,     dom_all),
+	U4f(pow_rc,     dom_log),
+	U4f(atan2_lc,   dom_all),
+	U4f(atan2_rc,   dom_all)
 	};
 
  struct
@@ -116,8 +162,17 @@ Func42 {
 
 static Func42 UT2[] = {
 	U4f(atan2, dom_all),
-	U4f(pow,   dom_log)
+	U4f(pow,   dom_log),
+	U4f(add,   dom_all),
+	U4f(sub,   dom_all),
+	U4f(mul,   dom_all),
+	U4f(div,   dom_all)
 	};
+
+#undef BF_EXPR4
+#undef BF_EXPR
+#undef UF_EXPR4
+#undef UF_EXPR
 
 #undef U4f
 #undef UF4

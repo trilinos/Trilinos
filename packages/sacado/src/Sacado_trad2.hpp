@@ -1702,7 +1702,7 @@ operator/(Double L, const ADvari<Double> &R) {
 	Double recip = 1. / R.Val;
 	Double q = L * recip;
 	Double d1 = -q*recip;
-	return *(new ADvar1g<Double>(q, d1, -q*d1, &R));
+	return *(new ADvar1g<Double>(q, d1, -2.*recip*d1, &R));
 	}
 
  template<typename Double>
