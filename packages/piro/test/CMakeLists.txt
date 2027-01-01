@@ -5,6 +5,7 @@ IF (Piro_ENABLE_NOX)
   TRIBITS_ADD_EXECUTABLE_AND_TEST(
     ThyraSolverTpetra
     EXCLUDE_IF_NOT_TRUE ${PACKAGE_NAME}_ENABLE_Ifpack2
+    EXCLUDE_IF_NOT_TRUE NOX_ENABLE_Anasazi
     SOURCES
     Main_ThyraSolver_Tpetra.cpp
     MockModelEval_A_Tpetra.cpp
