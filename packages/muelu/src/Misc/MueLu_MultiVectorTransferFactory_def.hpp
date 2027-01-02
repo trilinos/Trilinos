@@ -25,7 +25,9 @@ namespace MueLu {
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 RCP<const ParameterList> MultiVectorTransferFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::GetValidParameterList() const {
-  RCP<ParameterList> validParamList = rcp(new ParameterList());
+  static RCP<ParameterList> validParamList;
+  if (!validParamList.is_null()) return validParamList;
+  validParamList = rcp(new ParameterList());
 
   validParamList->set<std::string>("Vector name", "undefined", "Name of the vector that will be transferred on the coarse grid (level key)");  // TODO: how to set a validator without default value?
   validParamList->set<std::string>("Transfer name", "R", "Name of the operator that will be used to transfer data");

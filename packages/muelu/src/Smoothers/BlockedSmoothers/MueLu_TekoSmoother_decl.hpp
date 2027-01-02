@@ -72,7 +72,9 @@ class TekoSmoother : public SmootherPrototype<Scalar, LocalOrdinal, GlobalOrdina
   //! Input
   //@{
   RCP<const ParameterList> GetValidParameterList() const {
-    RCP<ParameterList> validParamList = rcp(new ParameterList());
+    static RCP<ParameterList> validParamList;
+    if (!validParamList.is_null()) return validParamList;
+    validParamList = rcp(new ParameterList());
     return validParamList;
   }
 
@@ -191,7 +193,9 @@ class TekoSmoother<double, int, GlobalOrdinal, Node> : public SmootherPrototype<
   //! Input
   //@{
   RCP<const ParameterList> GetValidParameterList() const {
-    RCP<ParameterList> validParamList = rcp(new ParameterList());
+    static RCP<ParameterList> validParamList;
+    if (!validParamList.is_null()) return validParamList;
+    validParamList = rcp(new ParameterList());
 
     validParamList->set<RCP<const FactoryBase>>("A", null, "Generating factory of the matrix A");
     validParamList->set<std::string>("Inverse Type", "", "Name of parameter list within 'Teko parameters' containing the Teko smoother parameters.");

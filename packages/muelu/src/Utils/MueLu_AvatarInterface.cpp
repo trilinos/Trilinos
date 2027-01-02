@@ -61,7 +61,9 @@ namespace MueLu {
 
 // ***********************************************************************
 RCP<const ParameterList> AvatarInterface::GetValidParameterList() const {
-  RCP<ParameterList> validParamList = rcp(new ParameterList());
+  static RCP<ParameterList> validParamList;
+  if (!validParamList.is_null()) return validParamList;
+  validParamList = rcp(new ParameterList());
 
   Teuchos::ParameterList pl_dummy;
   Teuchos::Array<std::string> ar_dummy;

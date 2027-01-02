@@ -54,7 +54,9 @@ AggregationExportFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::~Aggregatio
 
 template <class Scalar, class LocalOrdinal, class GlobalOrdinal, class Node>
 RCP<const ParameterList> AggregationExportFactory<Scalar, LocalOrdinal, GlobalOrdinal, Node>::GetValidParameterList() const {
-  RCP<ParameterList> validParamList = rcp(new ParameterList());
+  static RCP<ParameterList> validParamList;
+  if (!validParamList.is_null()) return validParamList;
+  validParamList = rcp(new ParameterList());
 
   std::string output_msg =
       "Output filename template (%TIMESTEP is replaced by \'Output file: time step\' variable,"
