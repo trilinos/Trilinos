@@ -51,27 +51,27 @@ int main(int argc, char *argv[]) {
     int    n = parlist->sublist("Problem").get("Number of time steps", 50); // Number of time steps
 
     // Initialize iteration vectors.
-    ROL::Ptr<std::vector<RealT> > u_ptr    = ROL::makePtr<std::vector<RealT>>(9*n+10);
-    ROL::Ptr<std::vector<RealT> > ulb_ptr  = ROL::makePtr<std::vector<RealT>>(9*n+10);
-    ROL::Ptr<std::vector<RealT> > uub_ptr  = ROL::makePtr<std::vector<RealT>>(9*n+10);
-    ROL::Ptr<std::vector<RealT> > z_ptr    = ROL::makePtr<std::vector<RealT>>(2);
-    ROL::Ptr<std::vector<RealT> > zlb_ptr  = ROL::makePtr<std::vector<RealT>>(2);
-    ROL::Ptr<std::vector<RealT> > zub_ptr  = ROL::makePtr<std::vector<RealT>>(2);
-    ROL::Ptr<std::vector<RealT> > emul_ptr = ROL::makePtr<std::vector<RealT>>(9*n+10);
-    ROL::Ptr<std::vector<RealT> > imul_ptr = ROL::makePtr<std::vector<RealT>>(n+1);
-    ROL::Ptr<std::vector<RealT> > ilb_ptr  = ROL::makePtr<std::vector<RealT>>(n+1);
-    ROL::Ptr<std::vector<RealT> > iub_ptr  = ROL::makePtr<std::vector<RealT>>(n+1);
-    ROL::Ptr<ROL::Vector<RealT> > up       = ROL::makePtr<ROL::StdVector<RealT>>(u_ptr);
-    ROL::Ptr<ROL::Vector<RealT> > ulbp     = ROL::makePtr<ROL::StdVector<RealT>>(ulb_ptr);
-    ROL::Ptr<ROL::Vector<RealT> > uubp     = ROL::makePtr<ROL::StdVector<RealT>>(uub_ptr);
-    ROL::Ptr<ROL::Vector<RealT> > zp       = ROL::makePtr<ROL::StdVector<RealT>>(z_ptr);
-    ROL::Ptr<ROL::Vector<RealT> > zlbp     = ROL::makePtr<ROL::StdVector<RealT>>(zlb_ptr);
-    ROL::Ptr<ROL::Vector<RealT> > zubp     = ROL::makePtr<ROL::StdVector<RealT>>(zub_ptr);
-    ROL::Ptr<ROL::Vector<RealT> > emul     = ROL::makePtr<ROL::StdVector<RealT>>(emul_ptr);
-    ROL::Ptr<ROL::Vector<RealT> > imul     = ROL::makePtr<ROL::StdVector<RealT>>(imul_ptr);
-    ROL::Ptr<ROL::Vector<RealT> > ilbp     = ROL::makePtr<ROL::StdVector<RealT>>(ilb_ptr);
-    ROL::Ptr<ROL::Vector<RealT> > iubp     = ROL::makePtr<ROL::StdVector<RealT>>(iub_ptr);
-    ROL::Ptr<ROL::Vector<RealT> > x        = ROL::makePtr<ROL::Vector_SimOpt<RealT>>(up,zp);
+    const auto u_ptr    = ROL::makePtr<std::vector<RealT>>(9*n+10);
+    const auto ulb_ptr  = ROL::makePtr<std::vector<RealT>>(9*n+10);
+    const auto uub_ptr  = ROL::makePtr<std::vector<RealT>>(9*n+10);
+    const auto z_ptr    = ROL::makePtr<std::vector<RealT>>(2);
+    const auto zlb_ptr  = ROL::makePtr<std::vector<RealT>>(2);
+    const auto zub_ptr  = ROL::makePtr<std::vector<RealT>>(2);
+    const auto emul_ptr = ROL::makePtr<std::vector<RealT>>(9*n+10);
+    const auto imul_ptr = ROL::makePtr<std::vector<RealT>>(n+1);
+    const auto ilb_ptr  = ROL::makePtr<std::vector<RealT>>(n+1);
+    const auto iub_ptr  = ROL::makePtr<std::vector<RealT>>(n+1);
+    ROL::Ptr<ROL::Vector<RealT>> up   = ROL::makePtr<ROL::StdVector<RealT>>(u_ptr);
+    ROL::Ptr<ROL::Vector<RealT>> ulbp = ROL::makePtr<ROL::StdVector<RealT>>(ulb_ptr);
+    ROL::Ptr<ROL::Vector<RealT>> uubp = ROL::makePtr<ROL::StdVector<RealT>>(uub_ptr);
+    ROL::Ptr<ROL::Vector<RealT>> zp   = ROL::makePtr<ROL::StdVector<RealT>>(z_ptr);
+    ROL::Ptr<ROL::Vector<RealT>> zlbp = ROL::makePtr<ROL::StdVector<RealT>>(zlb_ptr);
+    ROL::Ptr<ROL::Vector<RealT>> zubp = ROL::makePtr<ROL::StdVector<RealT>>(zub_ptr);
+    ROL::Ptr<ROL::Vector<RealT>> emul = ROL::makePtr<ROL::StdVector<RealT>>(emul_ptr);
+    ROL::Ptr<ROL::Vector<RealT>> imul = ROL::makePtr<ROL::StdVector<RealT>>(imul_ptr);
+    ROL::Ptr<ROL::Vector<RealT>> ilbp = ROL::makePtr<ROL::StdVector<RealT>>(ilb_ptr);
+    ROL::Ptr<ROL::Vector<RealT>> iubp = ROL::makePtr<ROL::StdVector<RealT>>(iub_ptr);
+    ROL::Ptr<ROL::Vector<RealT>> x    = ROL::makePtr<ROL::Vector_SimOpt<RealT>>(up,zp);
 
     // Fill initial state
     RealT N(n), one(1), T(1.5);
@@ -102,58 +102,46 @@ int main(int argc, char *argv[]) {
     }
 
     // Initialize bound constraints
-    ROL::Ptr<ROL::Bounds<RealT> > ubnd
-      = ROL::makePtr<ROL::Bounds<RealT>>(ulbp,uubp);
-    ROL::Ptr<ROL::Bounds<RealT> > zbnd
-      = ROL::makePtr<ROL::Bounds<RealT>>(zlbp,zubp);
+    ROL::Ptr<ROL::BoundConstraint<RealT>> ubnd = ROL::makePtr<ROL::Bounds<RealT>>(ulbp,uubp);
+    ROL::Ptr<ROL::BoundConstraint<RealT>> zbnd = ROL::makePtr<ROL::Bounds<RealT>>(zlbp,zubp);
     zbnd->deactivate();
-    ROL::Ptr<ROL::BoundConstraint<RealT> > xbnd
-      = ROL::makePtr<ROL::BoundConstraint_SimOpt<RealT>>(ubnd,zbnd);
-    ROL::Ptr<ROL::Bounds<RealT> > ibnd
-      = ROL::makePtr<ROL::Bounds<RealT>>(ilbp,iubp);
+    ROL::Ptr<ROL::BoundConstraint<RealT>> xbnd = ROL::makePtr<ROL::BoundConstraint_SimOpt<RealT>>(ubnd,zbnd);
+    ROL::Ptr<ROL::BoundConstraint<RealT>> ibnd = ROL::makePtr<ROL::Bounds<RealT>>(ilbp,iubp);
 
     // Dynamic constraints
-    ROL::Ptr<PuttingConstraint<RealT> > econ
-      = ROL::makePtr<PuttingConstraint<RealT>>(g,m,x0,y0,xn,yn,mu);
+    ROL::Ptr<ROL::Constraint_SimOpt<RealT>> econ = ROL::makePtr<PuttingConstraint<RealT>>(g,m,x0,y0,xn,yn,mu);
 
     // Green constraints
-    ROL::Ptr<GreenConstraint<RealT> > icon
-      = ROL::makePtr<GreenConstraint<RealT>>();
+    ROL::Ptr<ROL::Constraint<RealT>> icon = ROL::makePtr<GreenConstraint<RealT>>();
 
     // Final speed objective
     RealT target = sf*sf;
-    ROL::Ptr<PuttingObjective<RealT> > obj
-      = ROL::makePtr<PuttingObjective<RealT>>(target);
+    ROL::Ptr<ROL::Objective_SimOpt<RealT>> obj = ROL::makePtr<PuttingObjective<RealT>>(target);
 
     // Initialize optimization problem
-    ROL::Ptr<ROL::OptimizationProblem<RealT> > problem;
+    ROL::Ptr<ROL::Problem<RealT>> problem;
     bool useReduced = parlist->sublist("Problem").get("Use reduced space",false);
     if (!useReduced) {
       bool useGreenCon = parlist->sublist("Problem").get("Use green constraint",false);
-      if (!useGreenCon) {
-        problem = ROL::makePtr<ROL::OptimizationProblem<RealT>>(obj,x,xbnd,econ,emul);
-      }
-      else {
-        problem = ROL::makePtr<ROL::OptimizationProblem<RealT>>(obj,x,xbnd,econ,emul,icon,imul,ibnd);
-      }
+      problem = ROL::makePtr<ROL::Problem<RealT>>(obj,x);
+      problem->addBoundConstraint(xbnd);
+      problem->addConstraint("Dynamic",econ,emul);
+      if (useGreenCon)
+        problem->addConstraint("Green",icon,imul,ibnd);
     }
     else {
       econ->setSolveParameters(*parlist);
-      ROL::Ptr<ROL::VectorController<RealT> > stateStore
-        = ROL::makePtr<ROL::VectorController<RealT>>();
-      ROL::Ptr<ROL::Objective<RealT> > robj
-        = ROL::makePtr<ROL::Reduced_Objective_SimOpt<RealT>>(obj,econ,stateStore,up,zp,emul,true,false);
-      problem = ROL::makePtr<ROL::OptimizationProblem<RealT>>(robj,zp);
+      auto stateStore = ROL::makePtr<ROL::VectorController<RealT>>();
+      ROL::Ptr<ROL::Objective<RealT>> robj = ROL::makePtr<ROL::Reduced_Objective_SimOpt<RealT>>(obj,econ,stateStore,up,zp,emul,true,false);
+      problem = ROL::makePtr<ROL::Problem<RealT>>(robj,zp);
     }
 
     // Check derivatives
     bool checkDeriv = parlist->sublist("Problem").get("Check derivatives",false);
-    if (checkDeriv) {
-      problem->check(*outStream);
-    }
+    if (checkDeriv) problem->check(true,*outStream);
 
     // Initialize optimization solver
-    ROL::OptimizationSolver<RealT> solver(*problem,*parlist);
+    ROL::Solver<RealT> solver(problem,*parlist);
 
     // Solve putting control problem
     solver.solve(*outStream);
@@ -166,28 +154,29 @@ int main(int argc, char *argv[]) {
     // Print optimal trajectory
     bool printTrajectory = parlist->sublist("Problem").get("Print trajectory",true);
     if (printTrajectory) {
-      std::ofstream xFile, vFile, aFile;
-      xFile.open("position.txt");
-      vFile.open("velocity.txt");
-      aFile.open("acceleration.txt");
-      for (int i = 0; i < n+1; ++i) {
-        xFile << std::scientific << std::setprecision(8) << std::setw(12) << std::left;
-        xFile << (*u_ptr)[i]       << "  " << (*u_ptr)[n+1+i]   << "  " << (*u_ptr)[2*n+2+i] << std::endl;
-        vFile << std::scientific << std::setprecision(8) << std::setw(12) << std::left;
-        vFile << (*u_ptr)[3*n+3+i] << "  " << (*u_ptr)[4*n+4+i] << "  " << (*u_ptr)[5*n+5+i] << std::endl;
-        aFile << std::scientific << std::setprecision(8) << std::setw(12) << std::left;
-        aFile << (*u_ptr)[6*n+6+i] << "  " << (*u_ptr)[7*n+7+i] << "  " << (*u_ptr)[8*n+8+i] << std::endl;
+      std::ofstream xFile("position.txt");
+      std::ofstream vFile("velocity.txt");
+      std::ofstream aFile("acceleration.txt");
+      if (xFile.is_open() && vFile.is_open() && aFile.is_open()) {
+        for (int i = 0; i < n+1; ++i) {
+          xFile << std::scientific << std::setprecision(8) << std::setw(12) << std::left;
+          xFile << (*u_ptr)[i]       << "  " << (*u_ptr)[n+1+i]   << "  " << (*u_ptr)[2*n+2+i] << std::endl;
+          vFile << std::scientific << std::setprecision(8) << std::setw(12) << std::left;
+          vFile << (*u_ptr)[3*n+3+i] << "  " << (*u_ptr)[4*n+4+i] << "  " << (*u_ptr)[5*n+5+i] << std::endl;
+          aFile << std::scientific << std::setprecision(8) << std::setw(12) << std::left;
+          aFile << (*u_ptr)[6*n+6+i] << "  " << (*u_ptr)[7*n+7+i] << "  " << (*u_ptr)[8*n+8+i] << std::endl;
+        }
+        xFile.close();
+        vFile.close();
+        aFile.close();
       }
-      xFile.close();
-      vFile.close();
-      aFile.close();
     }
 
 /*
     RealT tol(1e-8);
     std::ofstream jacFile;
     jacFile.open("jacobian.txt");
-    ROL::Ptr<ROL::Vector<RealT> > jv = emul->clone();
+    ROL::Ptr<ROL::Vector<RealT>> jv = emul->clone();
     for (int i = 0; i < 9*n+10; ++i) {
       jacFile << std::scientific << std::setprecision(8) << std::setw(12) << std::left;
       for (int j = 0; j < 9*n+10; ++j) {
@@ -198,7 +187,7 @@ int main(int argc, char *argv[]) {
     }
     jacFile.close();
 
-    ROL::Ptr<ROL::Vector<RealT> > ajv = up->clone();
+    ROL::Ptr<ROL::Vector<RealT>> ajv = up->clone();
     std::ofstream ajacFile;
     ajacFile.open("adjoint-jacobian.txt");
     for (int j = 0; j < 9*n+10; ++j) {

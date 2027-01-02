@@ -15,10 +15,8 @@
 #include "ROL_StdVector.hpp"
 #include "ROL_Objective.hpp"
 #include "ROL_Bounds.hpp"
-#include "ROL_Algorithm.hpp"
-#include "ROL_PrimalDualActiveSetStep.hpp"
-#include "ROL_TrustRegionStep.hpp"
-#include "ROL_StatusTest.hpp"
+#include "ROL_TypeB_PrimalDualActiveSetAlgorithm.hpp"
+#include "ROL_TypeB_LinMoreAlgorithm.hpp"
 #include "ROL_Types.hpp"
 #include "ROL_HelperFunctions.hpp"
 #include "ROL_Stream.hpp"
@@ -482,6 +480,7 @@ int main(int argc, char *argv[]) {
 
     ROL::ParameterList parlist;
 
+    parlist.sublist("General").set("Output Level",1);
     // Krylov parameters.
     parlist.sublist("General").sublist("Krylov").set("Absolute Tolerance",1.e-8);
     parlist.sublist("General").sublist("Krylov").set("Relative Tolerance",1.e-4);
@@ -497,17 +496,12 @@ int main(int argc, char *argv[]) {
     parlist.sublist("Status Test").set("Step Tolerance",1.e-14);
     parlist.sublist("Status Test").set("Iteration Limit",100);
 
-    ROL::Ptr<ROL::Step<RealT>>       step;
-    ROL::Ptr<ROL::StatusTest<RealT>> status;
-
     // Define algorithm.
-    step = ROL::makePtr<ROL::PrimalDualActiveSetStep<RealT>>(parlist);
-    status = ROL::makePtr<ROL::StatusTest<RealT>>(parlist);
-    ROL::Algorithm<RealT> algo(step,status,false);
+    ROL::TypeB::PrimalDualActiveSetAlgorithm<RealT> algo(parlist);
 
     x.zero();
     obj.deactivateInertia();
-    algo.run(x,obj,icon,true,*outStream);
+    algo.run(x,obj,icon,*outStream);
 
     // Output control to file.
     std::ofstream file;
@@ -523,13 +517,11 @@ int main(int argc, char *argv[]) {
     parlist.sublist("Step").sublist("Trust Region").set("Subproblem Solver", "Truncated CG");
     parlist.sublist("Step").sublist("Trust Region").set("Initial Radius", 1e3);
     parlist.sublist("Step").sublist("Trust Region").set("Maximum Radius", 1e8);
-    step = ROL::makePtr<ROL::TrustRegionStep<RealT>>(parlist);
-    status = ROL::makePtr<ROL::StatusTest<RealT>>(parlist);
-    ROL::Algorithm<RealT> algo_tr(step,status,false);
+    ROL::TypeB::LinMoreAlgorithm<RealT> algo_tr(parlist);
     // Run Algorithm
     y.zero();
     obj.deactivateInertia();
-    algo_tr.run(y,obj,icon,true,*outStream);
+    algo_tr.run(y,obj,icon,*outStream);
 
     std::ofstream file_tr;
     file_tr.open("control_TR.txt");

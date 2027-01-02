@@ -8,11 +8,11 @@
 // @HEADER
 
 /*! \file  test_01.cpp
-    \brief Test StatusTest input mechanism in OptimizationSolver.
+    \brief Test StatusTest input mechanism in Solver.
 */
 
 #include "ROL_GetTestProblems.hpp"
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_Solver.hpp"
 #include "ROL_Stream.hpp"
 #include "ROL_GlobalMPISession.hpp"
 
@@ -59,32 +59,33 @@ int main(int argc, char *argv[]) {
 
   try {
     std::string filename = "input.xml";
-    ROL::Ptr<ROL::ParameterList> parlist = ROL::getParametersFromXmlFile( filename );
+    const auto parlist = ROL::getParametersFromXmlFile( filename );
 
     // Setup optimization problem
-    ROL::Ptr<ROL::Vector<RealT> > x0;
-    std::vector<ROL::Ptr<ROL::Vector<RealT> > > z;
-    ROL::Ptr<ROL::OptimizationProblem<RealT> > optProblem;
+    ROL::Ptr<ROL::Vector<RealT>> x0;
+    std::vector<ROL::Ptr<ROL::Vector<RealT>>> z;
+    ROL::Ptr<ROL::Problem<RealT>> optProblem;
     ROL::GetTestProblem<RealT>(optProblem,x0,z,ROL::TESTOPTPROBLEM_HS1);
-    ROL::Ptr<ROL::Vector<RealT> > x = x0->clone(); x->set(*x0);
+    const auto x = x0->clone();
+    x->set(*x0);
 
     // Get Dimension of Problem
     int dim = x0->dimension();
     parlist->sublist("General").sublist("Krylov").set("Iteration Limit", 2*dim);
 
     // Check Derivatives
-    optProblem->check(*outStream);
+    optProblem->finalize(false,true,*outStream);
+    optProblem->check(true,*outStream);
 
     // Error Vector
-    ROL::Ptr<ROL::Vector<RealT> > e = x0->clone();
+    const auto e = x0->clone();
     e->zero();
 
     // Setup optimization solver
     parlist->sublist("Status Test").set("Gradient Tolerance",static_cast<RealT>(1e-6));
     parlist->sublist("Step").set("Type", "Interior Point");
-    ROL::OptimizationSolver<RealT> optSolver(*optProblem,*parlist);
-    ROL::Ptr<ROL::StatusTest<RealT> > myStatus
-      = ROL::makePtr<myStatusTest<RealT>>(1.e-8);
+    ROL::Solver<RealT> optSolver(optProblem,*parlist);
+    const auto myStatus = ROL::makePtr<myStatusTest<RealT>>(1.e-8);
     optSolver.solve(*outStream, myStatus, false);
 
     // Compute Error

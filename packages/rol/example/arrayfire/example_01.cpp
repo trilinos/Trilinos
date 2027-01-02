@@ -12,9 +12,7 @@
     \addtogroup examples_group
 */
 
-#include "ROL_Algorithm.hpp"
-#include "ROL_LineSearchStep.hpp"
-#include "ROL_StatusTest.hpp"
+#include "ROL_TypeU_LineSearchAlgorithm.hpp"
 #include "ROL_Stream.hpp"
 #include "ROL_GlobalMPISession.hpp"
 #include "ROL_XMLReader.hpp"
@@ -61,11 +59,7 @@ int main(int argc, char *argv[]) {
     Teuchos::updateParametersFromXmlFile( filename, parlist.ptr() );
 
     // Define algorithm.
-    ROL::Ptr<ROL::Step<RealT>>
-      step = ROL::makePtr<ROL::LineSearchStep<RealT>>(*parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>>
-      status = ROL::makePtr<ROL::StatusTest<RealT>>(*parlist);
-    ROL::Algorithm<RealT> algo(step,status,false);
+    ROL::TypeU::LineaSearchAlgorithm<RealT> algo(*parlist);
 
     // Iteration Vector
     /***** Display ArrayFire info. *****/
@@ -94,7 +88,7 @@ int main(int argc, char *argv[]) {
     ROL::ArrayFireVector<RealT,ElementT> x(x_ptr);
 
     // Run Algorithm
-    algo.run(x, obj, true, *outStream);
+    algo.run(x, obj, *outStream);
     //af_print(*x_ptr);
 
   }

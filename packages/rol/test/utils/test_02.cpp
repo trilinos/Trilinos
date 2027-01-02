@@ -15,10 +15,7 @@
 
 #include "ROL_GlobalMPISession.hpp"
 
-#include "ROL_Algorithm.hpp"
-#include "ROL_BisectionScalarMinimization.hpp"
-#include "ROL_LineSearchStep.hpp"
-#include "ROL_StatusTest.hpp"
+#include "ROL_TypeU_LineSearchAlgorithm.hpp"
 #include "ROL_StdVector.hpp"
 #include "ROL_Zakharov.hpp"
 
@@ -28,13 +25,6 @@ typedef double RealT;
 int main(int argc, char *argv[] ) {
 
   ROL::GlobalMPISession mpiSession(&argc, &argv);
-
-   
-  using namespace ROL;
-
-  typedef std::vector<RealT> vector;
-  typedef Vector<RealT>      V;
-  typedef StdVector<RealT>   SV;
 
   // This little trick lets us print to std::cout only if a (dummy) command-line argument is provided.
   int iprint     = argc - 1;
@@ -56,33 +46,27 @@ int main(int argc, char *argv[] ) {
 
     int dim = 10;
    
-    ROL::Ptr<vector> x_ptr = ROL::makePtr<vector>( dim, 0.0 );
-    ROL::Ptr<vector> k_ptr = ROL::makePtr<vector>( dim, 0.0 );
+    ROL::Ptr<std::vector<RealT>> x_ptr = ROL::makePtr<std::vector<RealT>>( dim, 0.0 );
+    ROL::Ptr<std::vector<RealT>> k_ptr = ROL::makePtr<std::vector<RealT>>( dim, 0.0 );
 
     for (int i=0; i<dim; i++) {
-      (*x_ptr)[i]   = 2;
-      (*k_ptr)[i]   = i+1.0;
+      (*x_ptr)[i] = 2;
+      (*k_ptr)[i] = i+1.0;
     }
 
-    ROL::Ptr<V> k = ROL::makePtr<SV>(k_ptr);
-    SV x(x_ptr);
+    ROL::Ptr<ROL::Vector<RealT>> k = ROL::makePtr<ROL::StdVector<RealT>>(k_ptr);
+    ROL::StdVector<RealT> x(x_ptr);
 
-    ZOO::Objective_Zakharov<RealT> obj(k);
+    ROL::ZOO::Objective_Zakharov<RealT> obj(k);
 
     ROL::ParameterList parlist;
+    parlist.sublist("Step").sublist("Line Search").sublist("Line-Search Method").set("Type","Bisection");
+    parlist.sublist("Step").sublist("Line Search").sublist("Line-Search Method").sublist("Bisection").set("Tolerance",1.e-10);
+    parlist.sublist("Step").sublist("Line Search").sublist("Line-Search Method").sublist("Bisection").set("Iteration Limit",1000);
 
-    parlist.sublist("Scalar Minimization").set("Type","Bisection");
-    parlist.sublist("Scalar Minimization").sublist("Bisection").set("Tolerance",1.e-10);
-    parlist.sublist("Scalar Minimization").sublist("Bisection").set("Iteration Limit",1000);
-
-    ROL::Ptr<ScalarMinimization<RealT>> sm = ROL::makePtr<BisectionScalarMinimization<RealT>>(parlist);
-    ROL::Ptr<LineSearch<RealT>>         ls = ROL::makePtr<ScalarMinimizationLineSearch<RealT>>(parlist, sm);
-    ROL::Ptr<Step<RealT>>             step = ROL::makePtr<LineSearchStep<RealT>>( parlist, ls );
-    ROL::Ptr<StatusTest<RealT>>     status = ROL::makePtr<StatusTest<RealT>>(parlist);
-
-    Algorithm<RealT> algo( step, status, false );
+    const auto algo = ROL::makePtr<ROL::TypeU::LineSearchAlgorithm<RealT>>(parlist);
  
-    algo.run(x, obj, true, *outStream);  
+    algo->run(x, obj, *outStream);
 
     RealT abserr = x.norm();
 

@@ -16,10 +16,8 @@
 
 #include "ROL_Types.hpp"
 #include "ROL_PoissonInversion.hpp"
-#include "ROL_Algorithm.hpp"
-#include "ROL_LineSearchStep.hpp"
-#include "ROL_TrustRegionStep.hpp"
-#include "ROL_StatusTest.hpp"
+#include "ROL_TypeU_LineSearchAlgorithm.hpp"
+#include "ROL_TypeU_TrustRegionAlgorithm.hpp"
 #include "ROL_Stream.hpp"
 #include "ROL_GlobalMPISession.hpp"
 
@@ -54,20 +52,17 @@ int main(int argc, char *argv[]) {
     ROL::ParameterList parlist;
     std::string stepname = "Trust Region";
     parlist.sublist("Step").sublist(stepname).set("Subproblem Solver", "Truncated CG");
+    parlist.sublist("General").set("Output Level",1);
     parlist.sublist("General").sublist("Krylov").set("Iteration Limit",50);
     parlist.sublist("General").sublist("Krylov").set("Relative Tolerance",1e-2);
     parlist.sublist("General").sublist("Krylov").set("Absolute Tolerance",1e-4);
     parlist.sublist("Status Test").set("Gradient Tolerance",1.e-12);
     parlist.sublist("Status Test").set("Step Tolerance",1.e-14);
     parlist.sublist("Status Test").set("Iteration Limit",100);
-    ROL::Ptr<ROL::Step<RealT>>
-      step = ROL::makePtr<ROL::TrustRegionStep<RealT>>(parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>>
-      status = ROL::makePtr<ROL::StatusTest<RealT>>(parlist);
-    ROL::Algorithm<RealT> algo(step,status,false);
+    ROL::TypeU::TrustRegionAlgorithm<RealT> algo(parlist);
 
     // Iteration vector.
-    ROL::Ptr<std::vector<RealT> > x_ptr = ROL::makePtr<std::vector<RealT>>(dim, 0.0);
+    ROL::Ptr<std::vector<RealT>> x_ptr = ROL::makePtr<std::vector<RealT>>(dim, 0.0);
     // Set initial guess.
     for (int i=0; i<dim; i++) {
       (*x_ptr)[i] = 0.1;
@@ -75,7 +70,7 @@ int main(int argc, char *argv[]) {
     ROL::StdVector<RealT> x(x_ptr);
 
     // Run algorithm.
-    algo.run(x, obj, true, *outStream);
+    algo.run(x, obj, *outStream);
 
     // Compute dense Hessian matrix. 
     Teuchos::SerialDenseMatrix<int, RealT> H(x.dimension(), x.dimension());
@@ -83,7 +78,7 @@ int main(int argc, char *argv[]) {
     //H.print(*outStream);
 
     // Compute and print eigenvalues.
-    std::vector<std::vector<RealT> > eigenvals = ROL::computeEigenvalues<RealT>(H);
+    std::vector<std::vector<RealT>> eigenvals = ROL::computeEigenvalues<RealT>(H);
 
     *outStream << "\nEigenvalues:\n";
     for (unsigned i=0; i<(eigenvals[0]).size(); i++) {
@@ -128,11 +123,17 @@ int main(int argc, char *argv[]) {
     for (unsigned i=0; i<(eigenvals[0]).size(); i++) {
       if ( std::abs( (genEigenvals[0])[i] - (eigenvals[0])[i] ) > errtol*((eigenvals[0])[i]+ROL::ROL_THRESHOLD<RealT>()) ) {
         errorFlag++;
-        *outStream << std::scientific << std::setprecision(20) << "Real genEigenvals - eigenvals (" << i << ") = " << std::abs( (genEigenvals[0])[i] - (eigenvals[0])[i] ) << " > " << errtol*((eigenvals[0])[i]+1e4*ROL::ROL_THRESHOLD<RealT>()) << "\n";
+        *outStream << std::scientific << std::setprecision(20)
+          << "Real genEigenvals - eigenvals (" << i << ") = "
+          << std::abs( (genEigenvals[0])[i] - (eigenvals[0])[i] ) << " > "
+          << errtol*((eigenvals[0])[i]+1e4*ROL::ROL_THRESHOLD<RealT>()) << std::endl;
       }
       if ( std::abs( (genEigenvals[1])[i] - (eigenvals[1])[i] ) > errtol*((eigenvals[1])[i]+ROL::ROL_THRESHOLD<RealT>()) ) {
         errorFlag++;
-        *outStream << std::scientific << std::setprecision(20) << "Imag genEigenvals - eigenvals (" << i << ") = " << std::abs( (genEigenvals[1])[i] - (eigenvals[1])[i] ) << " > " << errtol*((eigenvals[1])[i]+ROL::ROL_THRESHOLD<RealT>()) << "\n";
+        *outStream << std::scientific << std::setprecision(20)
+          << "Imag genEigenvals - eigenvals (" << i << ") = "
+          << std::abs( (genEigenvals[1])[i] - (eigenvals[1])[i] ) << " > "
+          << errtol*((eigenvals[1])[i]+ROL::ROL_THRESHOLD<RealT>()) << "\n";
       }
     }
 
@@ -146,17 +147,15 @@ int main(int argc, char *argv[]) {
     HinvH -= M;
     if (HinvH.normOne() > errtol) {
         errorFlag++;
-        *outStream << std::scientific << std::setprecision(20) << "1-norm of H*inv(H) - I = " << HinvH.normOne() << " > " << errtol << "\n";      
+        *outStream << std::scientific << std::setprecision(20)
+          << "1-norm of H*inv(H) - I = " << HinvH.normOne() << " > "
+          << errtol << "\n";      
     }
 
     // Use Newton algorithm with line search.
     stepname = "Line Search";
     parlist.sublist("Step").sublist(stepname).sublist("Descent Method").set("Type", "Newton's Method");
-    ROL::Ptr<ROL::Step<RealT>>
-      newton_step = ROL::makePtr<ROL::LineSearchStep<RealT>>(parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>>
-      newton_status = ROL::makePtr<ROL::StatusTest<RealT>>(parlist);
-    ROL::Algorithm<RealT> newton_algo(newton_step,newton_status,false);
+    ROL::TypeU::LineSearchAlgorithm<RealT> newton_algo(parlist);
 
     // Reset initial guess.
     for (int i=0; i<dim; i++) {
@@ -164,15 +163,18 @@ int main(int argc, char *argv[]) {
     }
 
     // Run Newton algorithm.
-    newton_algo.run(x, obj, true, *outStream);
+    newton_algo.run(x, obj, *outStream);
 
-    ROL::Ptr<const ROL::AlgorithmState<RealT> > new_state = newton_algo.getState();
-    ROL::Ptr<const ROL::AlgorithmState<RealT> > old_state = algo.getState();
+    ROL::Ptr<const ROL::TypeU::AlgorithmState<RealT>> new_state = newton_algo.getState();
+    ROL::Ptr<const ROL::TypeU::AlgorithmState<RealT>> old_state = algo.getState();
     *outStream << "old_optimal_value = " << old_state->value << std::endl;
     *outStream << "new_optimal_value = " << new_state->value << std::endl;
     if ( std::abs(new_state->value - old_state->value) / std::abs(old_state->value) > errtol ) {
         errorFlag++;
-        *outStream << std::scientific << std::setprecision(20) << "\nabs(new_optimal_value - old_optimal_value) / abs(old_optimal_value)  = " << std::abs(new_state->value - old_state->value) / std::abs(old_state->value) << " > " << errtol << "\n";      
+        *outStream << std::scientific << std::setprecision(20)
+          << "\nabs(new_optimal_value - old_optimal_value) / abs(old_optimal_value)  = "
+          << std::abs(new_state->value - old_state->value) / std::abs(old_state->value)
+          << " > " << errtol << std::endl;
     }
 
   }

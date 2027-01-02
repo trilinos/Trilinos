@@ -221,7 +221,7 @@ int main(int argc, char *argv[]) {
     /*************************************************************************/
     auto opt = ROL::makePtr<ROL::StochasticProblem<RealT>>(objReduced,zp);
     opt->addBoundConstraint(bnd);
-    parlist->sublist("SOL").set("Initial Statistic", static_cast<RealT>(1));
+    parlist->sublist("SOL").sublist("Objective").set("Initial Statistic", static_cast<RealT>(1));
     opt->makeObjectiveStochastic(*parlist,sampler);
 
     /*************************************************************************/

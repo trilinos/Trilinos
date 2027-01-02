@@ -9,9 +9,10 @@
 
 #include <type_traits>
 
-#include "ROL_Algorithm.hpp"
-#include "ROL_StepFactory.hpp"
-#include "ROL_StatusTestFactory.hpp"
+#include "ROL_TypeB_AlgorithmFactory.hpp"
+#include "ROL_TypeE_AlgorithmFactory.hpp"
+#include "ROL_TypeG_AlgorithmFactory.hpp"
+#include "ROL_TypeU_AlgorithmFactory.hpp"
 #include "ROL_MiniTensor_BoundConstraint.hpp"
 #include "ROL_MiniTensor_EqualityConstraint.hpp"
 #include "ROL_MiniTensor_Function.hpp"
@@ -67,23 +68,16 @@ solve(
   ROL::MiniTensor_Objective<FN, T, N>
   obj(fn);
 
-  ROL::StepFactory<T>
-  stepFactory;
-  ROL::Ptr<ROL::Step<T>>
-  step = stepFactory.getStep(algoname, params);
-  ROL::StatusTestFactory<T>
-  statusFactory;
-  ROL::Ptr<ROL::StatusTest<T>>
-  status = statusFactory.getStatusTest(algoname, params);
-  ROL::Algorithm<T>
-  algo(step,status,false);
+  params.sublist("Step").set("Type",algoname);
+  ROL::Ptr<ROL::TypeU::Algorithm<T>>
+  algo = ROL::TypeU::AlgorithmFactory<T>(params);
 
   // Set Initial Guess
   ROL::MiniTensorVector<T, N>
   x(soln);
 
   // Run Algorithm
-  algo.run(x, obj, verbose);
+  algo->run(x, obj, verbose);
 
   soln = ROL::MTfromROL<T, N>(x);
 
@@ -95,7 +89,7 @@ solve(
   updateConvergenceCriterion(norm_resi);
 
   ROL::AlgorithmState<T> &
-  state = const_cast<ROL::AlgorithmState<T> &>(*(algo.getState()));
+  state = const_cast<ROL::AlgorithmState<T> &>(*(algo->getState()));
 
   converged = status->check(state) == false;
   recordFinals(fn, soln);
@@ -144,23 +138,15 @@ solve(
   ROL::MiniTensor_BoundConstraint<T, N>
   bound_constr(lo, hi);
 
-  ROL::StepFactory<T>
-  stepFactory;
-  ROL::Ptr<ROL::Step<T>>
-  step = stepFactory.getStep(algoname, params);
-  ROL::StatusTestFactory<T>
-  statusFactory;
-  ROL::Ptr<ROL::StatusTest<T>>
-  status = statusFactory.getStatusTest(algoname, params);
-  ROL::Algorithm<T>
-  algo(step,status,false);
+  ROL::Ptr<ROL::TypeB::Algorithm<T>>
+  algo = ROL::TypeB::AlgorithmFactory<T>(params);
 
   // Set initial guess
   ROL::MiniTensorVector<T, N>
   x(soln);
 
   // Run Algorithm
-  algo.run(x, obj, bound_constr, verbose);
+  algo->run(x, obj, bound_constr, verbose);
 
   soln = ROL::MTfromROL<T, N>(x);
 
@@ -172,7 +158,7 @@ solve(
   updateConvergenceCriterion(norm_resi);
 
   ROL::AlgorithmState<T> &
-  state = const_cast<ROL::AlgorithmState<T> &>(*(algo.getState()));
+  state = const_cast<ROL::AlgorithmState<T> &>(*(algo->getState()));
 
   converged = status->check(state) == false;
   recordFinals(fn, soln);
@@ -220,16 +206,8 @@ solve(
   MTCONSTR
   constr(eic);
 
-  ROL::StepFactory<T>
-  stepFactory;
-  ROL::Ptr<ROL::Step<T>>
-  step = stepFactory.getStep(algoname, params);
-  ROL::StatusTestFactory<T>
-  statusFactory;
-  ROL::Ptr<ROL::StatusTest<T>>
-  status = statusFactory.getStatusTest(algoname, params);
-  ROL::Algorithm<T>
-  algo(step,status,false);
+  ROL::Ptr<ROL::TypeE::Algorithm<T>>
+  algo = ROL::TypeE::AlgorithmFactory<T>(params);
 
   // Set Initial Guess
   ROL::MiniTensorVector<T, N>
@@ -240,7 +218,7 @@ solve(
   c(cv);
 
   // Run Algorithm
-  algo.run(x, c, obj, constr, verbose);
+  algo->run(x, obj, constr, c, verbose);
 
   soln = ROL::MTfromROL<T, N>(x);
 
@@ -252,7 +230,7 @@ solve(
   updateConvergenceCriterion(norm_resi);
 
   ROL::AlgorithmState<T> &
-  state = const_cast<ROL::AlgorithmState<T> &>(*(algo.getState()));
+  state = const_cast<ROL::AlgorithmState<T> &>(*(algo->getState()));
 
   converged = status->check(state) == false;
 
@@ -312,16 +290,8 @@ solve(
   MTCONSTR
   eqineq_constr(eic);
 
-  ROL::StepFactory<T>
-  stepFactory;
-  ROL::Ptr<ROL::Step<T>>
-  step = stepFactory.getStep(algoname, params);
-  ROL::StatusTestFactory<T>
-  statusFactory;
-  ROL::Ptr<ROL::StatusTest<T>>
-  status = statusFactory.getStatusTest(algoname, params);
-  ROL::Algorithm<T>
-  algo(step,status,false);
+  ROL::Ptr<ROL::TypeG::Algorithm<T>>
+  algo = ROL::TypeG::AlgorithmFactory<T>(params);
 
   // Set Initial Guess
   ROL::MiniTensorVector<T, N>
@@ -332,7 +302,7 @@ solve(
   c(cv);
 
   // Run Algorithm
-  algo.run(x, c, obj, eqineq_constr, bound_constr, verbose);
+  algo->run(x, obj, bound_constr, eqineq_constr, c, verbose);
 
   soln = ROL::MTfromROL<T, N>(x);
 
@@ -344,7 +314,7 @@ solve(
   updateConvergenceCriterion(norm_resi);
 
   ROL::AlgorithmState<T> &
-  state = const_cast<ROL::AlgorithmState<T> &>(*(algo.getState()));
+  state = const_cast<ROL::AlgorithmState<T> &>(*(algo->getState()));
 
   converged = status->check(state) == false;
 

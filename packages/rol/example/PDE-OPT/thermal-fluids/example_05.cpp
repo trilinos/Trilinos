@@ -23,9 +23,7 @@
 //#include <fenv.h>
 
 #include "ROL_TpetraMultiVector.hpp"
-#include "ROL_Algorithm.hpp"
-#include "ROL_ConstraintStatusTest.hpp"
-#include "ROL_CompositeStep.hpp"
+#include "ROL_TypeE_CompositeStepAlgorithm.hpp"
 #include "ROL_Reduced_Objective_SimOpt.hpp"
 #include "ROL_MonteCarloGenerator.hpp"
 #include "ROL_SimulatedConstraint.hpp"
@@ -304,13 +302,9 @@ int main(int argc, char *argv[]) {
     /*************************************************************************/
     /***************** SOLVE PROBLEM *****************************************/
     /*************************************************************************/
-    ROL::Ptr<ROL::Step<RealT>>
-      step = ROL::makePtr<ROL::CompositeStep<RealT>>(*parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>>
-      status = ROL::makePtr<ROL::ConstraintStatusTest<RealT>>(*parlist);
-    ROL::Algorithm<RealT> algo(step,status,false);
+    ROL::TypeE::CompositeStepAlgorithm<RealT> algo(*parlist);
     std::clock_t timer = std::clock();
-    algo.run(x, *vp, *simobj, *simcon, true, *outStream);
+    algo.run(x, *simobj, *simcon, *vp, *outStream);
     *outStream << "Optimization time: "
                << static_cast<RealT>(std::clock()-timer)/static_cast<RealT>(CLOCKS_PER_SEC)
                << " seconds." << std::endl << std::endl;

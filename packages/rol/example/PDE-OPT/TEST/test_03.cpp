@@ -12,7 +12,6 @@
            Mesh type: BRICK with HEX CELLS and HCURL SPACE.
 */
 
-#include "ROL_Algorithm.hpp"
 #include "ROL_BoundConstraint_SimOpt.hpp"
 #include "ROL_Vector_SimOpt.hpp"
 

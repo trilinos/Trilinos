@@ -137,17 +137,19 @@ public:
   }
 
   Ptr<Constraint<Real>> getEqualityConstraint(void) const {
-    std::vector<Ptr<Constraint<Real>>> cvec(2);
-    cvec[0] = makePtr<Constraint_HS63a<Real>>();
-    cvec[1] = makePtr<Constraint_HS63b<Real>>();
-    return ROL::makePtr<Constraint_Partitioned<Real>>(cvec);
+    return makePtr<Constraint_HS63b<Real>>();
   }
 
   Ptr<Vector<Real>> getEqualityMultiplier(void) const {
-    std::vector<Ptr<Vector<Real>>> lvec(2);
-    lvec[0] = makePtr<StdVector<Real>>(1,static_cast<Real>(0));
-    lvec[1] = makePtr<StdVector<Real>>(1,static_cast<Real>(0));
-    return ROL::makePtr<PartitionedVector<Real>>(lvec);
+    return makePtr<StdVector<Real>>(1,static_cast<Real>(0));
+  }
+
+  Ptr<Constraint<Real>> getLinearEqualityConstraint(void) const {
+    return makePtr<Constraint_HS63a<Real>>();
+  }
+
+  Ptr<Vector<Real>> getLinearEqualityMultiplier(void) const {
+    return makePtr<StdVector<Real>>(1,static_cast<Real>(0));
   }
 
   Ptr<BoundConstraint<Real>> getBoundConstraint(void) const {

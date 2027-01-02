@@ -12,10 +12,8 @@
            with bound constraints.
 */
 
-#include "ROL_Algorithm.hpp"
-#include "ROL_TrustRegionStep.hpp"
-#include "ROL_PrimalDualActiveSetStep.hpp"
-#include "ROL_StatusTest.hpp"
+#include "ROL_TypeB_LinMoreAlgorithm.hpp"
+#include "ROL_TypeB_PrimalDualActiveSetAlgorithm.hpp"
 #include "ROL_Types.hpp"
 #include "ROL_Stream.hpp"
 #include "ROL_GlobalMPISession.hpp"
@@ -404,9 +402,6 @@ int main(int argc, char *argv[]) {
   typedef std::vector<RealT>         vector;
   typedef typename vector::size_type luint;
 
-
-
-
   ROL::GlobalMPISession mpiSession(&argc, &argv);
 
   // This little trick lets us print to std::cout only if a (dummy) command-line argument is provided.
@@ -472,12 +467,10 @@ int main(int argc, char *argv[]) {
     parlist->sublist("Status Test").set("Step Tolerance",1.e-14);
     parlist->sublist("Status Test").set("Iteration Limit",100);
     // Define algorithm.
-    ROL::Ptr<ROL::Step<RealT>>       step   = ROL::makePtr<ROL::PrimalDualActiveSetStep<RealT>>(*parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>> status = ROL::makePtr<ROL::StatusTest<RealT>>(*parlist);
-    ROL::Ptr<ROL::Algorithm<RealT>>  algo   = ROL::makePtr<ROL::Algorithm<RealT>>(step,status,false);
+    const auto algo_pd = ROL::makePtr<ROL::TypeB::PrimalDualActiveSetAlgorithm<RealT>>(*parlist);
     // Run algorithm.
     x.zero();
-    algo->run(x, obj, icon, true, *outStream);
+    algo_pd->run(x, obj, icon, *outStream);
     // Output control to file.
     std::ofstream file;
     file.open("control_PDAS.txt");
@@ -490,12 +483,10 @@ int main(int argc, char *argv[]) {
     // re-load parameters
     Teuchos::updateParametersFromXmlFile( filename, parlist.ptr() );
     // Set algorithm.
-    step   = ROL::makePtr<ROL::TrustRegionStep<RealT>>(*parlist);
-    status = ROL::makePtr<ROL::StatusTest<RealT>>(*parlist);
-    algo   = ROL::makePtr<ROL::Algorithm<RealT>>(step,status,false);
+    const auto algo_tr = ROL::makePtr<ROL::TypeB::LinMoreAlgorithm<RealT>>(*parlist);
     // Run Algorithm
     y.zero();
-    algo->run(y, obj, icon, true, *outStream);
+    algo_tr->run(y, obj, icon, *outStream);
 
     std::ofstream file_tr;
     file_tr.open("control_TR.txt");

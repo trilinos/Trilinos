@@ -33,6 +33,7 @@
 
 // Risk Quadrangle Risk Measure Implementations
 #include "ROL_ExpectationQuadRisk.hpp"
+#include "ROL_QuantileQuadrangle.hpp"
 #include "ROL_LogQuantileQuadrangle.hpp"
 #include "ROL_SmoothedWorstCaseQuadrangle.hpp"
 #include "ROL_TruncatedMeanQuadrangle.hpp"

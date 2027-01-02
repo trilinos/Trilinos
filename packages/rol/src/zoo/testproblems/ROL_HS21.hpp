@@ -81,7 +81,7 @@ public:
     return makePtr<Objective_HS21<Real>>();
   }
 
-  Ptr<Constraint<Real> > getInequalityConstraint( void ) const {
+  Ptr<Constraint<Real> > getLinearInequalityConstraint( void ) const {
     return makePtr<Constraint_HS21<Real>>();
   }
 
@@ -105,11 +105,11 @@ public:
     return makePtr<StdVector<Real>>(xp);
   }
 
-  Ptr<Vector<Real>> getInequalityMultiplier( void ) const {
+  Ptr<Vector<Real>> getLinearInequalityMultiplier( void ) const {
     return makePtr<StdVector<Real>>(1,0.0);
   }
 
-  Ptr<BoundConstraint<Real>> getSlackBoundConstraint(void) const {
+  Ptr<BoundConstraint<Real>> getLinearInequalityBoundConstraint(void) const {
     Ptr<Vector<Real>> l = makePtr<StdVector<Real>>(1,0.0);
     Ptr<Vector<Real>> u = makePtr<StdVector<Real>>(1,ROL_INF<Real>());
     return makePtr<Bounds<Real>>(l,u);

@@ -68,17 +68,15 @@ int main(int argc, char* argv[]) {
     // Solve using bundle
     if (runBundle) {
       z->zero();
-      ROL::Ptr<ROL::OptimizationProblem<double>> problem2
-        = ROL::makePtr<ROL::OptimizationProblem<double>>(robj, z);
-      problem2->setStochasticObjective(*parlist, sampler);
+      const auto problem2 = ROL::makePtr<ROL::StochasticProblem<double>>(robj, z);
+      problem2->makeObjectiveStochastic(*parlist, sampler);
       parlist->sublist("Step").set("Type","Bundle");
       parlist->sublist("Step").sublist("Bundle").set("Distance Measure Coefficient",0.0);
-      ROL::OptimizationSolver<double> solver2(*problem2,*parlist);
+      ROL::Solver<double> solver2(problem2,*parlist);
       solver2.solve(*outStream);
     }
-    
-    ROL::Ptr<ROL::Problem<double>> problem
-      = ROL::makePtr<ROL::Problem<double>>(robj, z);
+
+    const auto problem = ROL::makePtr<ROL::Problem<double>>(robj, z);
     ROL::PrimalDualRisk<double> solver(problem, sampler, *parlist);
     if (parlist->sublist("Problem").get("Run Derivative Check",false)) {
       problem->check(true,*outStream);

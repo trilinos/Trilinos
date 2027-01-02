@@ -16,7 +16,7 @@
 
 */
 
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_Solver.hpp"
 
 #include "ROL_BinaryConstraint.hpp"
 #include "ROL_DiagonalOperator.hpp"
@@ -142,30 +142,33 @@ int main(int argc, char *argv[]) {
     // Constrained minimizer set X = { [ 0, 0, 1, 0.125 ], [ 1, 0, 1, 0.125 ] }
    
     // Create Optimization problems
-    ROL::OptimizationProblem<RealT> problem_E( obj, x, ROL::nullPtr, con, l ); 
-    ROL::OptimizationProblem<RealT> problem_EB( obj, x, bnd, con, l ); 
+    const auto problem_E = ROL::makePtr<ROL::Problem<RealT>>( obj, x );
+    problem_E->addConstraint( "Equality", con, l );
+    const auto problem_EB = ROL::makePtr<ROL::Problem<RealT>>( obj, x );
+    problem_EB->addBoundConstraint( bnd );
+    problem_EB->addConstraint( "Equality", con, l ); 
    
     // Perform linear algebra and finite difference checks
-    problem_E.check( *outStream );
-    
+    problem_E->check( true, *outStream );
 
     // Solve using Composite Step where the bound is not enforced and
     // equality constraints are satisfied asymptotically
     parlist->sublist("Step").set("Type","Composite Step");
-    ROL::OptimizationSolver<RealT> solver_cs( problem_E, *parlist );
-    solver_cs.solve( *outStream );    
+    problem_E->finalize(false,true,*outStream);
+    ROL::Solver<RealT> solver_cs( problem_E, *parlist );
+    solver_cs.solve( *outStream );
     *outStream << "\n\nFinal optimization vector:";
     x->print(*outStream);
 
     // Reset optimization vector and Lagrange multiplier to initial values 
     x->set(*x0); l->applyUnary(FillWithOnes);
   
-
     // Solve using Augmented Lagrangian where the bound is enforced explicitly 
     // and equality constraints are enforced through penalization
     parlist->sublist("Step").set("Type","Augmented Lagrangian");
-    ROL::OptimizationSolver<RealT> solver_al( problem_EB, *parlist );
-    solver_al.solve( *outStream );    
+    problem_EB->finalize(false,true,*outStream);
+    ROL::Solver<RealT> solver_al( problem_EB, *parlist );
+    solver_al.solve( *outStream );
     *outStream << "\n\nFinal optimization vector:";
     x->print(*outStream);
     
@@ -173,15 +176,13 @@ int main(int argc, char *argv[]) {
     // Reset optimization vector and Lagrange multiplier to initial values 
     x->set(*x0); l->applyUnary(FillWithOnes);
 
-
     // Solve using Moreau-Yosida where the bound is enforced through penalization 
     // and equality constraints are satisfied asymptotically
     parlist->sublist("Step").set("Type","Moreau-Yosida Penalty");
-    ROL::OptimizationSolver<RealT> solver_my( problem_EB, *parlist );
-    solver_my.solve( *outStream );    
+    ROL::Solver<RealT> solver_my( problem_EB, *parlist );
+    solver_my.solve( *outStream );
     *outStream << "\n\nFinal optimization vector:";
     x->print(*outStream);
-    
 
   }
   

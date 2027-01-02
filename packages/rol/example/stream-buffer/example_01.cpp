@@ -13,7 +13,6 @@
 */
 
 #include "ROL_HS41.hpp"
-#include "ROL_HS53.hpp"
 #include "ROL_TypeB_TrustRegionSPGAlgorithm.hpp"
 #include "ROL_Problem.hpp"
 
@@ -82,8 +81,8 @@ int main(int argc, char *argv[]) {
     ROL::ZOO::getHS41<RealT> HS41;
     obj = HS41.getObjective();
     sol = HS41.getInitialGuess();
-    con = HS41.getEqualityConstraint();
-    mul = HS41.getEqualityMultiplier();
+    con = HS41.getLinearEqualityConstraint();
+    mul = HS41.getLinearEqualityMultiplier();
     bnd = HS41.getBoundConstraint();
 
     if (mul->dimension() == 1)

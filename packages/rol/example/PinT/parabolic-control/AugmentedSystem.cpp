@@ -136,7 +136,7 @@ void run_test_kkt(MPI_Comm comm, const ROL::Ptr<std::ostream> & outStream)
     = ROL::makePtr<Constraint_ParabolicControl<RealT>>(*pl);
 
   // Create control vectors.
-  ROL::Ptr<ROL::StdVector<RealT>>         zk = ROL::makePtr<ROL::StdVector<RealT>>(ROL::makePtr<std::vector<RealT>>(nx+2));
+  ROL::Ptr<ROL::StdVector<RealT>> zk = ROL::makePtr<ROL::StdVector<RealT>>(ROL::makePtr<std::vector<RealT>>(nx+2));
 
   // Create initial state vector.
   ROL::Ptr<ROL::StdVector<RealT>> u0 = ROL::makePtr<ROL::StdVector<RealT>>(ROL::makePtr<std::vector<RealT>>(nx,0.0));
@@ -144,8 +144,8 @@ void run_test_kkt(MPI_Comm comm, const ROL::Ptr<std::ostream> & outStream)
   ROL::Ptr< ROL::PinTVector<RealT>> state;
   ROL::Ptr< ROL::PinTVector<RealT>> control;
 
-  state        = ROL::buildStatePinTVector<RealT>(   communicators, vectorComm, nt,     u0); // for Euler, Crank-Nicolson, stencil = [-1,0]
-  control      = ROL::buildControlPinTVector<RealT>( communicators, vectorComm, nt,     zk); // time discontinous, stencil = [0]
+  state   = ROL::buildStatePinTVector<RealT>(   communicators, vectorComm, nt, u0); // for Euler, Crank-Nicolson, stencil = [-1,0]
+  control = ROL::buildControlPinTVector<RealT>( communicators, vectorComm, nt, zk); // time discontinous, stencil = [0]
 
   // Construct reduced dynamic objective
   auto timeStamp = ROL::makePtr<std::vector<ROL::TimeStamp<RealT>>>(control->numOwnedSteps());
@@ -184,8 +184,8 @@ void run_test_kkt(MPI_Comm comm, const ROL::Ptr<std::ostream> & outStream)
   control->boundaryExchange();
 
   Ptr<ROL::Vector<RealT>> kkt_vector = makePtr<PartitionedVector>({state->clone(),control->clone(),state->clone()});
-  auto kkt_x_in  = kkt_vector->clone();
-  auto kkt_b     = kkt_vector->clone();
+  auto kkt_x_in = kkt_vector->clone();
+  auto kkt_b    = kkt_vector->clone();
 
   ROL::RandomizeVector(*kkt_x_in);
   kkt_b->zero();

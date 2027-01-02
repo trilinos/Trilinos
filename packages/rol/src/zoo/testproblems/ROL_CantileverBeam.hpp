@@ -223,7 +223,7 @@ public:
     return makePtr<StdVector<Real>>(lp);
   }
 
-  Ptr<BoundConstraint<Real>> getSlackBoundConstraint(void) const {
+  Ptr<BoundConstraint<Real>> getInequalityBoundConstraint(void) const {
     // No lower bound
     Ptr<std::vector<Real> > lp = makePtr<std::vector<Real>>(2*nseg_+1,ROL_NINF<Real>());
     

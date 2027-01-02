@@ -12,9 +12,7 @@
 #include "example_01.hpp"
 
 #include "ROL_Vector_SimOpt.hpp"
-#include "ROL_Algorithm.hpp"
-#include "ROL_CompositeStep.hpp"
-#include "ROL_ConstraintStatusTest.hpp"
+#include "ROL_TypeE_CompositeStepAlgorithm.hpp"
 
 // Minimize (1/2)*||u-utarget||^2+(gamma/2)||z||^2
 // 
@@ -32,12 +30,8 @@ typedef Vector<RealT>      V;
 typedef StdVector<RealT>   SV;
 typedef std::vector<RealT> vec;
 
-
 int main(int argc, char *argv[]) {
 
-  
-  
-     
   ROL::GlobalMPISession mpiSession(&argc, &argv);
 
   // This little trick lets us print to std::cout only if a (dummy) command-line argument is provided.
@@ -161,14 +155,10 @@ int main(int argc, char *argv[]) {
     parlist.sublist("Status Test").set("Constraint Tolerance",1.e-12);
     parlist.sublist("Status Test").set("Step Tolerance",1.e-14);
     parlist.sublist("Status Test").set("Iteration Limit",100);
-    ROL::Ptr<ROL::Step<RealT>>
-      step = ROL::makePtr<ROL::CompositeStep<RealT>>(parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>>
-      status = ROL::makePtr<ROL::ConstraintStatusTest<RealT>>(parlist);
-    ROL::Algorithm<RealT> algo(step,status,false);
+    ROL::TypeE::CompositeStepAlgorithm<RealT> algo(parlist);
 
     // Run algorithm.
-    algo.run(uz,g,l,c,*obj,*con,true,*outStream);
+    algo.run(uz,g,*obj,*con,l,c,*outStream);
 
   } 
   catch ( std::logic_error& err ) {

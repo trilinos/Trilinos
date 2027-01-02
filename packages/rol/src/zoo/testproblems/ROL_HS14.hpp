@@ -139,11 +139,11 @@ public:
     return ROL::makePtr<StdVector<Real>>(xp);
   }
 
-  Ptr<Constraint<Real>> getEqualityConstraint(void) const {
+  Ptr<Constraint<Real>> getLinearEqualityConstraint(void) const {
     return makePtr<Constraint_HS14a<Real>>();
   }
 
-  Ptr<Vector<Real>> getEqualityMultiplier(void) const {
+  Ptr<Vector<Real>> getLinearEqualityMultiplier(void) const {
     return makePtr<StdVector<Real>>(1,0.0);
   }
 
@@ -155,7 +155,7 @@ public:
     return makePtr<StdVector<Real>>(1,0.0);
   }
 
-  Ptr<BoundConstraint<Real>> getSlackBoundConstraint(void) const {
+  Ptr<BoundConstraint<Real>> getInequalityBoundConstraint(void) const {
     Ptr<Vector<Real>> lb = makePtr<StdVector<Real>>(1,0.0);
     return makePtr<Bounds<Real>>(*lb,true);
   }

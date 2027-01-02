@@ -55,8 +55,8 @@ int main(int argc, char *argv[]) {
     ROL::ZOO::getHS41<RealT> HS41;
     obj = HS41.getObjective();
     sol = HS41.getInitialGuess();
-    con = HS41.getEqualityConstraint();
-    mul = HS41.getEqualityMultiplier();
+    con = HS41.getLinearEqualityConstraint();
+    mul = HS41.getLinearEqualityMultiplier();
     bnd = HS41.getBoundConstraint();
 
     lam = mul->clone(); lam->set(*mul);
@@ -92,8 +92,8 @@ int main(int argc, char *argv[]) {
     ROL::ZOO::getHS41<RealT> HS41a;
     obj = HS41a.getObjective();
     sol = HS41a.getInitialGuess();
-    con = HS41a.getEqualityConstraint();
-    mul = HS41a.getEqualityMultiplier();
+    con = HS41a.getLinearEqualityConstraint();
+    mul = HS41a.getLinearEqualityMultiplier();
     bnd = HS41a.getBoundConstraint();
 
     lam = mul->clone(); lam->set(*mul);
@@ -129,8 +129,8 @@ int main(int argc, char *argv[]) {
     ROL::ZOO::getHS41<RealT> HS41b;
     obj = HS41b.getObjective();
     sol = HS41b.getInitialGuess();
-    con = HS41b.getEqualityConstraint();
-    mul = HS41b.getEqualityMultiplier();
+    con = HS41b.getLinearEqualityConstraint();
+    mul = HS41b.getLinearEqualityMultiplier();
     bnd = HS41b.getBoundConstraint();
 
     lam = mul->clone(); lam->set(*mul);
@@ -166,8 +166,8 @@ int main(int argc, char *argv[]) {
     ROL::ZOO::getHS53<RealT> HS53;
     obj = HS53.getObjective();
     sol = HS53.getInitialGuess();
-    con = HS53.getEqualityConstraint();
-    mul = HS53.getEqualityMultiplier();
+    con = HS53.getLinearEqualityConstraint();
+    mul = HS53.getLinearEqualityMultiplier();
     bnd = HS53.getBoundConstraint();
 
     lam = mul->clone(); lam->set(*mul);
@@ -206,8 +206,8 @@ int main(int argc, char *argv[]) {
     ROL::ZOO::getHS53<RealT> HS53a;
     obj = HS53a.getObjective();
     sol = HS53a.getInitialGuess();
-    con = HS53a.getEqualityConstraint();
-    mul = HS53a.getEqualityMultiplier();
+    con = HS53a.getLinearEqualityConstraint();
+    mul = HS53a.getLinearEqualityMultiplier();
     bnd = HS53a.getBoundConstraint();
 
     lam = mul->clone(); lam->set(*mul);
@@ -246,15 +246,9 @@ int main(int argc, char *argv[]) {
     ROL::ZOO::getHS55<RealT> HS55;
     obj = HS55.getObjective();
     sol = HS55.getInitialGuess();
-    con = HS55.getEqualityConstraint();
-    mul = HS55.getEqualityMultiplier();
+    con = HS55.getLinearEqualityConstraint();
+    mul = HS55.getLinearEqualityMultiplier();
     bnd = HS55.getBoundConstraint();
-
-    //ROL::Ptr<ROL::OptimizationProblem<RealT>> problem;
-    //ROL::Ptr<ROL::Vector<RealT>> xt;
-    //std::vector<ROL::Ptr<ROL::Vector<RealT>>> xv;
-    //HS55.get(problem,xt,xv);
-    //problem->check(*outStream);
 
     lam = mul->clone(); lam->set(*mul);
     x   = sol->clone(); x->set(*sol);

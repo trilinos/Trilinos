@@ -282,17 +282,17 @@ int main(int argc, char *argv[]) {
     /***************** SOLVE MEAN PLUS CVAR **********************************/
     /*************************************************************************/
     RealT tol(1e-8);
-    parlist->sublist("SOL").set("Type","Risk Averse");
-    parlist->sublist("SOL").sublist("Risk Measure").set("Name","bPOE");
-    parlist->sublist("SOL").sublist("Risk Measure").sublist("bPOE").set("Moment Order",2.0);
+    parlist->sublist("SOL").sublist("Objective").set("Type","Risk Averse");
+    parlist->sublist("SOL").sublist("Objective").sublist("Risk Measure").set("Name","bPOE");
+    parlist->sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist("bPOE").set("Moment Order",2.0);
     for (int i = 0; i < N; ++i) {
       // Solve.
-      parlist->sublist("SOL").sublist("Risk Measure").sublist("bPOE").set("Threshold",alpha[i]);
+      parlist->sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist("bPOE").set("Threshold",alpha[i]);
       opt = ROL::makePtr<ROL::StochasticProblem<RealT>>(objRed,zp);
       opt->addBoundConstraint(bnd);
       RealT stat(1);
       if ( i > 0 ) stat = var[i];
-      parlist->sublist("SOL").set("Initial Statistic",stat);
+      parlist->sublist("SOL").sublist("Objective").set("Initial Statistic",stat);
       opt->makeObjectiveStochastic(*parlist,sampler);
       opt->finalize(false,true,*outStream);
       setUpAndSolve<RealT>(opt,*parlist,*outStream);

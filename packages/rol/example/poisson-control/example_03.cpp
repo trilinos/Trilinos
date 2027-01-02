@@ -62,34 +62,34 @@ int main( int argc, char *argv[] ) {
     /***************************************************************************/
     /***************** INITIALIZE SAMPLERS *************************************/
     /***************************************************************************/
-    int dim    = 2;
-    int nSamp  = parlist->sublist("Problem Data").get("Number of Monte Carlo Samples",1000);
+    int dim   = 2;
+    int nSamp = parlist->sublist("Problem Data").get("Number of Monte Carlo Samples",1000);
     std::vector<double> tmp(2); tmp[0] = -1.0; tmp[1] = 1.0;
-    std::vector<std::vector<double> > bounds(dim,tmp);
-    ROL::Ptr<ROL::BatchManager<double> > bman
+    std::vector<std::vector<double>> bounds(dim,tmp);
+    ROL::Ptr<ROL::BatchManager<double>> bman
       = ROL::makePtr<ROL::StdTeuchosBatchManager<double,int>>(comm);
-    ROL::Ptr<ROL::SampleGenerator<double> > sampler
+    ROL::Ptr<ROL::SampleGenerator<double>> sampler
       = ROL::makePtr<ROL::MonteCarloGenerator<double>>(nSamp,bounds,bman,false);
   
     /***************************************************************************/
     /***************** INITIALIZE CONTROL VECTOR *******************************/
     /***************************************************************************/
     int nx = parlist->sublist("Problem Data").get("Number of Elements", 128);
-    ROL::Ptr<std::vector<double> > z_ptr = ROL::makePtr<std::vector<double>>(nx+1, 0.0);
-    ROL::Ptr<ROL::Vector<double> > z = ROL::makePtr<ROL::StdVector<double>>(z_ptr);
-    ROL::Ptr<ROL::Vector<double> > u = ROL::makePtr<ROL::StdVector<double>>(nx-1);
-    ROL::Ptr<ROL::Vector<double> > p = ROL::makePtr<ROL::StdVector<double>>(nx-1);
+    ROL::Ptr<std::vector<double>> z_ptr = ROL::makePtr<std::vector<double>>(nx+1, 0.0);
+    ROL::Ptr<ROL::Vector<double>> z = ROL::makePtr<ROL::StdVector<double>>(z_ptr);
+    ROL::Ptr<ROL::Vector<double>> u = ROL::makePtr<ROL::StdVector<double>>(nx-1);
+    ROL::Ptr<ROL::Vector<double>> p = ROL::makePtr<ROL::StdVector<double>>(nx-1);
   
     /***************************************************************************/
     /***************** INITIALIZE OBJECTIVE FUNCTION ***************************/
     /***************************************************************************/
     double alpha = parlist->sublist("Problem Data").get("Penalty Parameter", 1.e-4);
-    ROL::Ptr<FEM<double> > fem = ROL::makePtr<FEM<double>>(nx);
-    ROL::Ptr<ROL::Objective_SimOpt<double> > pObj
+    ROL::Ptr<FEM<double>> fem = ROL::makePtr<FEM<double>>(nx);
+    ROL::Ptr<ROL::Objective_SimOpt<double>> pObj
       = ROL::makePtr<DiffusionObjective<double>>(fem, alpha);
-    ROL::Ptr<ROL::Constraint_SimOpt<double> > pCon
+    ROL::Ptr<ROL::Constraint_SimOpt<double>> pCon
       = ROL::makePtr<DiffusionConstraint<double>>(fem);
-    ROL::Ptr<ROL::Objective<double> > robj
+    ROL::Ptr<ROL::Objective<double>> robj
       = ROL::makePtr<ROL::Reduced_Objective_SimOpt<double>>(pObj,pCon,u,z,p);
     robj->setParameter({0.0,0.0});
   

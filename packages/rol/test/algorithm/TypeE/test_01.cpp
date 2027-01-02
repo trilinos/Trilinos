@@ -9,12 +9,12 @@
 
 /*! \file  test_01.cpp
     \brief Test ConstraintFromObjective and ObjectiveFromConstraint
-           which will help test ConstraintManager and OptimizationProblem
+           which will help test ConstraintManager and Problem
 */
 
 #include "ROL_SimpleEqConstrained.hpp"
 #include "ROL_HS42.hpp"
-#include "ROL_OptimizationProblem.hpp"
+#include "ROL_Problem.hpp"
 #include "ROL_TypeE_AugmentedLagrangianAlgorithm.hpp"
 
 #include "ROL_Stream.hpp"
@@ -53,7 +53,7 @@ int main(int argc, char *argv[]) {
     *outStream << std::endl << "Simple Equality Constrained Problem" << std::endl << std::endl;
     ROL::Ptr<ROL::Vector<RealT>> x;
     std::vector<ROL::Ptr<ROL::Vector<RealT>>> sol;
-    ROL::Ptr<ROL::OptimizationProblem<RealT>> optProb;
+    ROL::Ptr<ROL::Problem<RealT>> optProb;
     ROL::ZOO::getSimpleEqConstrained<RealT> SEC;
     SEC.get(optProb,x,sol);
     ROL::Ptr<ROL::Vector<RealT>> error = x->clone();
@@ -67,12 +67,10 @@ int main(int argc, char *argv[]) {
     parlist->sublist("Status Test").set("Step Tolerance",1e-12);
     parlist->sublist("Status Test").set("Constraint Tolerance",1e-8);
     ROL::TypeE::AugmentedLagrangianAlgorithm<RealT> algo(*parlist);
-    algo.run(*optProb->getSolutionVector(),*optProb->getObjective(),
-             *optProb->getConstraint(),*optProb->getMultiplierVector(),
-             *outStream);
+    algo.run(*optProb,*outStream);
 
     error->set(*sol[0]);
-    error->axpy(static_cast<RealT>(-1), *optProb->getSolutionVector());
+    error->axpy(static_cast<RealT>(-1), *x);
     RealT solnErr = error->norm();
 
     *outStream << "Distance from true solution: " << solnErr << "\n";

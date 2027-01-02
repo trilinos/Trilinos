@@ -15,6 +15,7 @@
 #include "ROL_Stream.hpp"
 #include "ROL_GlobalMPISession.hpp"
 
+#include <fstream>
 #include <iostream>
 #include <algorithm>
 
@@ -22,7 +23,7 @@
 #include "ROL_Reduced_Objective_SimOpt.hpp"
 #include "ROL_BoundConstraint_SimOpt.hpp"
 #include "ROL_Bounds.hpp"
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_Solver.hpp"
 #include "ROL_KrylovFactory.hpp"
 
 template<class Real>

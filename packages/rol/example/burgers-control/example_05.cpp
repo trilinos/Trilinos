@@ -46,7 +46,7 @@ int main(int argc, char* argv[]) {
     std::string filename = "input.xml";
     auto parlist = ROL::getParametersFromXmlFile( filename );
     // Build ROL algorithm
-    parlist->sublist("Status Test").set("Gradient Tolerance",1.e-7);
+    parlist->sublist("Status Test").set("Gradient Tolerance",1.e-8);
     parlist->sublist("Status Test").set("Step Tolerance",1.e-14);
     parlist->sublist("Status Test").set("Iteration Limit",100);
     /**********************************************************************************************/
@@ -55,51 +55,51 @@ int main(int argc, char* argv[]) {
     // Build control vectors
     int nx = 256;
     // Construct storage for optimal solution
-    ROL::Ptr<std::vector<RealT> > z_ptr  = ROL::makePtr<std::vector<RealT>>(nx+2,0);
-    ROL::Ptr<ROL::Vector<RealT> > zp  = ROL::makePtr<ROL::StdVector<RealT>>(z_ptr);
-    ROL::Ptr<std::vector<RealT> > x1_ptr = ROL::makePtr<std::vector<RealT>>(nx+2,0);
-    ROL::Ptr<ROL::Vector<RealT> > x1p = ROL::makePtr<ROL::StdVector<RealT>>(x1_ptr);
-    ROL::Ptr<std::vector<RealT> > x2_ptr = ROL::makePtr<std::vector<RealT>>(nx+2,0);
-    ROL::Ptr<ROL::Vector<RealT> > x2p = ROL::makePtr<ROL::StdVector<RealT>>(x2_ptr);
-    ROL::Ptr<std::vector<RealT> > x3_ptr = ROL::makePtr<std::vector<RealT>>(nx+2,0);
-    ROL::Ptr<ROL::Vector<RealT> > x3p = ROL::makePtr<ROL::StdVector<RealT>>(x3_ptr);
-    std::vector<ROL::Ptr<ROL::Vector<RealT> > > xvec = {x1p, x2p, x3p};
+    ROL::Ptr<std::vector<RealT>> z_ptr = ROL::makePtr<std::vector<RealT>>(nx+2,0);
+    ROL::Ptr<ROL::Vector<RealT>> zp = ROL::makePtr<ROL::StdVector<RealT>>(z_ptr);
+    ROL::Ptr<std::vector<RealT>> x1_ptr = ROL::makePtr<std::vector<RealT>>(nx+2,0);
+    ROL::Ptr<ROL::Vector<RealT>> x1p = ROL::makePtr<ROL::StdVector<RealT>>(x1_ptr);
+    ROL::Ptr<std::vector<RealT>> x2_ptr = ROL::makePtr<std::vector<RealT>>(nx+2,0);
+    ROL::Ptr<ROL::Vector<RealT>> x2p = ROL::makePtr<ROL::StdVector<RealT>>(x2_ptr);
+    ROL::Ptr<std::vector<RealT>> x3_ptr = ROL::makePtr<std::vector<RealT>>(nx+2,0);
+    ROL::Ptr<ROL::Vector<RealT>> x3p = ROL::makePtr<ROL::StdVector<RealT>>(x3_ptr);
+    std::vector<ROL::Ptr<ROL::Vector<RealT>>> xvec = {x1p, x2p, x3p};
     // Create vectors for derivative check
-    ROL::Ptr<std::vector<RealT> > xr_ptr = ROL::makePtr<std::vector<RealT>>(nx+2,0);
+    ROL::Ptr<std::vector<RealT>> xr_ptr = ROL::makePtr<std::vector<RealT>>(nx+2,0);
     ROL::StdVector<RealT> xr(xr_ptr);
-    ROL::Ptr<std::vector<RealT> > d_ptr  = ROL::makePtr<std::vector<RealT>>(nx+2,0);
+    ROL::Ptr<std::vector<RealT>> d_ptr  = ROL::makePtr<std::vector<RealT>>(nx+2,0);
     ROL::StdVector<RealT> d(d_ptr);
     for ( int i = 0; i < nx+2; i++ ) {
       (*xr_ptr)[i] = random<RealT>(comm);
       (*d_ptr)[i]  = random<RealT>(comm);
     }
     // Build state and adjoint vectors
-    ROL::Ptr<std::vector<RealT> > u_ptr = ROL::makePtr<std::vector<RealT>>(nx,1);
-    ROL::Ptr<ROL::Vector<RealT> > up = ROL::makePtr<ROL::StdVector<RealT>>(u_ptr);
-    ROL::Ptr<std::vector<RealT> > p_ptr = ROL::makePtr<std::vector<RealT>>(nx,0);
-    ROL::Ptr<ROL::Vector<RealT> > pp = ROL::makePtr<ROL::StdVector<RealT>>(p_ptr);
+    ROL::Ptr<std::vector<RealT>> u_ptr = ROL::makePtr<std::vector<RealT>>(nx,1);
+    ROL::Ptr<ROL::Vector<RealT>> up = ROL::makePtr<ROL::StdVector<RealT>>(u_ptr);
+    ROL::Ptr<std::vector<RealT>> p_ptr = ROL::makePtr<std::vector<RealT>>(nx,0);
+    ROL::Ptr<ROL::Vector<RealT>> pp = ROL::makePtr<ROL::StdVector<RealT>>(p_ptr);
     /**********************************************************************************************/
     /************************* CONSTRUCT SOL COMPONENTS *******************************************/
     /**********************************************************************************************/
     // Build samplers
     int dim = 4, nSamp = 100;
     std::vector<RealT> tmp = {-1, 1};
-    std::vector<std::vector<RealT> > bounds(dim,tmp);
-    ROL::Ptr<ROL::BatchManager<RealT> > bman
+    std::vector<std::vector<RealT>> bounds(dim,tmp);
+    ROL::Ptr<ROL::BatchManager<RealT>> bman
       = ROL::makePtr<ROL::StdTeuchosBatchManager<RealT,int>>(comm);
-    ROL::Ptr<ROL::SampleGenerator<RealT> > sampler
+    ROL::Ptr<ROL::SampleGenerator<RealT>> sampler
       = ROL::makePtr<ROL::MonteCarloGenerator<RealT>>(nSamp,bounds,bman,false,false,100);
     /**********************************************************************************************/
     /************************* CONSTRUCT OBJECTIVE FUNCTION ***************************************/
     /**********************************************************************************************/
     // Build risk-averse objective function
     RealT alpha = 1.e-3;
-    ROL::Ptr<ROL::Objective_SimOpt<RealT> > pobjSimOpt
+    ROL::Ptr<ROL::Objective_SimOpt<RealT>> pobjSimOpt
       = ROL::makePtr<Objective_BurgersControl<RealT>>(alpha,nx);
-    ROL::Ptr<ROL::Constraint_SimOpt<RealT> > pconSimOpt
+    ROL::Ptr<ROL::Constraint_SimOpt<RealT>> pconSimOpt
       = ROL::makePtr<Constraint_BurgersControl<RealT>>(nx);
     pconSimOpt->setSolveParameters(*parlist);
-    ROL::Ptr<ROL::Objective<RealT> > pObj
+    ROL::Ptr<ROL::Objective<RealT>> pObj
       = ROL::makePtr<ROL::Reduced_Objective_SimOpt<RealT>>(pobjSimOpt,pconSimOpt,up,zp,pp);
     // Test parametrized objective functions
     *outStream << "Check Derivatives of Parametrized Objective Function\n";
@@ -115,33 +115,34 @@ int main(int argc, char* argv[]) {
     const bool storage = true;
     RealT eps(1.e-2);
     std::vector<RealT> stat(3,0);
-    ROL::Ptr<ROL::OptimizationProblem<RealT>> optProb;
-    ROL::Ptr<ROL::OptimizationSolver<RealT>>  solver;
+    ROL::Ptr<ROL::StochasticProblem<RealT>> optProb;
+    ROL::Ptr<ROL::Solver<RealT>>  solver;
     for (int i = 0; i < 3; ++i) {
       *outStream << "\nSOLVE SMOOTHED CONDITIONAL VALUE AT RISK WITH TRUST REGION\n";
       // Build CVaR risk measure
       ROL::ParameterList list;
-      list.sublist("SOL").set("Type",ra);
-      list.sublist("SOL").set("Store Sampled Value and Gradient",storage);
-      list.sublist("SOL").sublist("Risk Measure").set("Name",rm);
-      list.sublist("SOL").sublist("Risk Measure").sublist(rm).set("Confidence Level",cl);
-      list.sublist("SOL").sublist("Risk Measure").sublist(rm).set("Convex Combination Parameter",cc);
-      list.sublist("SOL").sublist("Risk Measure").sublist(rm).set("Smoothing Parameter",eps);
-      list.sublist("SOL").sublist("Risk Measure").sublist(rm).sublist("Distribution").set("Name",dist);
-      list.sublist("SOL").sublist("Risk Measure").sublist(rm).sublist("Distribution").sublist(dist).set("Lower Bound",lb);
-      list.sublist("SOL").sublist("Risk Measure").sublist(rm).sublist("Distribution").sublist(dist).set("Upper Bound",ub);
+      list.sublist("SOL").sublist("Objective").set("Type",ra);
+      list.sublist("SOL").sublist("Objective").set("Store Sampled Value and Gradient",storage);
+      list.sublist("SOL").sublist("Objective").sublist("Risk Measure").set("Name",rm);
+      list.sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist(rm).set("Confidence Level",cl);
+      list.sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist(rm).set("Convex Combination Parameter",cc);
+      list.sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist(rm).set("Smoothing Parameter",eps);
+      list.sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist(rm).sublist("Distribution").set("Name",dist);
+      list.sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist(rm).sublist("Distribution").sublist(dist).set("Lower Bound",lb);
+      list.sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist(rm).sublist("Distribution").sublist(dist).set("Upper Bound",ub);
       // Build stochastic problem
       if ( i==0 ) { xvec[i]->zero();          }
       else        { xvec[i]->set(*xvec[i-1]); }
-      optProb = ROL::makePtr<ROL::OptimizationProblem<RealT>>(pObj,xvec[i]);
+      optProb = ROL::makePtr<ROL::StochasticProblem<RealT>>(pObj,xvec[i]);
       RealT init_stat(1);
       if ( i > 0 ) { init_stat = stat[i-1]; }
-      list.sublist("SOL").set("Initial Statistic",init_stat);
-      optProb->setStochasticObjective(list,sampler);
-      optProb->check(*outStream);
+      list.sublist("SOL").sublist("Objective").set("Initial Statistic",init_stat);
+      optProb->makeObjectiveStochastic(list,sampler);
+      optProb->finalize(false,true,*outStream);
+      optProb->check(true,*outStream);
       // Run ROL algorithm
       parlist->sublist("Step").set("Type","Trust Region");
-      solver = ROL::makePtr<ROL::OptimizationSolver<RealT>>(*optProb,*parlist);
+      solver = ROL::makePtr<ROL::Solver<RealT>>(optProb,*parlist);
       clock_t start = clock();
       solver->solve(*outStream);
       *outStream << "Optimization time: " << (RealT)(clock()-start)/(RealT)CLOCKS_PER_SEC << " seconds.\n";
@@ -155,25 +156,26 @@ int main(int argc, char* argv[]) {
     /**********************************************************************************************/
     *outStream << "\nSOLVE NONSMOOTH CVAR PROBLEM WITH BUNDLE TRUST REGION\n";
     ROL::ParameterList list;
-    list.sublist("SOL").set("Type",ra);
-    list.sublist("SOL").set("Store Sampled Value and Gradient",storage);
-    list.sublist("SOL").sublist("Risk Measure").set("Name",rm);
-    list.sublist("SOL").sublist("Risk Measure").sublist(rm).set("Confidence Level",cl);
-    list.sublist("SOL").sublist("Risk Measure").sublist(rm).set("Convex Combination Parameter",cc);
-    list.sublist("SOL").sublist("Risk Measure").sublist(rm).set("Smoothing Parameter",0.);
-    list.sublist("SOL").sublist("Risk Measure").sublist(rm).sublist("Distribution").set("Name","Dirac");
-    list.sublist("SOL").sublist("Risk Measure").sublist(rm).sublist("Distribution").sublist("Dirac").set("Location",0.);
+    list.sublist("SOL").sublist("Objective").set("Type",ra);
+    list.sublist("SOL").sublist("Objective").set("Store Sampled Value and Gradient",storage);
+    list.sublist("SOL").sublist("Objective").sublist("Risk Measure").set("Name",rm);
+    list.sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist(rm).set("Confidence Level",cl);
+    list.sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist(rm).set("Convex Combination Parameter",cc);
+    list.sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist(rm).set("Smoothing Parameter",0.);
+    list.sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist(rm).sublist("Distribution").set("Name","Dirac");
+    list.sublist("SOL").sublist("Objective").sublist("Risk Measure").sublist(rm).sublist("Distribution").sublist("Dirac").set("Location",0.);
     // Build stochastic problem
     zp->set(*xvec[2]);
-    optProb = ROL::makePtr<ROL::OptimizationProblem<RealT>>(pObj,zp);
-    list.sublist("SOL").set("Initial Statistic",stat[2]);
-    optProb->setStochasticObjective(list,sampler);
-    optProb->check(*outStream);
+    optProb = ROL::makePtr<ROL::StochasticProblem<RealT>>(pObj,zp);
+    list.sublist("SOL").sublist("Objective").set("Initial Statistic",stat[2]);
+    optProb->makeObjectiveStochastic(list,sampler);
+    optProb->finalize(false,true,*outStream);
+    optProb->check(true,*outStream);
     // Run ROL algorithm
     parlist->sublist("Status Test").set("Iteration Limit",1000);
     parlist->sublist("Step").sublist("Bundle").set("Epsilon Solution Tolerance",1.e-7);
     parlist->sublist("Step").set("Type","Bundle");
-    solver = ROL::makePtr<ROL::OptimizationSolver<RealT>>(*optProb,*parlist);
+    solver = ROL::makePtr<ROL::Solver<RealT>>(optProb,*parlist);
     clock_t start = clock();
     solver->solve(*outStream);
     *outStream << "Optimization time: " << (RealT)(clock()-start)/(RealT)CLOCKS_PER_SEC << " seconds.\n";
@@ -214,7 +216,7 @@ int main(int argc, char* argv[]) {
     *outStream << "    Total Error           = " << TOTerror3 << "\n";
     *outStream << "  ---------------------------------------------\n\n";
     // Comparison
-    errorFlag += ((TOTerror1 < 90.*TOTerror2) && (TOTerror2 < 90.*TOTerror3)) ? 1 : 0;
+    errorFlag += ((TOTerror1 < 10.*TOTerror2) && (TOTerror2 < 10.*TOTerror3)) ? 1 : 0;
 
     // Output controls
     std::ofstream control;

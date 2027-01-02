@@ -121,11 +121,11 @@ public:
     return ROL::makePtr<StdVector<Real>>(n,1.0);
   }
 
-  Ptr<Constraint<Real>> getEqualityConstraint(void) const {
+  Ptr<Constraint<Real>> getLinearEqualityConstraint(void) const {
     return ROL::makePtr<Constraint_HS49<Real>>();
   }
 
-  Ptr<Vector<Real>> getEqualityMultiplier(void) const {
+  Ptr<Vector<Real>> getLinearEqualityMultiplier(void) const {
     int n = 2;
     return ROL::makePtr<StdVector<Real>>(n,0.0);
   }
