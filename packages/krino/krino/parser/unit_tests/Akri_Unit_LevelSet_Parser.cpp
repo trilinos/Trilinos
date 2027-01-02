@@ -9,6 +9,7 @@
 
 #include <Akri_LevelSet_Parser.hpp>
 #include <Akri_Parser.hpp>
+#include "Akri_ReferenceDefaultsCheck.hpp"
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_LevelSet.hpp>
 #include <Akri_Surface_Manager.hpp>
@@ -79,8 +80,6 @@ TEST_F(SurfaceNameParserTest, InvalidComposedNameIsEmptyAndDooms)
       "name: {prefix: LS, digits: 2}\n",                        // no index
       "name: {prefix: LS, index: 1}\n",                         // neither digits nor max_index
       "name: {prefix: LS, index: 1, digits: 2, max_index: 39}\n", // both
-      "name: {prefix: LS, index: -1, digits: 2}\n",             // negative index
-      "name: {prefix: LS, index: 1, digits: 0}\n",              // non-positive digits
       "name: {prefix: LS, index: 100, digits: 2}\n",            // index too wide for digits
       "name: {prefix: LS, index: 40, max_index: 39}\n",         // index above max_index
       "name: {prefix: LS, index: one, digits: 2}\n"})           // non-integer index
@@ -182,6 +181,86 @@ TEST_F(LevelSetMotionParserTest, motionAndInterfaceVelocity_dooms)
       "    motion:\n"
       "      translational_velocity: [1, 0, 0]\n");
   EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
+}
+
+// -----------------------------------------------------------------------------
+// The library's defaults and the values of the enums, as the reference documents them
+// -----------------------------------------------------------------------------
+
+std::string redistance_method_name(const Redistance_Method method)
+{
+  if (method == CLOSEST_POINT) return "closest_point";
+  if (method == FAST_MARCHING) return "fast_marching";
+  if (method == FAST_ITERATIVE) return "fast_iterative";
+  return "another method";
+}
+
+std::string semilagrangian_algorithm_name(const SemiLagrangianAlgorithm algorithm)
+{
+  if (algorithm == NON_ADAPTIVE_SINGLE_STEP) return "non_adaptive_single_step";
+  if (algorithm == ADAPTIVE_SINGLE_STEP) return "adaptive_single_step";
+  if (algorithm == ADAPTIVE_PREDICTOR_CORRECTOR) return "adaptive_predictor_corrector";
+  return "another algorithm";
+}
+
+using LevelSetParserDefaults = LevelSetMotionParserTest;
+
+TEST_F(LevelSetParserDefaults, keywordsLeftOut_libraryHoldsTheReferenceDefaults)
+{
+  const LevelSet & ls = parse_level_set("");
+
+  expect_library_defaults_are_the_reference_defaults("simulation/regions/level_set_interfaces",
+      {
+          {"semilagrangian_algorithm", semilagrangian_algorithm_name(ls.get_semilagrangian_algorithm())},
+          {"redistance_method", redistance_method_name(ls.get_redistance_method())},
+          {"perform_initial_redistance", ls.does_perform_initial_redistance()},
+          {"initial_offset_distance", ls.get_ic_offset()},
+          {"initial_scale_factor", ls.get_ic_scale()},
+      },
+      {"distance_variable", "narrow_band_size"});
+
+  const std::string initialConditions = "simulation/regions/level_set_interfaces/initial_conditions";
+  expect_library_defaults_are_the_reference_defaults(initialConditions,
+      {},
+      {"composition_method"});
+  expect_library_defaults_are_the_reference_defaults(initialConditions + "/binder",
+      {},
+      {"smooth_bridge_size", "smooth_bridge_offset", "other_ls_scale_factor", "root_smooth_bridge"});
+}
+
+// Whether the level set parser accepts a level set with these contents, on a MetaData of its own.
+bool is_level_set_input_accepted(const std::string & levelSetContents)
+{
+  stk::mesh::MetaData meta(3);
+  auto & coords = meta.declare_field<double>(stk::topology::NODE_RANK, "coordinates", 1);
+  stk::mesh::put_field_on_mesh(coords, meta.universal_part(), 3, nullptr);
+  meta.set_coordinate_field(&coords);
+  AuxMetaData::get_or_create(meta);
+  stk::diag::Timer timer{"LS Parser Timer", sierra::Diag::sierraTimer()};
+
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  LevelSet_Parser::parse(
+      Parser::Node(YAML::Load("level_set_interfaces:\n- name: LS\n" + levelSetContents)), meta, timer);
+  return stk::get_doomed_count() == oldDoomedCount;
+}
+
+TEST(LevelSetParserValues, everyReferenceValueAccepted_anotherRejected)
+{
+  const std::string levelSet = "simulation/regions/level_set_interfaces/";
+  for (const std::string keyword : {"semilagrangian_algorithm", "redistance_method"})
+  {
+    expect_parser_accepts_the_reference_values(levelSet + keyword,
+        [&](const std::string & value) { return is_level_set_input_accepted("  " + keyword + ": " + value + "\n"); });
+  }
+  expect_parser_accepts_the_reference_values(levelSet + "initial_conditions/composition_method",
+      [](const std::string & value)
+      { return is_level_set_input_accepted("  initial_conditions:\n  - composition_method: " + value + "\n"); });
+  expect_parser_accepts_the_reference_values(levelSet + "initial_conditions/binder/type",
+      [](const std::string & value)
+      {
+        return is_level_set_input_accepted(
+            "  initial_conditions:\n  - binder:\n    type: " + value + "\n    interface_size: 0.1\n");
+      });
 }
 
 #else

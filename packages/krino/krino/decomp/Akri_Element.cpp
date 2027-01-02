@@ -33,6 +33,8 @@
 #include <Akri_PhaseTagRegistry.hpp>
 #include <Akri_Phase_Support.hpp>
 #include <Akri_ProlongationData.hpp>
+#include <Akri_MeshFieldAccess.hpp>
+#include <Akri_EntityOrder.hpp>
 #include <Akri_QualityMetric.hpp>
 #include <Akri_SharpEdgeRecoveryBySwaps.hpp>
 #include <Akri_SharpFeatureIntersectionPoints.hpp>
@@ -40,6 +42,8 @@
 #include <Akri_SubElement.hpp>
 #include <Akri_SubElementNodeAncestry.hpp>
 #include <Akri_SubElementNodeOrder.hpp>
+#include <Akri_ThinFeatureGeometry.hpp>
+#include <Akri_ThinFeatureMerge.hpp>
 #include <stk_math/StkVector.hpp>
 
 namespace krino{
@@ -661,7 +665,7 @@ void Mesh_Element::add_to_journal(CubitJournal & journal,
     }
     else
     {
-      const std::string group = prefix + "_" + phaseName(leaf->get_phase());
+      const std::string group = prefix + '_' + phaseName(leaf->get_phase());
       auto iter = std::find(phaseGroups.begin(), phaseGroups.end(), group);
       if (iter == phaseGroups.end())
         iter = phaseGroups.insert(phaseGroups.end(), group);
@@ -726,11 +730,12 @@ Mesh_Element::interface_edge_crossing_sign_and_position(const InterfaceID interf
 void Mesh_Element::fill_multiple_edge_crossing_positions(const InterfaceID interface,
     const SubElementNode * node1,
     const SubElementNode * node2,
+    const EndsOnInterface endsOnInterface,
     std::vector<double> & positions) const
 {
   STK_ThrowRequire(get_cutter());
   get_cutter()->fill_multiple_edge_crossing_positions(
-      interface, {{node1->coordinates(), node2->coordinates()}}, positions);
+      interface, {{node1->coordinates(), node2->coordinates()}}, endsOnInterface, positions);
 }
 
 bool
@@ -952,18 +957,38 @@ void Mesh_Element::insert_intersection_point(CDMesh & mesh, const IntersectionPo
   find_child_coordinates_at_owner_coordinates(ownerCoords, containingElem, leafPCoords);
   STK_ThrowRequire(containingElem);
 
-  // The tolerance was applied on this element, when the point was reduced: on the leaf, a weight is
-  // zero only to roundoff.
+  // The tolerance was applied on this element, when the point was reduced: on the leaf, a point is on an entity
+  // only to roundoff, of the mesh entity holding the point (its stencil), which every element with the point has.
   constexpr double onLeafEntityTol = 1.e-10;
   // The leaves are linear, as is the element itself without them, on its vertices (the first nodes
   // of a quadratic element).
   const NodeVec leafNodes = (containingElem == this) ? vertex_nodes() : containingElem->get_nodes();
   const int numLeafNodes = leafNodes.size();
   STK_ThrowRequire(numLeafNodes <= 4);
+  const stk::mesh::BulkData & stkMesh = mesh.stk_bulk();
+  const FieldRef coordsField(stkMesh.mesh_meta_data().coordinate_field());
+  const unsigned dim = stkMesh.mesh_meta_data().spatial_dimension();
+  std::vector<stk::math::Vector3d> stencilCoords;
+  stk::math::Vector3d pointCoords = stk::math::Vector3d::ZERO;
+  for (size_t i = 0; i < reducedPoint.get_nodes().size(); ++i)
+  {
+    stencilCoords.push_back(get_vector_field(stkMesh, coordsField, reducedPoint.get_nodes()[i], dim));
+    pointCoords += reducedPoint.get_weights()[i] * stencilCoords.back();
+  }
+  double stencilDiameter = 0.;
+  for (size_t i = 0; i < stencilCoords.size(); ++i)
+    for (size_t j = i + 1; j < stencilCoords.size(); ++j)
+      stencilDiameter = std::max(stencilDiameter, (stencilCoords[j] - stencilCoords[i]).length());
+  std::vector<stk::math::Vector3d> leafNodeCoords;
+  for (auto * leafNode : leafNodes)
+    leafNodeCoords.push_back(leafNode->coordinates());
   std::vector<int> entityOrdinals;
   std::vector<double> entityWeights;
-  fill_entity_of_weights_above_tolerance(simplex_weights_at_parametric_coordinates(leafPCoords, numLeafNodes),
+  fill_entity_of_point_on_leaf(leafNodeCoords,
+      simplex_weights_at_parametric_coordinates(leafPCoords, numLeafNodes),
+      pointCoords,
       onLeafEntityTol,
+      onLeafEntityTol * stencilDiameter,
       entityOrdinals,
       entityWeights);
   STK_ThrowRequire(!entityOrdinals.empty());
@@ -978,7 +1003,9 @@ void Mesh_Element::insert_intersection_point(CDMesh & mesh, const IntersectionPo
     node = mesh.create_edge_node(this, entityNodes[0], entityNodes[1], entityWeights[1]);
   else
     node = mesh.create_child_internal_or_face_node(this, entityNodes, entityWeights);
-  node->add_node_domains(mesh.get_domain_info(), reducedPoint.get_domains());
+  // An absorbed point is at a node already (the end it was moved to); a new node is on its domains exactly.
+  node->add_node_domains(mesh.get_domain_info(), reducedPoint.get_domains(),
+      (entityNodes.size() == 1) ? reducedPoint.domains_within() : DomainsWithin::CAPTURE_TOLERANCE);
 
   if (entityNodes.size() > 1)
   {
@@ -1043,7 +1070,7 @@ Mesh_Element::get_corner_intersection_points(const CDMesh & mesh) const
 std::vector<ElementIntersection>
 Mesh_Element::get_uncaptured_sharp_edge_crossings_of_tet_face(const DomainInfo & domainInfo, const NodeVec & faceNodes, const CaptureTolerance & tolerance) const
 {
-  const TetFaceInMeshEntity face{coordinates_of_nodes(faceNodes), coordinates_of_mesh_entity_holding(faceNodes)};
+  const TetFaceInMeshEntity face{capture_stencil_of(faceNodes), mesh_entity_holding(faceNodes)};
   constexpr int sharpEdgeCodimension = 2;
   const ElementIntersectionPointFilter keepAll = [](const DomainsOfPoint &) { return true; };
   const std::array<stk::math::Vector3d, 3> faceNodeOwnerCoords{{faceNodes[0]->owner_coords(this),
@@ -1112,6 +1139,132 @@ std::vector<IntersectionPoint> Mesh_Element::points_of_leaf_nodes_with_domains(c
   return nodesWithDomains;
 }
 
+namespace {
+
+// A leaf node with domains, and the mesh nodes it descends from, sorted (by entity, for the subset test only).
+struct LeafNodeWithDomains
+{
+  const SubElementNode * node;
+  std::vector<stk::mesh::Entity> sortedMeshAncestors;
+};
+
+std::vector<LeafNodeWithDomains> leaf_nodes_with_domains(const std::vector<NodeVec> & leavesNodes)
+{
+  std::vector<LeafNodeWithDomains> nodesWithDomains;
+  std::set<const SubElementNode *> nodesDone;
+  for (auto & leafNodes : leavesNodes)
+  {
+    for (auto * node : leafNodes)
+    {
+      if (node->get_node_domains().is_empty() || !nodesDone.insert(node).second) continue;
+      NodeSet ancestors;
+      node->get_ancestors(ancestors);
+      std::vector<stk::mesh::Entity> meshAncestors;
+      for (auto * ancestor : ancestors)
+        meshAncestors.push_back(ancestor->entity());
+      std::sort(meshAncestors.begin(), meshAncestors.end());
+      nodesWithDomains.push_back({node, meshAncestors});
+    }
+  }
+  // In any order: decide_thin_feature_merge chooses between them by priority, distance and then coordinates.
+  return nodesWithDomains;
+}
+
+}
+
+void Mesh_Element::merge_thin_feature_points(const CDMesh & mesh,
+    const MultipleCrossingSettings & settings,
+    std::vector<IntersectionPoint> & points) const
+{
+  if (points.empty()) return;
+  const InterfaceGeometry & geometry = settings.geometry;
+  const CaptureTolerance & tolerance = settings.captureTolerance;
+  const stk::mesh::BulkData & stkMesh = mesh.stk_bulk();
+  const DomainInfo & domainInfo = mesh.get_domain_info();
+  const CoordinatesOfNode coordinatesOfNode = coordinates_of_mesh_node(stkMesh);
+  const std::vector<stk::mesh::Entity> elementNodes = vertex_entities(stkMesh);
+  const std::vector<LeafNodeWithDomains> nodesWithDomains = leaf_nodes_with_domains(leaf_node_lists());
+
+  std::vector<IntersectionPoint> merged;
+  for (const IntersectionPoint & point : points)
+  {
+    std::vector<stk::mesh::Entity> sortedStencil = point.get_nodes();
+    std::sort(sortedStencil.begin(), sortedStencil.end());
+    std::vector<stk::math::Vector3d> stencilCoords;
+    stk::math::Vector3d location = stk::math::Vector3d::ZERO;
+    for (size_t i = 0; i < point.get_nodes().size(); ++i)
+    {
+      stencilCoords.push_back(coordinatesOfNode(point.get_nodes()[i]));
+      location += point.get_weights()[i] * stencilCoords.back();
+    }
+
+    const CaptureStencil stencil(stencilCoords, point.get_nodes());
+    const double searchDistance = tolerance.farthest_distance_near_geometry(stencil);
+
+    // A point nearer geometry that doesn't meet its domains, across a gap wider than the tolerance, is dropped, as a node
+    // there could not be on its domains: as where two sharp edges beside a gap are both within the tolerance of a mesh
+    // edge, at the same place on it, which would put a node on both and close the gap at its mouth.
+    if (!can_node_be_on_domains_beside_nearest_geometry(geometry, point.get_domains(), location, searchDistance))
+      continue;
+
+    // A candidate is a node on the point's stencil entity that could be on the point's domains beside the geometry
+    // nearest it (not across a gap wider than the tolerance), so that a gap closes by its width, not by whether a node
+    // is in it within the tolerance of both sides.
+    std::vector<const SubElementNode *> candidates;
+    std::vector<stk::math::Vector3d> candidatesCoords;
+    std::vector<const DomainsOfPoint *> candidatesDomains;
+    for (auto & nodeWithDomains : nodesWithDomains)
+    {
+      if (!std::includes(sortedStencil.begin(), sortedStencil.end(),
+              nodeWithDomains.sortedMeshAncestors.begin(), nodeWithDomains.sortedMeshAncestors.end()))
+        continue;
+      if (!can_node_be_on_domains_beside_nearest_geometry(
+              geometry, point.get_domains(), nodeWithDomains.node->coordinates(), searchDistance))
+        continue;
+      candidates.push_back(nodeWithDomains.node);
+      candidatesCoords.push_back(nodeWithDomains.node->coordinates());
+      candidatesDomains.push_back(&nodeWithDomains.node->get_node_domains());
+    }
+
+    std::optional<GeometryOfDomains> pointGeometry = geometry.geometry_of_point(point.get_domains(), location, searchDistance);
+    if (!pointGeometry)
+      pointGeometry = GeometryOfDomains{point.get_domains(),
+          LocalGeometryOfPoint::point(location),
+          [location](const stk::math::Vector3d & x) { return (x - location).length(); }};
+    const ThinFeatureMerge merge = decide_thin_feature_merge(domainInfo,
+        tolerance,
+        *pointGeometry,
+        stencil,
+        candidatesCoords,
+        candidatesDomains,
+        geometry.nearest_geometry_with_priority_over(point.get_domains(), location, searchDistance));
+
+    if (merge.action == ThinFeatureMergeAction::KEEP)
+    {
+      merged.push_back(point);
+    }
+    else if (merge.action == ThinFeatureMergeAction::ABSORB_INTO_NODE)
+    {
+      const SubElementNode * node = candidates[merge.node];
+      // The node is on other geometry, so it never has the point's domains already: inserting the point at it
+      // always gives it new domains, and the point is not found again as one it absorbs.
+      if (krinolog.shouldPrint(LOG_DEBUG))
+        krinolog << "Thin feature: node at " << node->coordinates() << " absorbs " << debug_output(stkMesh, point) << stk::diag::dendl;
+      merged.push_back(reduced_intersection_point_in_canonical_form(stkMesh,
+          IntersectionPoint(true,
+              elementNodes,
+              simplex_weights_at_parametric_coordinates(node->owner_coords(this), elementNodes.size()),
+              point.get_domains()),
+          CaptureTolerance::roundoff()));
+    }
+    else if (krinolog.shouldPrint(LOG_DEBUG))
+    {
+      krinolog << "Thin feature: dropped for nearby geometry of higher priority " << debug_output(stkMesh, point) << stk::diag::dendl;
+    }
+  }
+  points = std::move(merged);
+}
+
 std::vector<IntersectionPoint> Mesh_Element::get_edge_intersection_points(const CDMesh & mesh) const
 {
   if (!have_interface() || !get_cutter() ||
@@ -1152,18 +1305,70 @@ std::vector<IntersectionPoint> Mesh_Element::get_edge_intersection_points(const 
   return points;
 }
 
+namespace {
+
+// Whether a crossing of a leaf edge is at one of its ends: the end is already on the crossing's domains, and within the
+// capture tolerance of the crossing's geometry (by its distance from it, so also for an edge oblique to it).  The
+// tolerance's reference is the mesh entity holding the edge (meshEntity), or the edge where it is a mesh edge, as
+// for the other capture decisions, so that it does not shrink as cuts make the leaves smaller.  A crossing put at an end
+// (position 0 or 1) can only be that end.
+bool is_crossing_at_end_node_already_on_its_geometry(const InterfaceGeometry & geometry,
+    const DomainInfo & domainInfo,
+    const CaptureTolerance & tolerance,
+    const SubElementNode * node0,
+    const SubElementNode * node1,
+    const std::optional<CaptureStencil> & meshEntity,
+    const DomainsOfPoint & crossingDomains,
+    const double position,
+    const stk::math::Vector3d & crossingCoords)
+{
+  const OwnedCaptureStencil edge = capture_stencil_of({node0, node1});
+  const CaptureStencil referenceCoords = meshEntity ? *meshEntity : CaptureStencil(edge);
+  const double searchDistance = tolerance.farthest_distance_near_geometry(referenceCoords);
+  std::optional<GeometryOfDomains> crossingGeometry;
+  // A crossing put at an end (position 0 or 1) can only be that end; one between them is the nearer end that is on its
+  // geometry, the same whichever way round the edge is taken.
+  std::vector<int> candidateEnds;
+  if (position == 0.) candidateEnds = {0};
+  else if (position == 1.) candidateEnds = {1};
+  else if (position < 0.5) candidateEnds = {0, 1};
+  else if (position > 0.5) candidateEnds = {1, 0};
+  else candidateEnds = less_by_coordinates_because_it_impacts_structure(node0->coordinates(), node1->coordinates()) ?
+      std::vector<int>{0, 1} : std::vector<int>{1, 0};
+  for (const int iEnd : candidateEnds)
+  {
+    const SubElementNode * end = (iEnd == 0) ? node0 : node1;
+    if (!do_node_domains_capture_point_domains(domainInfo, end->get_node_domains(), crossingDomains)) continue;
+    if (!crossingGeometry) crossingGeometry = geometry.geometry_of_point(crossingDomains, crossingCoords, searchDistance);
+    if (crossingGeometry &&
+        tolerance.is_near_geometry(end->coordinates(), crossingGeometry->local, crossingGeometry->distanceFrom, referenceCoords))
+      return true;
+  }
+  return false;
+}
+
+}
+
 void Mesh_Element::append_multiple_crossing_points_of_leaf_edge(const DomainInfo & domainInfo,
     const SubElementNode * node0,
     const SubElementNode * node1,
     const std::vector<stk::mesh::Entity> & elementNodes,
-    const CaptureTolerance & captureTolerance,
-    const bool sharpFeaturesAreCut,
+    const MultipleCrossingSettings & settings,
     std::vector<IntersectionPoint> & crossings) const
 {
   // The tolerances are relative to the mesh entity holding the edge, the same in every element with the edge.
-  const std::optional<std::vector<stk::math::Vector3d>> meshEntityCoords = coordinates_of_mesh_entity_holding({node0, node1});
+  const std::optional<OwnedCaptureStencil> meshEntity = mesh_entity_holding({node0, node1});
+  const OwnedCaptureStencil edge = capture_stencil_of({node0, node1});
   std::vector<int> interfaceSurfaces;
   std::vector<double> positions;
+  // Whether the signs at the ends, by distance (the ends' sides ignoring their domains), show all of the edge's
+  // crossings of the interface.
+  const auto are_all_edge_crossings_shown_by_end_signs = [this, node0, node1](const InterfaceID & interface)
+  {
+    std::vector<double> notShownBySigns;
+    fill_multiple_edge_crossing_positions(interface, node0, node1, EndsOnInterface::NONE, notShownBySigns);
+    return notShownBySigns.empty();
+  };
   for (auto && interface : get_sorted_cutting_interfaces())
   {
     interface.fill_sorted_domains(interfaceSurfaces);
@@ -1171,35 +1376,64 @@ void Mesh_Element::append_multiple_crossing_points_of_leaf_edge(const DomainInfo
     const DomainsOfPoint & node1Domains = node1->get_node_domains();
     if (edge_is_chord_of_interface(domainInfo, node0Domains, node1Domains, interfaceSurfaces))
       continue;
-    fill_multiple_edge_crossing_positions(interface, node0, node1, positions);
+    // An end on the interface within the capture tolerance (as a node captured on one patch of it) has no side, so
+    // its edges' crossings are all ones the signs don't show: one of another patch, beside it, is cut.  Absorbed
+    // domains don't count: such a node is farther from the interface than the capture tolerance.
+    const bool isAnEndOnInterface = node0->captures_interface_within_capture_tolerance(domainInfo, interface) ||
+        node1->captures_interface_within_capture_tolerance(domainInfo, interface);
+    fill_multiple_edge_crossing_positions(
+        interface, node0, node1, isAnEndOnInterface ? EndsOnInterface::SOME : EndsOnInterface::NONE, positions);
     if (positions.empty()) continue;
-    const CaptureTolerance atEndTolerance = multiple_crossing_end_tolerance(
-        sharpFeaturesAreCut && get_cutter()->interface_has_identified_sharp_features(interface), captureTolerance);
-    for (const double position : multiple_crossing_positions_to_insert(positions,
-             node0->coordinates(),
-             node1->coordinates(),
+    const std::optional<CaptureTolerance> coarseEndTolerance = multiple_crossing_end_tolerance(
+        settings.areSharpFeaturesCut && get_cutter()->interface_has_identified_sharp_features(interface),
+        settings.endTolerance,
+        settings.captureTolerance);
+    std::optional<CaptureTolerance> atEndTolerance = coarseEndTolerance;
+    // Crossings found only because an end on the interface has no side (the end signs, by distance, show them all)
+    // are ordinary crossings: one at the captured end, by the end tolerance, is that end; the others are cut with the
+    // capture tolerance only, which keeps them off the other end.
+    if (isAnEndOnInterface && are_all_edge_crossings_shown_by_end_signs(interface))
+    {
+      const std::array<bool, 2> isEndCaptured{{node0->captures_interface_within_capture_tolerance(domainInfo, interface),
+          node1->captures_interface_within_capture_tolerance(domainInfo, interface)}};
+      const std::optional<CaptureStencil> meshEntityStencil = meshEntity ? std::optional<CaptureStencil>(*meshEntity) : std::nullopt;
+      positions = ordinary_crossings_beside_captured_ends(positions, edge, isEndCaptured, coarseEndTolerance, meshEntityStencil);
+      if (positions.empty()) continue;
+      atEndTolerance = settings.captureTolerance;
+    }
+    for (const MultipleCrossingToCut & crossing : multiple_crossings_to_insert(positions,
+             edge,
              domainInfo,
              node0Domains,
              node1Domains,
              interfaceSurfaces,
-             captureTolerance,
+             settings.captureTolerance,
              atEndTolerance,
-             meshEntityCoords))
+             meshEntity))
     {
+      const double position = crossing.position;
       const stk::math::Vector3d ownerCoords =
           (1. - position) * node0->owner_coords(this) + position * node1->owner_coords(this);
       const stk::math::Vector3d globalCoords =
           (1. - position) * node0->coordinates() + position * node1->coordinates();
+      const DomainsOfPoint crossingDomains = get_cutter()->domains_of_interface_crossing(interface, globalCoords);
+      // A crossing at an end already on its geometry is that end: with merge_thin_features, and for the crossings an
+      // end on the interface makes it cut, of which one of that end's own patch beside it is the end.
+      if ((settings.doesMergeThinFeatures || isAnEndOnInterface) &&
+          is_crossing_at_end_node_already_on_its_geometry(settings.geometry, domainInfo, settings.captureTolerance, node0, node1,
+              meshEntity, crossingDomains, position, globalCoords))
+        continue;
       crossings.emplace_back(true,
           elementNodes,
           simplex_weights_at_parametric_coordinates(ownerCoords, elementNodes.size()),
-          get_cutter()->domains_of_interface_crossing(interface, globalCoords));
+          crossingDomains,
+          crossing.isAtEndFromBeyondCaptureTolerance ? DomainsWithin::ABSORBED_FROM_BEYOND : DomainsWithin::CAPTURE_TOLERANCE);
     }
   }
 }
 
 std::vector<IntersectionPoint>
-Mesh_Element::get_multiple_edge_crossing_points(const CDMesh & mesh) const
+Mesh_Element::get_multiple_edge_crossing_points(const CDMesh & mesh, const MultipleCrossingSettings & settings) const
 {
   if (!have_interface() || !get_cutter() || !is_cut_by_rank()) return {};
 
@@ -1218,8 +1452,7 @@ Mesh_Element::get_multiple_edge_crossing_points(const CDMesh & mesh) const
       const SubElementNode * node0 = leafNodes[edgeNodeOrdinals[0]];
       const SubElementNode * node1 = leafNodes[edgeNodeOrdinals[1]];
       if (edgesDone.insert(std::minmax(node0, node1)).second)
-        append_multiple_crossing_points_of_leaf_edge(mesh.get_domain_info(),
-            node0, node1, elementNodes, mesh.get_capture_tolerance(), mesh.get_cdfem_support().cuts_sharp_features(), crossings);
+        append_multiple_crossing_points_of_leaf_edge(mesh.get_domain_info(), node0, node1, elementNodes, settings, crossings);
     }
   }
 
@@ -1325,14 +1558,16 @@ void Mesh_Element::recover_sharp_edges_in_tet_by_swaps(const CDMesh & mesh)
   std::vector<stk::math::Vector3d> elementCoords;
   for (auto * vertex : vertex_nodes())
     elementCoords.push_back(vertex->coordinates());
+  const std::vector<stk::mesh::Entity> elementNodes = vertex_entities(mesh.stk_bulk());
   using Recovery = SharpEdgeRecoveryBySwaps<const SubElementNode *>;
   const Recovery recovery(
-      [&tolerance, &elementCoords](const SubElementNode * p, const SubElementNode * q, const Recovery::Face & faceNodes,
+      [&tolerance, &elementCoords, &elementNodes](const SubElementNode * p, const SubElementNode * q, const Recovery::Face & faceNodes,
           const stk::math::Vector3d & faceCoords)
       {
         const stk::math::Vector3d crossingCoords = (1. - faceCoords[0] - faceCoords[1]) * faceNodes[0]->coordinates() +
             faceCoords[0] * faceNodes[1]->coordinates() + faceCoords[1] * faceNodes[2]->coordinates();
-        return tolerance.is_near_line_through_segment({{p->coordinates(), q->coordinates()}}, crossingCoords, elementCoords);
+        const std::vector<stk::math::Vector3d> segment{p->coordinates(), q->coordinates()};
+        return tolerance.is_near_line_through_segment(CaptureStencil(segment), crossingCoords, CaptureStencil(elementCoords, elementNodes));
       },
       [](const SubElementNode * node) { return node->coordinates(); },
       [&mesh](const SubElementNode * node, const DomainsOfPoint & domains)
@@ -1343,7 +1578,7 @@ void Mesh_Element::recover_sharp_edges_in_tet_by_swaps(const CDMesh & mesh)
       [this, &mesh, &tolerance](const Recovery::Face & faceNodes)
       {
         const NodeVec faceNodeVec(faceNodes.begin(), faceNodes.end());
-        const TetFaceInMeshEntity face{coordinates_of_nodes(faceNodeVec), coordinates_of_mesh_entity_holding(faceNodeVec)};
+        const TetFaceInMeshEntity face{capture_stencil_of(faceNodeVec), mesh_entity_holding(faceNodeVec)};
         std::vector<Recovery::FaceCrossing> crossings;
         for (auto & crossing : get_uncaptured_sharp_edge_crossings_of_tet_face(mesh.get_domain_info(), faceNodeVec, tolerance))
           crossings.push_back(
@@ -1414,13 +1649,13 @@ Mesh_Element::create_base_subelement()
 }
 
 void
-Mesh_Element::determine_node_signs(const CDMesh & mesh, const InterfaceID interface_key)
+Mesh_Element::determine_node_signs(const CDMesh & mesh, const InterfaceID interface_key, const MultipleCrossingSettings & settings)
 {
   if (have_interface(interface_key))
   {
     for(auto && subelement : my_subelements)
     {
-      subelement->SubElement::determine_node_signs(mesh, interface_key);
+      subelement->SubElement::determine_node_signs(mesh, interface_key, settings);
     }
   }
 }

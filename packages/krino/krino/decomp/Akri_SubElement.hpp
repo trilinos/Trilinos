@@ -30,12 +30,16 @@ namespace krino {
 // The coordinates of the nodes of a simplex of leaves.
 std::vector<stk::math::Vector3d> coordinates_of_nodes(const std::vector<const SubElementNode *> & nodes);
 
-// The coordinates of the nodes of the mesh entity holding a simplex of leaves (the mesh nodes its nodes come from), or
-// none if its nodes are mesh nodes, so that it is the mesh entity: what the capture tolerance of a point in it is
-// relative to (CaptureTolerance::is_near_facet_of_simplex), the same for every leaf in the entity.
-std::optional<std::vector<stk::math::Vector3d>> coordinates_of_mesh_entity_holding(
-    const std::vector<const SubElementNode *> & nodes);
+// A simplex of leaves as the geometry of a capture decision: the coordinates of its nodes and, where they are all mesh
+// nodes, the mesh nodes (for a nodal tolerance, which otherwise reads those of the mesh entity holding it).
+OwnedCaptureStencil capture_stencil_of(const std::vector<const SubElementNode *> & nodes);
 
+// The mesh entity holding a simplex of leaves (the coordinates and stk nodes of the mesh nodes its nodes come from),
+// what the capture tolerance of a point in it is relative to (CaptureTolerance::is_near_facet_of_simplex), the same for
+// every leaf in the entity; none if its nodes are mesh nodes, so that it is the mesh entity (its own reference).
+std::optional<OwnedCaptureStencil> mesh_entity_holding(const std::vector<const SubElementNode *> & nodes);
+
+struct MultipleCrossingSettings;
 class ProlongationNodeData;
 class ProlongationPointData;
 class SubElementNodeAncestry;
@@ -59,7 +63,7 @@ public:
 
   void decompose(CDMesh & mesh, const InterfaceID interface_key);
   virtual void decompose_edges(CDMesh & mesh, const InterfaceID interface_key);
-  virtual void determine_node_signs(const CDMesh & mesh, const InterfaceID interface_key);
+  virtual void determine_node_signs(const CDMesh & mesh, const InterfaceID interface_key, const MultipleCrossingSettings & settings);
   virtual void determine_node_scores(const CDMesh & mesh, const InterfaceID interface_key);
 
   void handle_hanging_children(CDMesh & mesh, const InterfaceID & interface);
@@ -100,7 +104,11 @@ public:
 
 protected:
   std::vector<int> get_edges_with_children(const InterfaceID & interface) const;
-  bool determine_node_signs_on_edge( const CDMesh & mesh, const InterfaceID interface_key, const int i0, const int i1 );
+  bool determine_node_signs_on_edge(const CDMesh & mesh,
+      const InterfaceID interface_key,
+      const int i0,
+      const int i1,
+      const MultipleCrossingSettings & settings);
   void set_node_signs_on_uncrossed_subelement(const CDMesh & mesh, const InterfaceID interface);
   int get_interface_sign_for_uncrossed_subelement(const CDMesh & mesh, const InterfaceID interface) const;
   void process_edge( CDMesh & mesh, const InterfaceID interface_key, const int i0, const int i1 );
@@ -128,7 +136,7 @@ public:
   virtual void fix_hanging_children(CDMesh & mesh, const InterfaceID & interface, const std::vector<int> & edges_with_children) override;
   virtual void build_quadratic_subelements(CDMesh & mesh) override;
 
-  virtual void determine_node_signs(const CDMesh & mesh, const InterfaceID interface_key) override;
+  virtual void determine_node_signs(const CDMesh & mesh, const InterfaceID interface_key, const MultipleCrossingSettings & settings) override;
   virtual void determine_node_scores(const CDMesh & mesh, const InterfaceID interface_key) override;
   virtual void cut_interior_intersection_point(CDMesh & mesh, const stk::math::Vector3d & pCoords, const DomainsOfPoint & domains) override;
   virtual void bisect_edge(const int i0, const int i1, const SubElementNode * edgeNode) override;
@@ -182,7 +190,7 @@ public:
   virtual void build_quadratic_subelements(CDMesh & mesh) override;
   virtual void cut_face_interior_intersection_points(CDMesh & mesh, int level = 0) override;
 
-  virtual void determine_node_signs(const CDMesh & mesh, const InterfaceID interface_key) override;
+  virtual void determine_node_signs(const CDMesh & mesh, const InterfaceID interface_key, const MultipleCrossingSettings & settings) override;
   virtual void determine_node_scores(const CDMesh & mesh, const InterfaceID interface_key) override;
   virtual void cut_interior_intersection_point(CDMesh & mesh, const stk::math::Vector3d & pCoords, const DomainsOfPoint & domains) override;
   virtual void bisect_edge(const int i0, const int i1, const SubElementNode * edgeNode) override;
@@ -281,14 +289,27 @@ public:
   }
   bool get_node_on_interface() const { return my_node_sign == 0; }
 
-  void set_node_domains(const DomainsOfPoint & nodeDomains) const { my_node_domains = nodeDomains; }
+  // Set the domains of a node on them within the capture tolerance (as a node cut at its point, or captured by it).
+  void set_node_domains(const DomainsOfPoint & nodeDomains) const
+  {
+    my_node_domains = nodeDomains;
+    my_node_domains_within_capture_tolerance = nodeDomains;
+  }
+  // The domains the node is on, absorbed ones (IntersectionPoint::is_absorbed_from_beyond_capture_tolerance) too.
   const DomainsOfPoint & get_node_domains() const { return my_node_domains; }
+  // The domains the node is on within the capture tolerance: get_node_domains() without the absorbed ones.
+  const DomainsOfPoint & get_node_domains_within_capture_tolerance() const { return my_node_domains_within_capture_tolerance; }
   // Add the domains (merged_domains_of_point): a corner added to a node on the patch of its surface
-  // leaves the node on the corner.
-  void add_node_domains(const DomainInfo & domainInfo, const DomainsOfPoint & domainsToAdd) const;
+  // leaves the node on the corner.  Absorbed domains are added to get_node_domains() only.
+  void add_node_domains(const DomainInfo & domainInfo,
+      const DomainsOfPoint & domainsToAdd,
+      const DomainsWithin domainsWithin = DomainsWithin::CAPTURE_TOLERANCE) const;
   // Whether the node is on every surface of the point (is_on_every_surface_of), or of the interface.
   bool captures_intersection_point_domains(const DomainInfo & domainInfo, const DomainsOfPoint & intersectionPointDomains) const;
   bool captures_interface(const DomainInfo & domainInfo, const InterfaceID & interface) const;
+  // Whether the node is on every surface of the interface within the capture tolerance (by
+  // get_node_domains_within_capture_tolerance, without the domains absorbed from beyond it).
+  bool captures_interface_within_capture_tolerance(const DomainInfo & domainInfo, const InterfaceID & interface) const;
   static bool higher_priority_by_score_then_ancestry(const SubElementNode & a, const SubElementNode & b, const bool globalIDsAreParallelConsistent);
   bool node_sign_is_set() const { return my_node_sign != -2; }
   void set_node_sign(const int sign) const { my_node_sign = (my_node_sign == 0 || my_node_sign == -sign) ? 0 : sign; }
@@ -335,6 +356,7 @@ protected:
 
   mutable std::vector<const SubElementNode*> my_children;
   mutable DomainsOfPoint my_node_domains;
+  mutable DomainsOfPoint my_node_domains_within_capture_tolerance;
 
   mutable std::vector<double> my_scratch;
 

@@ -58,7 +58,7 @@ MeshInput_Parser::parse(const Parser::Node & base_node)
       options->set_decomposition_method(decomposition_method);
     }
 
-    bool useAllSidesForShells = true;
+    bool useAllSidesForShells{};
     if (fem_node.get_if_present("use_all_sides_for_shells", useAllSidesForShells))
     {
       options->set_use_all_sides_for_shells(useAllSidesForShells);
@@ -75,9 +75,9 @@ MeshInput_Parser::parse_generated_mesh(const Parser::Node & fem_node, MeshInputO
   if (!generated_mesh_node) return false;
 
   double mesh_size = 0.0;
-  if (!generated_mesh_node.get_if_present("mesh_size", mesh_size) || mesh_size < 0.0)
+  if (!generated_mesh_node.get_if_present("mesh_size", mesh_size))
   {
-    stk::RuntimeDoomedAdHoc() << "Missing or invalid mesh_size for generated_mesh.\n";
+    stk::RuntimeDoomedAdHoc() << "Missing mesh_size for generated_mesh.\n";
   }
   options.set_generated_mesh_size(mesh_size);
 

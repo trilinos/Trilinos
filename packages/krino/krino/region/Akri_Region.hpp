@@ -20,6 +20,7 @@ namespace stk { namespace mesh { class Part; } }
 namespace stk { namespace io { class StkMeshIoBroker; } }
 #include <Akri_InitialMeshSmoothing.hpp>
 
+namespace krino { class InterfaceGeometry; }
 namespace krino { class MeshInterface; }
 namespace krino { class RegionForwarder; }
 namespace krino { class ResultsOutputOptions; }
@@ -66,6 +67,7 @@ private:
   void process_surface_output();
   void process_volume_output();
   void smooth_initial_mesh(stk::mesh::BulkData & mesh);
+  bool decomposition_needs_update(const InterfaceGeometry & interfaceGeometry) const;
 
   Simulation & my_simulation;
   PostProcessors myPostProcessors;

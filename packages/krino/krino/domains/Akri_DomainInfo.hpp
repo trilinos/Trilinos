@@ -45,6 +45,11 @@ public:
     return {myBounded.data() + myBoundedOffsets[domain], myBounded.data() + myBoundedOffsets[domain + 1]};
   }
   bool does_bound(const DomainId boundary, const DomainId bounded) const;
+  // The domains of the same surface that bound this one (the inverse of bounded_domains), sorted.
+  std::span<const DomainId> boundary_domains(const DomainId domain) const
+  {
+    return {myBoundaries.data() + myBoundaryOffsets[domain], myBoundaries.data() + myBoundaryOffsets[domain + 1]};
+  }
   // The domains of a surface are consecutive.
   size_t num_surfaces() const { return mySurfaceFirstDomains.size() - 1; }
   DomainId first_domain_of_surface(const int surface) const { return mySurfaceFirstDomains[surface]; }
@@ -80,6 +85,8 @@ private:
   std::vector<int> myDimensions;
   std::vector<size_t> myBoundedOffsets;
   std::vector<DomainId> myBounded;
+  std::vector<size_t> myBoundaryOffsets;
+  std::vector<DomainId> myBoundaries;
   std::vector<int> myPriorityRanks;
 };
 
@@ -139,6 +146,17 @@ private:
 bool do_node_domains_capture_point_domains(const DomainInfo & domainInfo,
     const DomainsOfPoint & nodeDomains,
     const DomainsOfPoint & pointDomains);
+
+// Whether two domains meet in the topology of their surface: they are the same, one bounds the other, or a third bounds
+// both (two patches at a curve or a corner, a curve and a patch at its corner).  Domains of different surfaces never
+// meet: how close they are is geometry, not topology.  Domains that meet are close near where they meet by
+// construction, so the rules for thin features leave them to the rules for sharp features.
+bool do_domains_meet(const DomainInfo & domainInfo, const DomainId domain, const DomainId otherDomain);
+
+// Whether a domain of one point meets a domain of the other (do_domains_meet).
+bool do_any_domains_meet(const DomainInfo & domainInfo,
+    const DomainsOfPoint & domains,
+    const DomainsOfPoint & otherDomains);
 
 // Whether one of the domains is of the surface.
 bool is_on_surface(const DomainInfo & domainInfo, const DomainsOfPoint & domains, const int surface);

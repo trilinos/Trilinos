@@ -30,7 +30,12 @@ int find_destination_proc_for_facet(
   return 0;
 }
 
-  std::vector<BoundingBox> fill_processor_bounding_boxes(const BoundingBox & localFacetBbox, const BoundingBox & localQueryBbox, const double truncationLength);
+  // The query box of each processor, padded so that it holds the facets closest to its points (by at most the
+  // truncation length, if not 0), and by at least minimumPadding.
+  std::vector<BoundingBox> fill_processor_bounding_boxes(const BoundingBox & localFacetBbox,
+      const BoundingBox & localQueryBbox,
+      const double truncationLength,
+      const double minimumPadding = 0.);
 
   template<class FACET>
   stk::math::Vector3d compute_closest_point(const stk::math::Vector3d &x, const std::vector<const FACET*> & nearestFacets);

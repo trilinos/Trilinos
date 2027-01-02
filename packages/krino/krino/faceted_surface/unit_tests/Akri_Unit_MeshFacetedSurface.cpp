@@ -13,6 +13,7 @@
 #include <Akri_UnitCubitJournalUtils.hpp>
 #include <Akri_Facet.hpp>
 #include <Akri_FacetCoordinates.hpp>
+#include <Akri_FacetedSurfaceCalcs.hpp>
 #include <Akri_MeshFacetedSurface.hpp>
 #include <Akri_Unit_CreateFacetedSphere.hpp>
 
@@ -988,6 +989,21 @@ TEST(MeshFacetedSurface, connectedWithDegenerateFacet_signAndNormalIgnoreIt)
   const stk::math::Vector3d x(0.3, -0.2, 0.1);
   EXPECT_ANY_THROW(degenerate.point_signed_distance(x));
   EXPECT_ANY_THROW(degenerate.closest_point_normal(x));
+}
+
+// Each processor's query box is padded by the truncation length, at most, but by the minimum padding, at least, so that
+// geometry within it is copied there for queries that are not of the closest facet.
+TEST(FacetedSurfaceCalcs, processorBoundingBoxes_paddedByAtLeastTheMinimum)
+{
+  const BoundingBox unitBox(stk::math::Vector3d(0., 0., 0.), stk::math::Vector3d(1., 1., 1.));
+  const auto me = stk::parallel_machine_rank(MPI_COMM_WORLD);
+  const double truncationLength = 0.01;
+  const std::vector<BoundingBox> truncated = fill_processor_bounding_boxes(unitBox, unitBox, truncationLength);
+  const std::vector<BoundingBox> padded = fill_processor_bounding_boxes(unitBox, unitBox, truncationLength, 0.25);
+  EXPECT_NEAR(-0.01, truncated[me].get_min()[0], 1.e-6);
+  EXPECT_NEAR(1.01, truncated[me].get_max()[2], 1.e-6);
+  EXPECT_NEAR(-0.25, padded[me].get_min()[0], 1.e-6);
+  EXPECT_NEAR(1.25, padded[me].get_max()[2], 1.e-6);
 }
 
 } // namespace krino

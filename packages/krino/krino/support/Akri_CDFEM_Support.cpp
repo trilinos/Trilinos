@@ -298,14 +298,85 @@ CDFEM_Support::finalize_fields()
 
 void CDFEM_Support::set_capture_tolerance(const CaptureTolerance & tolerance)
 {
+  update_capture_tolerance(tolerance);
+  myIsCaptureToleranceGiven = true;
+}
+
+void CDFEM_Support::use_snapping_capture_tolerance_unless_given()
+{
+  constexpr double snappingCaptureTolerance = 0.05;
+  if (!myIsCaptureToleranceGiven) update_capture_tolerance(CaptureTolerance::relative(snappingCaptureTolerance));
+}
+
+void CDFEM_Support::update_capture_tolerance(const CaptureTolerance & tolerance)
+{
   mySetCaptureTolerance = tolerance;
-  myCaptureTolerance = myCaptureLengthScale ? tolerance.with_length_scale(*myCaptureLengthScale) : tolerance;
+  if (has_nodal_capture_length_scale())
+    myCaptureTolerance = tolerance.with_nodal_sizes(myNodalCaptureLengthField);
+  else
+    myCaptureTolerance = myCaptureLengthScale ? tolerance.with_length_scale(*myCaptureLengthScale) : tolerance;
+}
+
+void CDFEM_Support::apply_unresolved_feature_handling(const UnresolvedFeatureHandling handling)
+{
+  myUnresolvedFeatureHandling = handling;
+  switch (handling)
+  {
+    case UnresolvedFeatureHandling::MAX_QUALITY:
+      myMultipleCrossingEndTolerance = MultipleCrossingEndTolerance::NEAREST_END;
+      break;
+    case UnresolvedFeatureHandling::BALANCED:
+      myMultipleCrossingEndTolerance = MultipleCrossingEndTolerance::THIRD_OF_EDGE;
+      break;
+    case UnresolvedFeatureHandling::MAX_CAPTURE:
+      myMultipleCrossingEndTolerance = MultipleCrossingEndTolerance::CAPTURE_TOLERANCE;
+      myDoSnapToMultipleCrossings = true; // only when snapping (does_snap_to_multiple_crossings)
+      myDoMergeThinFeatures = true;
+      break;
+  }
+}
+
+std::vector<std::string> CDFEM_Support::check_options() const
+{
+  std::vector<std::string> errors;
+  const bool isMaxCapture = myUnresolvedFeatureHandling == UnresolvedFeatureHandling::MAX_CAPTURE;
+  if (myUnresolvedFeatureHandling)
+  {
+    if (myIsMultipleCrossingEndToleranceGiven)
+      errors.push_back("unresolved_feature_handling sets multiple_crossing_end_tolerance; give one or the other.");
+    if (myGivenSnapToMultipleCrossings)
+      errors.push_back("unresolved_feature_handling sets snap_to_multiple_crossings; give one or the other.");
+  }
+  if (isMaxCapture && myGivenMergeThinFeatures == false)
+    errors.push_back("unresolved_feature_handling: max_capture merges thin features; it cannot be given with merge_thin_features: off.");
+  if (myDoMergeThinFeatures && !myCaptureLengthScale && !has_nodal_capture_length_scale())
+    errors.push_back(isMaxCapture ?
+        "unresolved_feature_handling: max_capture merges thin features, which needs a capture_length_scale." :
+        "merge_thin_features needs a capture_length_scale, the length (or nodal lengths) the capture tolerance is a "
+        "fraction of everywhere.");
+  if (myGivenSnapToMultipleCrossings == true &&
+      (!is_multiple_crossing_end_tolerance_capture_tolerance() ||
+          my_cdfem_edge_degeneracy_handling != SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE))
+    errors.push_back("snap_to_multiple_crossings needs cdfem_edge_degeneracy_handling: snap_to_interface_when_quality_allows "
+                     "and multiple_crossing_end_tolerance: capture_tolerance.");
+  return errors;
 }
 
 void CDFEM_Support::set_capture_length_scale(const double lengthScale)
 {
+  STK_ThrowRequireMsg(!has_nodal_capture_length_scale(), "A capture length scale cannot be both a length and nodal.");
+  STK_ThrowRequireMsg(lengthScale > 0., "A capture length scale must be more than 0, not " << lengthScale << ".");
   myCaptureLengthScale = lengthScale;
   myCaptureTolerance = mySetCaptureTolerance.with_length_scale(lengthScale);
+}
+
+void CDFEM_Support::set_nodal_capture_length_scale()
+{
+  STK_ThrowRequireMsg(!myCaptureLengthScale, "A capture length scale cannot be both a length and nodal.");
+  if (!has_nodal_capture_length_scale())
+    myNodalCaptureLengthField = my_aux_meta.register_field(
+        "CDFEM_NODAL_CAPTURE_LENGTH", FieldType::REAL, stk::topology::NODE_RANK, 1, 1, get_universal_part());
+  myCaptureTolerance = mySetCaptureTolerance.with_nodal_sizes(myNodalCaptureLengthField);
 }
 
 void CDFEM_Support::set_cdfem_edge_degeneracy_handling( const Edge_Degeneracy_Handling type )

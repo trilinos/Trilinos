@@ -61,6 +61,7 @@ enum CDMeshStatus
   COORDINATES_MAY_BE_MODIFIED = 2
 };
 
+struct MultipleCrossingSettings;
 class CDMesh {
 public:
 
@@ -103,20 +104,30 @@ public:
 
   bool triangulate(const InterfaceGeometry & interfaceGeometry); //return value indicates if any changes were made
   void decompose(const InterfaceGeometry & interfaceGeometry);
-  void cut_sharp_features(const InterfaceGeometry & interfaceGeometry);
+  void cut_sharp_features(const MultipleCrossingSettings & settings);
+  // With merge_thin_features, each node beside the geometry of two domains that don't meet, within the capture tolerance
+  // (domains_capturing_node_beside_thin_geometry), is also put on them and on the nearby one of highest priority, before
+  // any cut and before each interface's node signs: a node beside a gap or wall that closes is on the geometry that
+  // represents it, even where the other is nearer, and on both surfaces beside it, as at mating surfaces.
+  void capture_nodes_beside_thin_geometry(const InterfaceGeometry & interfaceGeometry);
   // Collective.  Cut the elements cut by rank (Mesh_Element::is_cut_by_rank) at their sharp-feature
   // points of this codimension (the spatial dimension: corners; 2 in 3D: sharp-edge crossings),
   // each reduced by the edge tolerance onto the entity it is near
   // (share_and_insert_intersection_points).  Whether any processor made a new node.
-  bool cut_sharp_feature_points(const int codimension);
+  // With merge_thin_features and the geometry to query (thinFeatureGeometry), the points found are merged with the
+  // geometry near them first (Mesh_Element::merge_thin_feature_points).
+  bool cut_sharp_feature_points(const int codimension, const MultipleCrossingSettings & settings);
   // Collective.  Cut the elements cut by rank (Mesh_Element::is_cut_by_rank) at the crossings of
   // their leaf edges that the signs at the ends do not show
   // (Mesh_Element::get_multiple_edge_crossing_points), in rounds, sharing them as the sharp-feature
   // points (share_and_insert_intersection_points), until no element has any.
-  void cut_multiple_edge_crossings_in_rounds();
+  // With the geometry to query, a crossing at an end already on its geometry is that end; with merge_thin_features too,
+  // each round's points are merged with the geometry near them first (Mesh_Element::merge_thin_feature_points), and
+  // the rounds end when none is left.
+  void cut_multiple_edge_crossings_in_rounds(const MultipleCrossingSettings & settings);
   // The multiple edge crossings of the elements' leaves: by rank (cut_multiple_edge_crossings_in_rounds)
   // for tets and tris, element by element for the others.
-  void cut_multiple_edge_crossings_of_elements();
+  void cut_multiple_edge_crossings_of_elements(const MultipleCrossingSettings & settings);
   // Collective.  Give each intersection point found here (in the stencil of the entity it is on:
   // a node, an edge, a face, or the inside of an element) to every element cut by rank
   // (Mesh_Element::is_cut_by_rank: tets, and tris in 2D) that has that entity, here or on another
@@ -137,6 +148,9 @@ public:
   // The number of such cuts in the last decomposition, on all processors (an edge shared by
   // processors is counted on each).
   size_t num_fake_crossings_cut() const { return myGlobalNumFakeCrossingsCut; }
+  // The most rounds of cutting multiple edge crossings in one call during the last decomposition (the rounds that
+  // found crossings), the same on every processor; the cap if they did not end.  For studying how the cutting ends.
+  int num_multiple_crossing_rounds() const { return myNumMultipleCrossingRounds; }
 
   const Phase_Support & get_phase_support() const { return my_phase_support; }
   const CDFEM_Support & get_cdfem_support() const { return my_cdfem_support; }
@@ -159,6 +173,8 @@ public:
   const FieldSet & get_zeroed_fields() const { return my_cdfem_support.get_zeroed_fields(); }
   const FieldSet & get_element_fields() const { return my_cdfem_support.get_element_fields(); }
   const CaptureTolerance & get_capture_tolerance() const { return my_cdfem_support.get_capture_tolerance(); }
+  // With merge_thin_features, the geometry the decomposition queries for thin features while it decomposes, else
+  // nullptr.
   // The DomainInfo of the interface geometry being decomposed with, as given to the steps that take it
   // (triangulate, set_phase_of_uncut_elements, decompose, cut_sharp_features, decompose_mesh, snapping).
   const DomainInfo & get_domain_info() const;
@@ -188,7 +204,7 @@ public:
     const SubElementNode * parent1,  const SubElementNode * parent2, stk::mesh::Entity entity = stk::mesh::Entity());
   void create_node_obj( const SubElementNode * node, NodeVec & parents );
 
-  void determine_node_signs(const InterfaceID & interface);
+  void determine_node_signs(const InterfaceID & interface, const MultipleCrossingSettings & settings);
   void decompose_edges(const InterfaceID & interface);
   void determine_node_scores(const InterfaceID & interface);
 
@@ -294,6 +310,7 @@ private:
   SubElementMeshNode * add_managed_mesh_node( std::unique_ptr<SubElementMeshNode> node );
 
   void store_child_node_parent_ids_and_weights_fields() const;
+  void set_nodal_capture_lengths_at_child_nodes() const;
   void cleanup_small_clusters();
   bool modify_mesh();
   void handle_single_coincident_subelement(const Mesh_Element & elem, const SubElement * subelem, std::vector<SideDescription> & side_requests);
@@ -344,6 +361,7 @@ private:
   void set_domain_info(const InterfaceGeometry & interfaceGeometry);
   size_t myNumFakeCrossingsCut = 0;
   size_t myGlobalNumFakeCrossingsCut = 0;
+  int myNumMultipleCrossingRounds = 0;
   CDFEM_Support & my_cdfem_support;
   Phase_Support & my_phase_support;
   RefinementSupport & myRefinementSupport;

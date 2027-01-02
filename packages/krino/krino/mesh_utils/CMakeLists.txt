@@ -12,6 +12,7 @@ TRIBITS_ADD_LIBRARY(
   krino_mesh_utils_lib
   HEADERS ${HEADERS}
   SOURCES ${SOURCES}
+  DEPLIBS krino_parallel_utils_lib
   )
 
 INSTALL(FILES ${HEADERS} DESTINATION

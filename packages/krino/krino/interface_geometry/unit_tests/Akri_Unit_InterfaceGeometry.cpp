@@ -264,7 +264,7 @@ static std::vector<double> multiple_crossings(
     const Surface & surface, const stk::math::Vector3d & x0, const stk::math::Vector3d & x1)
 {
   std::vector<double> positions;
-  fill_multiple_segment_crossings(surface, x0, x1, 1.e-10, positions);
+  fill_multiple_segment_crossings(surface, x0, x1, 1.e-10, EndsOnInterface::NONE, positions);
   return positions;
 }
 

@@ -64,6 +64,16 @@ const std::array<std::vector<MeshVariation>, 2> invarianceMeshVariationGroups{{
     {{true, false, false}, {true, false, true}},
     {{false, false, false}, {false, true, false}, {false, false, true}, {false, true, true}}}};
 
+// The length the capture tolerance is a fraction of: by default each mesh entity's own size; or one length; or the
+// edge RMS at each mesh node, interpolated between them.
+struct InvarianceCaptureLengthScale
+{
+  static InvarianceCaptureLengthScale of_length(const double length) { return {length, false}; }
+  static InvarianceCaptureLengthScale nodal_edge_rms() { return {std::nullopt, true}; }
+  std::optional<double> length;
+  bool isNodalEdgeRms{false};
+};
+
 // Whether each level set (or surface) is an interface between its negative and positive sides, or
 // each is a phase, where it is the smallest, or each surface bounds a phase on its negative side with
 // an elsewhere phase on the positive side of all of them, as the bounding surfaces of a region.
@@ -82,7 +92,7 @@ public:
       const InvarianceLevelSetPolicy levelSetPolicy,
       const Edge_Degeneracy_Handling edgeDegeneracyHandling,
       const MeshVariation & variation,
-      const std::optional<double> captureLengthScale = std::nullopt)
+      const InvarianceCaptureLengthScale & captureLengthScale = {})
       : myBBoxMesh(elemTopology, MPI_COMM_WORLD)
   {
     stk::mesh::MetaData & meta = myBBoxMesh.meta_data();
@@ -96,7 +106,8 @@ public:
     CDFEM_Support & cdfemSupport = CDFEM_Support::get(meta);
     cdfemSupport.set_coords_field(meta.coordinate_field());
     cdfemSupport.set_cdfem_edge_degeneracy_handling(edgeDegeneracyHandling);
-    if (captureLengthScale) cdfemSupport.set_capture_length_scale(*captureLengthScale);
+    if (captureLengthScale.length) cdfemSupport.set_capture_length_scale(*captureLengthScale.length);
+    if (captureLengthScale.isNodalEdgeRms) cdfemSupport.set_nodal_capture_length_scale();
     cdfemSupport.register_cdfem_snap_displacements_field();
     cdfemSupport.register_parent_node_ids_field();
     cdfemSupport.finalize_fields();
@@ -175,7 +186,7 @@ void expect_decomposition_of_each_variation_the_same(const stk::topology elemTop
     const InvarianceLevelSetPolicy levelSetPolicy,
     const Edge_Degeneracy_Handling edgeDegeneracyHandling,
     const std::function<std::vector<ElementSignature>(VariedMeshDecomposition &)> & decompose_and_gather_signature,
-    const std::optional<double> captureLengthScale = std::nullopt)
+    const InvarianceCaptureLengthScale & captureLengthScale = {})
 {
   for (const std::vector<MeshVariation> & variations : invarianceMeshVariationGroups)
   {
@@ -212,7 +223,7 @@ void expect_decomposition_independent_of_ids_and_processor_decomposition(const s
     const Edge_Degeneracy_Handling edgeDegeneracyHandling,
     const std::vector<const Surface *> & surfaces,
     const InvarianceLevelSetPolicy levelSetPolicy = InvarianceLevelSetPolicy::PER_INTERFACE,
-    const std::optional<double> captureLengthScale = std::nullopt)
+    const InvarianceCaptureLengthScale & captureLengthScale = {})
 {
   expect_decomposition_of_each_variation_the_same(elemTopology, domain, meshSize, surfaces.size(),
       levelSetPolicy, edgeDegeneracyHandling,
@@ -309,7 +320,7 @@ TEST(HeavyDecompositionInvariance, snappingThinFacetedSlabWithCaptureLengthScale
   const auto slab = tilted_thin_faceted_slab_for_invariance_test();
   expect_decomposition_independent_of_ids_and_processor_decomposition(stk::topology::TETRAHEDRON_4,
       invarianceCubeDomain, invarianceMeshSize, SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE, {slab.get()},
-      InvarianceLevelSetPolicy::PER_INTERFACE, invarianceMeshSize);
+      InvarianceLevelSetPolicy::PER_INTERFACE, InvarianceCaptureLengthScale::of_length(invarianceMeshSize));
 }
 
 TEST(HeavyDecompositionInvariance, cuttingOnlyRotatedCuboidWithCaptureLengthScale_independentOfIdsAndProcessorDecomposition)
@@ -317,7 +328,18 @@ TEST(HeavyDecompositionInvariance, cuttingOnlyRotatedCuboidWithCaptureLengthScal
   const Cuboid cuboid = rotated_cuboid_for_invariance_test();
   expect_decomposition_independent_of_ids_and_processor_decomposition(stk::topology::TETRAHEDRON_4,
       invarianceCubeDomain, invarianceMeshSize, SNAP_TO_NODE, {&cuboid}, InvarianceLevelSetPolicy::PER_INTERFACE,
-      invarianceMeshSize);
+      InvarianceCaptureLengthScale::of_length(invarianceMeshSize));
+}
+
+// With the nodal edge RMS, every tolerance is interpolated from the nodal sizes at the decision's location, which are
+// the same on every processor (each edge counted once), so the decompositions are too.  (Sizes that differ between
+// processors, as scaled by the rank, change 58 elements here on two processors.)
+TEST(HeavyDecompositionInvariance, cuttingOnlyRotatedCuboidWithNodalEdgeRms_independentOfIdsAndProcessorDecomposition)
+{
+  const Cuboid cuboid = rotated_cuboid_for_invariance_test();
+  expect_decomposition_independent_of_ids_and_processor_decomposition(stk::topology::TETRAHEDRON_4,
+      invarianceCubeDomain, invarianceMeshSize, SNAP_TO_NODE, {&cuboid}, InvarianceLevelSetPolicy::PER_INTERFACE,
+      InvarianceCaptureLengthScale::nodal_edge_rms());
 }
 
 // With sharp features the slab's two faces are separate patches, each crossing labeled with its own.

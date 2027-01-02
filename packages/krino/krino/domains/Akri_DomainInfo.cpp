@@ -75,6 +75,16 @@ DomainInfo DomainInfoBuilder::build()
     info.myBounded.insert(info.myBounded.end(), bounded.begin(), bounded.end());
     info.myBoundedOffsets.push_back(info.myBounded.size());
   }
+  std::vector<std::vector<DomainId>> boundaries(myBounded.size());
+  for (DomainId boundary = 0; boundary < DomainId(myBounded.size()); ++boundary)
+    for (const DomainId bounded : myBounded[boundary])
+      boundaries[bounded].push_back(boundary); // in increasing order of boundary, so sorted
+  info.myBoundaryOffsets.assign(1, 0);
+  for (const auto & domainBoundaries : boundaries)
+  {
+    info.myBoundaries.insert(info.myBoundaries.end(), domainBoundaries.begin(), domainBoundaries.end());
+    info.myBoundaryOffsets.push_back(info.myBoundaries.size());
+  }
   info.assign_priority_ranks(myPriorityKeys);
   myInfo = DomainInfo();
   myInfo.mySpatialDim = info.mySpatialDim;
@@ -154,6 +164,35 @@ bool do_node_domains_capture_point_domains(const DomainInfo & domainInfo,
     if (!isCovered) return false;
   }
   return true;
+}
+
+bool do_domains_meet(const DomainInfo & domainInfo, const DomainId domain, const DomainId otherDomain)
+{
+  if (domain == otherDomain) return true;
+  if (domainInfo.surface(domain) != domainInfo.surface(otherDomain)) return false;
+  if (domainInfo.does_bound(domain, otherDomain) || domainInfo.does_bound(otherDomain, domain)) return true;
+  const auto boundaries = domainInfo.boundary_domains(domain);
+  const auto otherBoundaries = domainInfo.boundary_domains(otherDomain);
+  auto iter = boundaries.begin();
+  auto otherIter = otherBoundaries.begin();
+  while (iter != boundaries.end() && otherIter != otherBoundaries.end())
+  {
+    if (*iter == *otherIter) return true;
+    if (*iter < *otherIter) ++iter;
+    else ++otherIter;
+  }
+  return false;
+}
+
+bool do_any_domains_meet(const DomainInfo & domainInfo,
+    const DomainsOfPoint & domains,
+    const DomainsOfPoint & otherDomains)
+{
+  for (const DomainId domain : domains.get_sorted_domains())
+    for (const DomainId otherDomain : otherDomains.get_sorted_domains())
+      if (do_domains_meet(domainInfo, domain, otherDomain))
+        return true;
+  return false;
 }
 
 bool is_on_surface(const DomainInfo & domainInfo, const DomainsOfPoint & domains, const int surface)

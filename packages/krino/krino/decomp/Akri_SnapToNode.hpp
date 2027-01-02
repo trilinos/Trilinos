@@ -22,6 +22,7 @@ void snap_to_node(const stk::mesh::BulkData & mesh,
     const stk::mesh::Selector & elementSelector,
     const InterfaceGeometry & interfaceGeometry,
     const CaptureTolerance & tolerance,
+    const bool doMergeThinFeatures,
     NodeToCapturedDomainsMap & nodesToCapturedDomains);
 
 }

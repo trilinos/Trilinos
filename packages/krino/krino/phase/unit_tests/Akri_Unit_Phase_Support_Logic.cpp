@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <Akri_AuxMetaData.hpp>
 #include <Akri_Phase_Support.hpp>
 #include <Akri_PhaseTag.hpp>
 #include <Akri_Surface_Identifier.hpp>
@@ -188,6 +189,22 @@ TEST_F(DecompositionPackageFixture, EmptyDeathDecomposition_IsSkipped)
   decomps.add_death_decomposition({}, make_phases(), "death_spec");
   decomps.add_death_decomposition({&declare_block("block_1")}, PhaseVec{}, "death_spec");
   EXPECT_EQ(0u, decomps.size());
+}
+
+// With the universal part decomposed (force_cdfem_use_case_for_minimal_unit_tests), every element block is: all are cut
+// by rank while they are tets (linear or quadratic), not once there is a block of hexes.
+TEST(PhaseSupportDecomposedBlocks, tetBlocksOrAHexBlock_cutByRankOnlyWithoutTheHexes)
+{
+  stk::mesh::MetaData meta(3);
+  AuxMetaData::create(meta);
+  meta.declare_part_with_topology("block_1", stk::topology::TETRAHEDRON_4);
+  meta.declare_part_with_topology("block_2", stk::topology::TETRAHEDRON_10);
+  Phase_Support & phaseSupport = Phase_Support::get(meta);
+  phaseSupport.force_cdfem_use_case_for_minimal_unit_tests();
+  EXPECT_TRUE(phaseSupport.are_all_decomposed_blocks_cut_by_rank());
+
+  meta.declare_part_with_topology("block_3", stk::topology::HEXAHEDRON_8);
+  EXPECT_FALSE(phaseSupport.are_all_decomposed_blocks_cut_by_rank());
 }
 
 } // namespace krino

@@ -175,6 +175,54 @@ TEST(DomainInfoBuilder, cuboid_patchesCurvesCornersAndWhatTheyBound)
   EXPECT_TRUE(info.does_have_priority_over(cuboid.corners[7], cuboid.curves.at({0, 2})));
 }
 
+TEST(DomainInfoBuilder, cuboid_boundariesAreTheInverseOfBounded)
+{
+  DomainInfoBuilder builder(3);
+  CuboidDomains cuboid = build_cuboid_domains(0, builder);
+  cuboid.info = builder.build();
+  const DomainInfo & info = cuboid.info;
+  for (DomainId domain = 0; domain < DomainId(info.num_domains()); ++domain)
+  {
+    for (const DomainId boundary : info.boundary_domains(domain))
+      EXPECT_TRUE(info.does_bound(boundary, domain));
+    for (const DomainId bounded : info.bounded_domains(domain))
+    {
+      const auto boundaries = info.boundary_domains(bounded);
+      EXPECT_TRUE(std::binary_search(boundaries.begin(), boundaries.end(), domain));
+    }
+  }
+  EXPECT_EQ(8u, info.boundary_domains(cuboid.patches[0]).size()); // 4 curves and 4 corners
+  EXPECT_EQ(2u, info.boundary_domains(cuboid.curves.at({0, 2})).size()); // its 2 corners
+  EXPECT_TRUE(info.boundary_domains(cuboid.corners[0]).empty());
+}
+
+// Domains meet if they are the same, one bounds the other, or a third bounds both; never across surfaces.
+TEST(DomainInfo, cuboid_domainsMeetThroughTheirTopology)
+{
+  DomainInfoBuilder builder(3);
+  const CuboidDomains first = build_cuboid_domains(0, builder);
+  const CuboidDomains second = build_cuboid_domains(1, builder);
+  const DomainInfo info = builder.build();
+
+  const DomainId xMinus = first.patches[0];
+  const DomainId xPlus = first.patches[1];
+  const DomainId yMinus = first.patches[2];
+  EXPECT_TRUE(do_domains_meet(info, xMinus, xMinus));
+  EXPECT_TRUE(do_domains_meet(info, xMinus, yMinus)); // at their curve
+  EXPECT_FALSE(do_domains_meet(info, xMinus, xPlus)); // opposite sides
+  EXPECT_TRUE(do_domains_meet(info, xMinus, first.curves.at({0, 2}))); // its own curve
+  EXPECT_TRUE(do_domains_meet(info, first.curves.at({0, 2}), xMinus));
+  EXPECT_FALSE(do_domains_meet(info, xPlus, first.curves.at({0, 2}))); // the x-/y- edge does not reach x+
+  EXPECT_FALSE(do_domains_meet(info, first.corners[0], xPlus)); // the corner at the origin is not on x+
+  EXPECT_TRUE(do_domains_meet(info, first.curves.at({0, 2}), first.curves.at({0, 4}))); // at the corner at the origin
+  EXPECT_FALSE(do_domains_meet(info, first.curves.at({0, 2}), first.curves.at({1, 3}))); // opposite edges
+  EXPECT_FALSE(do_domains_meet(info, xMinus, second.patches[0])); // another surface, even the same side
+
+  EXPECT_TRUE(do_any_domains_meet(info, DomainsOfPoint({xPlus, second.patches[0]}, 1), DomainsOfPoint({yMinus}, 1)));
+  EXPECT_FALSE(do_any_domains_meet(info, DomainsOfPoint({xPlus}, 1), DomainsOfPoint({xMinus, second.patches[1]}, 1)));
+  EXPECT_FALSE(do_any_domains_meet(info, DomainsOfPoint(), DomainsOfPoint({xMinus}, 1)));
+}
+
 TEST(DomainInfoBuilder, surfacesMixed_domainsOfEachSurfaceConsecutive)
 {
   DomainInfoBuilder builder(3);

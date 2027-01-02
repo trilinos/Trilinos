@@ -18,8 +18,11 @@
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_CDFEM_Support.hpp>
 #include <Akri_CDMesh.hpp>
+#include <Akri_CaptureTolerance.hpp>
+#include <Akri_Intersection_Points.hpp>
 #include <Akri_MeshDiagnostics.hpp>
 #include <Akri_MeshSpecs.hpp>
+#include <Akri_MultipleEdgeCrossings.hpp>
 #include <Akri_Phase_Support.hpp>
 #include <Akri_Unit_DecompositionFixture.hpp>
 #include <stk_mesh/base/MetaData.hpp>
@@ -98,6 +101,20 @@ public:
     all_reduce_sum(this->mMesh.parallel(), volume);
     return volume;
   }
+
+  // The intersection points that snapping and the capture pass start from (build_all_intersection_points).
+  size_t num_intersection_points_to_snap_to(const Surface & surface)
+  {
+    const Phase_Support & phaseSupport = Phase_Support::get(this->mMesh.mesh_meta_data());
+    const AnalyticSurfaceInterfaceGeometry geometry({this->levelset_fields()[0].identifier},
+        {&surface},
+        this->get_aux_meta().active_part(),
+        this->cdfem_support(),
+        phaseSupport);
+    return build_all_intersection_points(
+        this->mMesh, this->get_aux_meta().active_part(), geometry, NodeToCapturedDomainsMap{})
+        .size();
+  }
 };
 
 typedef MultipleEdgeCrossingsDecompositionFixture<TetWithMultipleEdgeCrossings>
@@ -133,6 +150,38 @@ TEST_F(RightTetMultipleEdgeCrossings, slabAcrossTet_insideVolumeExact)
   EXPECT_NEAR(exactVolume, decompose_and_compute_inside_volume(slab), 1.e-12);
 }
 
+// The slab 0.4 <= x <= 0.6 crosses each edge of the right tet from node 1 twice, far from its ends, and no edge
+// once.  Snapping to multiple crossings, with the capture tolerance as their end tolerance, they are points to snap
+// to, besides being cut.
+TEST_F(RightTetMultipleEdgeCrossings, slabAcrossTet_snappingToMultipleCrossings_multipleCrossingsAreSnapPoints)
+{
+  if (stk::parallel_machine_size(mComm) > 1) return;
+  cdfem_support().set_multiple_crossing_end_tolerance(MultipleCrossingEndTolerance::CAPTURE_TOLERANCE);
+  cdfem_support().set_snap_to_multiple_crossings(true);
+  const Cuboid slab(stk::math::Vector3d(0.5, 0., 0.), stk::math::Vector3d(0.2, 10., 10.));
+  EXPECT_EQ(6u, num_intersection_points_to_snap_to(slab));
+}
+
+// Not snapping to multiple crossings (as unless set), they are only cut.
+TEST_F(RightTetMultipleEdgeCrossings, slabAcrossTet_snappingNotToMultipleCrossings_noSnapPoints)
+{
+  if (stk::parallel_machine_size(mComm) > 1) return;
+  cdfem_support().set_multiple_crossing_end_tolerance(MultipleCrossingEndTolerance::CAPTURE_TOLERANCE);
+  const Cuboid slab(stk::math::Vector3d(0.5, 0., 0.), stk::math::Vector3d(0.2, 10., 10.));
+  EXPECT_EQ(0u, num_intersection_points_to_snap_to(slab));
+}
+
+// Cutting only: nothing snaps, and the capture pass does not use the multiple crossings.
+TEST_F(RightTetMultipleEdgeCrossings, slabAcrossTet_cuttingOnlyWithSnapToMultipleCrossingsSet_noSnapPoints)
+{
+  if (stk::parallel_machine_size(mComm) > 1) return;
+  cdfem_support().set_multiple_crossing_end_tolerance(MultipleCrossingEndTolerance::CAPTURE_TOLERANCE);
+  cdfem_support().set_snap_to_multiple_crossings(true);
+  cdfem_support().set_cdfem_edge_degeneracy_handling(SNAP_TO_NODE);
+  const Cuboid slab(stk::math::Vector3d(0.5, 0., 0.), stk::math::Vector3d(0.2, 10., 10.));
+  EXPECT_EQ(0u, num_intersection_points_to_snap_to(slab));
+}
+
 // In 2D: the band 0.4 <= x <= 0.6 crosses the edges of the right tri from node 1 twice each;
 // cutting them makes leaf edges that cross it again, cut in the next round.  The part of the tri in
 // the band is then exact: the integral of 1-x from 0.4 to 0.6.
@@ -142,6 +191,35 @@ TEST_F(RightTriMultipleEdgeCrossingsDecomposition, bandAcrossTri_insideAreaExact
   const Cuboid band(stk::math::Vector3d(0.5, 0., 0.), stk::math::Vector3d(0.2, 10., 10.));
   const double exactArea = 0.5 * (0.6 * 0.6 - 0.4 * 0.4);
   EXPECT_NEAR(exactArea, decompose_and_compute_inside_volume(band), 1.e-12);
+}
+
+TEST(MultipleCrossingEndTolerance, withSharpFeaturesNotCutAndThirdOfEdgeChosen_isAThirdOfTheEntity)
+{
+  const CaptureTolerance captureTolerance = CaptureTolerance::relative_to_length_scale(0.1, 2.);
+  EXPECT_EQ(CaptureTolerance::relative(0.33),
+      multiple_crossing_end_tolerance(false, MultipleCrossingEndTolerance::THIRD_OF_EDGE, captureTolerance));
+}
+
+TEST(MultipleCrossingEndTolerance, withSharpFeaturesCut_isTheCaptureTolerance)
+{
+  const CaptureTolerance captureTolerance = CaptureTolerance::relative_to_length_scale(0.1, 2.);
+  EXPECT_EQ(captureTolerance, multiple_crossing_end_tolerance(true, MultipleCrossingEndTolerance::THIRD_OF_EDGE, captureTolerance));
+}
+
+// Choosing the nearest end, there is no end tolerance where the sharp features are not cut (every multiple crossing
+// goes to the nearer end), and the capture tolerance where they are, so that the captured features are kept.
+TEST(MultipleCrossingEndTolerance, withNearestEndChosen_noneUnlessSharpFeaturesCut)
+{
+  const CaptureTolerance captureTolerance = CaptureTolerance::relative_to_length_scale(0.1, 2.);
+  EXPECT_FALSE(multiple_crossing_end_tolerance(false, MultipleCrossingEndTolerance::NEAREST_END, captureTolerance));
+  EXPECT_EQ(captureTolerance, multiple_crossing_end_tolerance(true, MultipleCrossingEndTolerance::NEAREST_END, captureTolerance));
+}
+
+TEST(MultipleCrossingEndTolerance, withCaptureToleranceChosenAndNoSharpFeaturesCut_isTheCaptureTolerance)
+{
+  const CaptureTolerance captureTolerance = CaptureTolerance::relative_to_length_scale(0.1, 2.);
+  EXPECT_EQ(captureTolerance,
+      multiple_crossing_end_tolerance(false, MultipleCrossingEndTolerance::CAPTURE_TOLERANCE, captureTolerance));
 }
 
 } // namespace krino

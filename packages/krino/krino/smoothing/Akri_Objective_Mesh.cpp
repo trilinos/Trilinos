@@ -54,6 +54,7 @@ MeshObjectiveBase::MeshObjectiveBase(const stk::mesh::BulkData &mesh,
 void MeshObjectiveBase::project_solution(DistributedVector & x) const
 {
   apply_projection(mySpatialDim, mySolutionProjector, myNodes, x);
+  make_shared_node_values_match_owners(myMesh, myNodes, x);
 }
 
 stk::math::Vector3d MeshObjectiveBase::get_node_coordinates(
@@ -116,6 +117,7 @@ void MeshObjectiveBase::fill_gradient(
 
   communicate_gradient(myMesh, myNodes, g);
   apply_gradient_filter(mySpatialDim, myGradientFilter, myNodes, x, g);
+  make_shared_node_values_match_owners(myMesh, myNodes, g);
 }
 
 bool MeshObjectiveBase::is_update_rejected() const

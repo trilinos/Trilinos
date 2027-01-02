@@ -185,7 +185,7 @@ double CutQualityEstimator::estimate_quality_of_cutting_element(const std::vecto
   for (auto intPtNode : intPtNodes)
     intPtNodeCoords.push_back(get_vector_field(myMesh, myCoordsField, intPtNode, dim));
   const std::vector<double> intPtWts =
-      myCaptureTolerance.weights_kept_off_near_facets(intPtNodeCoords, intPtToApply.get_weights(), std::nullopt);
+      myCaptureTolerance.weights_kept_off_near_facets(CaptureStencil(intPtNodeCoords, intPtNodes), intPtToApply.get_weights(), std::nullopt);
 
   const stk::math::Vector3d intPtLocation = compute_intersection_point_location(myMesh.mesh_meta_data().spatial_dimension(), myCoordsField, intPtNodes, intPtWts);
 

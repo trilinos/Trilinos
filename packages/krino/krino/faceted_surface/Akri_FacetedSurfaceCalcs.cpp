@@ -16,7 +16,7 @@
 #include <Akri_Facet.hpp>
 #include <Akri_Sign.hpp>
 #include <Akri_QualityMetric.hpp>
-#include <krino/mesh_utils/Akri_AllReduce.hpp>
+#include <krino/parallel_utils/Akri_AllReduce.hpp>
 
 #include <algorithm>
 #include <array>
@@ -53,12 +53,16 @@ static double compute_bbox_padding(const std::vector<BoundingBox> & procFacetBbo
   return bboxPadding;
 }
 
-std::vector<BoundingBox> fill_processor_bounding_boxes(const BoundingBox & localFacetBbox, const BoundingBox & localQueryBbox, const double truncationLength)
+std::vector<BoundingBox> fill_processor_bounding_boxes(const BoundingBox & localFacetBbox,
+    const BoundingBox & localQueryBbox,
+    const double truncationLength,
+    const double minimumPadding)
 {
   std::vector<BoundingBox> procFacetBboxes;
   BoundingBox::gather_bboxes( localFacetBbox, procFacetBboxes );
 
-  const double bboxPadding = compute_bbox_padding(procFacetBboxes, localQueryBbox, truncationLength);
+  const double bboxPadding =
+      std::max(minimumPadding, compute_bbox_padding(procFacetBboxes, localQueryBbox, truncationLength));
 
   BoundingBox localBBox = localQueryBbox;
   localBBox.pad(bboxPadding);

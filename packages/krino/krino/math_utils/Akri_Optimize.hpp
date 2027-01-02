@@ -16,6 +16,10 @@ void steepest_descent(const Objective & objFn,
     const unsigned maxIter = OptimizationDefaults::maxIter,
     const bool doOutput = OptimizationDefaults::doOutput);
 
+// When objectiveStallTol > 0, also stops once the objective decrease over the last
+// objectiveStallWindow accepted updates is less than objectiveStallTol times the total decrease
+// since the start.  Measuring against the total decrease, rather than the objective value, keeps the
+// test independent of any constant offset in the objective.
 template<typename Objective, typename VEC>
 void lbfgs(const Objective & objFn,
     VEC& x,
@@ -24,7 +28,9 @@ void lbfgs(const Objective & objFn,
     const double objectiveScale = OptimizationDefaults::objectiveScale,
     const unsigned maxIter = OptimizationDefaults::maxIter,
     const unsigned maxLevels = OptimizationDefaults::maxLevelsBFGS,
-    const bool doOutput = OptimizationDefaults::doOutput);
+    const bool doOutput = OptimizationDefaults::doOutput,
+    const double objectiveStallTol = OptimizationDefaults::objectiveStallTol,
+    const unsigned objectiveStallWindow = OptimizationDefaults::objectiveStallWindow);
 
 template<typename OptimizerFunction>
 OptimizerFunction

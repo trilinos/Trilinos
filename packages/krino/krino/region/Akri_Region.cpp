@@ -492,6 +492,22 @@ static void unsnap_mesh(const CDFEM_Support & cdfemSupport)
   }
 }
 
+// Whether the mesh is decomposed again this step.  Cutting only, not when the decomposition still represents the
+// interfaces within the capture tolerance (CDMesh::decomposition_needs_update), as Aria decides.  Snapping, every step:
+// the mesh was unsnapped at the start of the step (unsnap_mesh).
+bool Region::decomposition_needs_update(const InterfaceGeometry & interfaceGeometry) const
+{
+  const CDFEM_Support & cdfemSupport = CDFEM_Support::get(mesh_meta_data());
+  if (cdfemSupport.get_cdfem_edge_degeneracy_handling() != SNAP_TO_NODE)
+    return true;
+  const bool needsUpdate = krino::CDMesh::decomposition_needs_update(mesh_bulk_data(), interfaceGeometry);
+  krinolog << "Step " << my_simulation.get_time_step_count() << ": "
+           << (needsUpdate ? "the interfaces have moved, decomposing the mesh again" :
+                             "the decomposition still represents the interfaces, not decomposing the mesh again")
+           << stk::diag::dendl;
+  return needsUpdate;
+}
+
 //--------------------------------------------------------------------------------
 
 void Region::execute()
@@ -531,14 +547,17 @@ void Region::execute()
   if (krino::CDFEM_Support::is_active(mesh_meta_data()))
   {
     const std::unique_ptr<InterfaceGeometry> interfaceGeometry = create_interface_geometry(mesh_meta_data(), get_current_time());
-    if (refinementSupport.get_interface_maximum_refinement_level() > 0)
+    if (decomposition_needs_update(*interfaceGeometry))
     {
-      const auto & auxMeta = AuxMetaData::get(mesh_meta_data());
-      krino::CDMesh::nonconformal_adaptivity(mesh_bulk_data(), auxMeta.get_current_coordinates(), *interfaceGeometry);
-    }
+      if (refinementSupport.get_interface_maximum_refinement_level() > 0)
+      {
+        const auto & auxMeta = AuxMetaData::get(mesh_meta_data());
+        krino::CDMesh::nonconformal_adaptivity(mesh_bulk_data(), auxMeta.get_current_coordinates(), *interfaceGeometry);
+      }
 
-    krino::CDMesh::decompose_mesh(mesh_bulk_data(), *interfaceGeometry, my_simulation.get_time_step_count(), {});
-    mesh_topology_has_changed();
+      krino::CDMesh::decompose_mesh(mesh_bulk_data(), *interfaceGeometry, my_simulation.get_time_step_count(), {});
+      mesh_topology_has_changed();
+    }
   }
 
   myPostProcessors.postprocess(mesh_bulk_data(), AuxMetaData::get(mesh_meta_data()).get_current_coordinates(), timeNp1);

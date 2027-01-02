@@ -641,7 +641,63 @@ TEST(rejectedSolutionUpdates, allRejected_solutionUnchanged)
     EXPECT_EQ(0u, objFn.num_called_before_projection());
   }
 }
+
+class CountingOffsetQuarticFunction : public ScalarObjective
+{
+public:
+  explicit CountingOffsetQuarticFunction(const double offset) : myOffset(offset) {}
+  virtual double value(const double x) const override { return myOffset + std::pow((x-5.)/5., 4); }
+  virtual double gradient(const double x) const override { ++myNumGradientEvaluations; return 0.8*std::pow((x-5.)/5., 3); }
+  unsigned num_gradient_evaluations() const { return myNumGradientEvaluations; }
+private:
+  double myOffset;
+  mutable unsigned myNumGradientEvaluations{0};
+};
+
+struct LbfgsStallResult
+{
+  double objectiveDecrease;
+  unsigned numGradientEvaluations;
+};
+
+LbfgsStallResult run_lbfgs_on_offset_quartic(const double offset, const double objectiveStallTol)
+{
+  const CountingOffsetQuarticFunction countingObjFn(offset);
+  const ObjectiveInterface & objFn = countingObjFn;
+  DistributedVector x{-5.};
+  const double initialObjective = objFn.compute_value(x);
+  const double xTol = 1.e-12;
+  const double gradTol = 0.;
+  const unsigned maxIter = 200;
+  const unsigned objectiveStallWindow = 10;
+  krino::lbfgs(objFn, x, xTol, gradTol, 1.0, maxIter, 10, false, objectiveStallTol, objectiveStallWindow);
+  return {initialObjective - objFn.compute_value(x), countingObjFn.num_gradient_evaluations()};
 }
 
+TEST(lbfgsObjectiveStall, slowlyConvergingObjective_stopsEarlierWhileKeepingNearlyAllOfDecrease)
+{
+  const double offset = 0.;
+  const LbfgsStallResult withoutStallTest = run_lbfgs_on_offset_quartic(offset, 0.);
+  const LbfgsStallResult withStallTest = run_lbfgs_on_offset_quartic(offset, 1.e-3);
 
+  EXPECT_LT(withStallTest.numGradientEvaluations, withoutStallTest.numGradientEvaluations);
+  EXPECT_GT(withStallTest.objectiveDecrease, (1.-1.e-3) * withoutStallTest.objectiveDecrease);
+}
 
+TEST(lbfgsObjectiveStall, constantOffsetInObjective_stopsAtSameIteration)
+{
+  const double objectiveStallTol = 1.e-3;
+  const LbfgsStallResult withoutOffset = run_lbfgs_on_offset_quartic(0., objectiveStallTol);
+  const LbfgsStallResult withOffset = run_lbfgs_on_offset_quartic(1.e3, objectiveStallTol);
+
+  EXPECT_EQ(withoutOffset.numGradientEvaluations, withOffset.numGradientEvaluations);
+}
+
+TEST(lbfgsObjectiveStall, stallToleranceWithZeroWindow_throws)
+{
+  const CountingOffsetQuarticFunction countingObjFn(0.);
+  const ObjectiveInterface & objFn = countingObjFn;
+  DistributedVector x{-5.};
+  EXPECT_ANY_THROW(krino::lbfgs(objFn, x, 1.e-12, 0., 1.0, 200, 10, false, 1.e-3, 0));
+}
+}

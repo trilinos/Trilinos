@@ -28,7 +28,7 @@ ScopedTestFile::~ScopedTestFile()
   if (rank == 0)
     std::remove(myFileName.c_str());
   if (numProcs > 1)
-    std::remove((myFileName + "." + std::to_string(numProcs) + "." + std::to_string(rank)).c_str());
+    std::remove((myFileName + '.' + std::to_string(numProcs) + '.' + std::to_string(rank)).c_str());
 }
 
 } // namespace krino

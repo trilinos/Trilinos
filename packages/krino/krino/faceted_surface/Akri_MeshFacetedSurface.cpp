@@ -10,6 +10,8 @@
 #include <Akri_CubitJournal.hpp>
 #include <Akri_DiagWriter.hpp>
 #include <Akri_MathUtil.hpp>
+#include <Akri_QualityMetric.hpp>
+#include <Akri_Segment.hpp>
 #include <Akri_Facet.hpp>
 #include <Akri_FacetMeshChecks.hpp>
 #include <Akri_FacetedSurfaceCalcs.hpp>
@@ -363,7 +365,7 @@ void MeshFacetedSurface::prepare_to_compute(
   if (preparedBbox.valid()) preparedBbox.pad(0.05 * std::sqrt(preparedBbox.size_squared()));
 
   const std::vector<BoundingBox> procPaddedQueryBboxes = fill_processor_bounding_boxes(
-      myMesh.owned_facets_bounding_box(), preparedBbox, truncationLength);
+      myMesh.owned_facets_bounding_box(), preparedBbox, truncationLength, myMinimumQueryPadding);
   myMesh.update_ghost_facets(procPaddedQueryBboxes);
   build_search_tree(procPaddedQueryBboxes[stk::parallel_machine_rank(myMesh.comm())]);
   if (are_sharp_features_found()) distribute_sharp_features(procPaddedQueryBboxes);
@@ -873,6 +875,137 @@ int MeshFacetedSurface::patch_of_closest_facet(const stk::math::Vector3d & x) co
   if (!myDomains || !myTree) return -1;
   return (myMesh.spatial_dimension() == 3) ? patch_of_closest_facet_for_facets<Facet3d>(x) :
                                              patch_of_closest_facet_for_facets<Facet2d>(x);
+}
+
+void MeshFacetedSurface::set_minimum_query_padding(const double padding)
+{
+  if (padding == myMinimumQueryPadding) return;
+  myMinimumQueryPadding = padding;
+  forget_prepared_query();
+}
+
+namespace {
+
+using ClosestPointOnDomain = MeshFacetedSurface::ClosestPointOnDomain;
+
+bool is_closer_point_on_domain(const ClosestPointOnDomain & a,
+    const int dimensionA,
+    const ClosestPointOnDomain & b,
+    const int dimensionB)
+{
+  if (a.distance != b.distance) return a.distance < b.distance;
+  if (dimensionA != dimensionB) return dimensionA < dimensionB;
+  return a.domain < b.domain;
+}
+
+BoundingBox bounding_box_within_distance(const stk::math::Vector3d & x, const double distance)
+{
+  BoundingBox box;
+  box.accommodate(x);
+  box.pad(distance);
+  box.pad_epsilon(); // the box is in single precision: never smaller than the distance
+  return box;
+}
+
+}
+
+template <class FACET>
+std::optional<ClosestPointOnDomain> MeshFacetedSurface::closest_point_on_patches(const stk::math::Vector3d & x,
+    const double maxDistance,
+    const std::function<bool(int)> & isDomainIncluded) const
+{
+  std::vector<unsigned> candidates;
+  myTree->get_intersecting_entities(bounding_box_within_distance(x, maxDistance), candidates);
+  std::erase_if(candidates, [&](const unsigned facet) { return !isDomainIncluded(myMesh.facet_patch(facet)); });
+  if (candidates.empty()) return std::nullopt;
+
+  // The closest facet of each patch, ties broken by centroid (is_closer), and of those the closest patch.
+  const std::vector<FACET> facets = build_facets<FACET>(candidates);
+  std::optional<ClosestPointOnDomain> closest;
+  stk::math::Vector3d closestCentroid;
+  for (size_t i = 0; i < facets.size(); ++i)
+  {
+    const FacetDistanceQuery<FACET> query(facets[i], x);
+    const int patch = myMesh.facet_patch(candidates[i]);
+    const ClosestPointOnDomain candidate{patch, query.closest_point(), std::sqrt(query.distance_squared()), facets[i].facet_normal()};
+    const stk::math::Vector3d centroid = facets[i].centroid();
+    constexpr int patchDimension = 2; // the same for every candidate here
+    const bool isCloser = !closest || is_closer_point_on_domain(candidate, patchDimension, *closest, patchDimension) ||
+        (!is_closer_point_on_domain(*closest, patchDimension, candidate, patchDimension) &&
+            is_less_than_in_x_then_y_then_z(centroid, closestCentroid));
+    if (isCloser)
+    {
+      closest = candidate;
+      closestCentroid = centroid;
+    }
+  }
+  if (!(closest->distance < maxDistance)) return std::nullopt;
+  return closest;
+}
+
+std::optional<ClosestPointOnDomain> MeshFacetedSurface::closest_point_on_curves_or_corners(const stk::math::Vector3d & x,
+    const double maxDistance,
+    const std::function<bool(int)> & isDomainIncluded) const
+{
+  const BoundingBox box = bounding_box_within_distance(x, maxDistance);
+  std::optional<ClosestPointOnDomain> closest;
+  int closestDimension = 0;
+  stk::math::Vector3d closestCentroid;
+  const auto consider = [&](const ClosestPointOnDomain & candidate, const int dimension, const stk::math::Vector3d & centroid)
+  {
+    if (!(candidate.distance < maxDistance) || !isDomainIncluded(candidate.domain)) return;
+    const bool isCloser = !closest || is_closer_point_on_domain(candidate, dimension, *closest, closestDimension) ||
+        (!is_closer_point_on_domain(*closest, closestDimension, candidate, dimension) &&
+            is_less_than_in_x_then_y_then_z(centroid, closestCentroid));
+    if (isCloser)
+    {
+      closest = candidate;
+      closestDimension = dimension;
+      closestCentroid = centroid;
+    }
+  };
+
+  std::vector<unsigned> candidates;
+  if (myFeatureEdgeTree)
+  {
+    myFeatureEdgeTree->get_intersecting_entities(box, candidates);
+    for (const unsigned e : candidates)
+    {
+      const FacetMeshSharpFeatures::Edge & edge = myLocalSharpFeatures.edges[e];
+      stk::math::Vector3d closestPoint;
+      double position = 0.;
+      CalcSegment3<double>::closest_point_and_parametric_coord(edge.coords[0], edge.coords[1], x, closestPoint, position);
+      consider({edge.domain, closestPoint, (x - closestPoint).length(), edge.coords[1] - edge.coords[0]},
+          1,
+          0.5 * (edge.coords[0] + edge.coords[1]));
+    }
+  }
+  if (myCornerTree)
+  {
+    candidates.clear();
+    myCornerTree->get_intersecting_entities(box, candidates);
+    for (const unsigned c : candidates)
+    {
+      const FacetMeshSharpFeatures::Corner & corner = myLocalSharpFeatures.corners[c];
+      consider({corner.domain, corner.coords, (x - corner.coords).length(), stk::math::Vector3d::ZERO}, 0, corner.coords);
+    }
+  }
+  return closest;
+}
+
+std::optional<ClosestPointOnDomain> MeshFacetedSurface::closest_point_on_domains(const stk::math::Vector3d & x,
+    const double maxDistance,
+    const std::function<bool(int)> & isDomainIncluded) const
+{
+  if (!myDomains || !myTree) return std::nullopt;
+  const std::optional<ClosestPointOnDomain> onFeature = closest_point_on_curves_or_corners(x, maxDistance, isDomainIncluded);
+  const std::optional<ClosestPointOnDomain> onPatch = (myMesh.spatial_dimension() == 3) ?
+      closest_point_on_patches<Facet3d>(x, maxDistance, isDomainIncluded) :
+      closest_point_on_patches<Facet2d>(x, maxDistance, isDomainIncluded);
+  if (!onPatch) return onFeature;
+  if (!onFeature) return onPatch;
+  // A feature has lower dimension than a patch, so it wins a tie.
+  return (onPatch->distance < onFeature->distance) ? onPatch : onFeature;
 }
 
 stk::math::Vector3d

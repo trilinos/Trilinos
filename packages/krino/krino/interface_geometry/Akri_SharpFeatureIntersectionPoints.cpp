@@ -33,7 +33,7 @@ void reduce_intersection_point_stencil(const std::vector<stk::math::Vector3d> & 
       std::distance(weights.begin(), std::max_element(weights.begin(), weights.end()));
   std::vector<bool> isKept(nodes.size());
   for (size_t i = 0; i < nodes.size(); ++i)
-    isKept[i] = i == iLargest || !tolerance.is_near_facet_of_simplex(nodeCoords, weights, i, std::nullopt);
+    isKept[i] = i == iLargest || !tolerance.is_near_facet_of_simplex(CaptureStencil(nodeCoords, nodes), weights, i, std::nullopt);
   size_t numKept = 0;
   double sumKept = 0.;
   for (size_t i = 0; i < nodes.size(); ++i)
@@ -98,6 +98,7 @@ bool is_captured_by_intersection_point(const DomainInfo & domainInfo,
   const auto capturingNodesAndWeights = nodes_and_weights_sorted_by_node(capturing);
   const auto pointNodesAndWeights = nodes_and_weights_sorted_by_node(point);
   std::vector<stk::math::Vector3d> stencilCoords;
+  std::vector<stk::mesh::Entity> stencilNodes;
   std::vector<double> capturingWeights;
   std::vector<double> pointWeights;
   for (size_t i = 0; i < capturingNodesAndWeights.size(); ++i)
@@ -105,10 +106,11 @@ bool is_captured_by_intersection_point(const DomainInfo & domainInfo,
     if (capturingNodesAndWeights[i].first != pointNodesAndWeights[i].first)
       return false;
     stencilCoords.push_back(coordinatesOfNode(capturingNodesAndWeights[i].first));
+    stencilNodes.push_back(capturingNodesAndWeights[i].first);
     capturingWeights.push_back(capturingNodesAndWeights[i].second);
     pointWeights.push_back(pointNodesAndWeights[i].second);
   }
-  return tolerance.are_at_same_place_in_simplex(stencilCoords, capturingWeights, pointWeights, std::nullopt);
+  return tolerance.are_at_same_place_in_simplex(CaptureStencil(stencilCoords, stencilNodes), capturingWeights, pointWeights, std::nullopt);
 }
 
 IntersectionPoint reduced_intersection_point_in_canonical_form(
@@ -138,7 +140,8 @@ IntersectionPoint reduced_intersection_point_in_canonical_form(
     sortedNodes.push_back(nodes[i]);
     sortedWeights.push_back(weights[i]);
   }
-  return IntersectionPoint(intersectionPoint.is_owned(), sortedNodes, sortedWeights, intersectionPoint.get_domains());
+  return IntersectionPoint(intersectionPoint.is_owned(), sortedNodes, sortedWeights, intersectionPoint.get_domains(),
+      intersectionPoint.domains_within());
 }
 
 namespace {
@@ -190,6 +193,10 @@ bool is_before_in_canonical_order(const stk::mesh::BulkData & mesh,
     if (coordsAndWeightsA[i].second != coordsAndWeightsB[i].second)
       return coordsAndWeightsA[i].second < coordsAndWeightsB[i].second;
 
+  // The same point within the capture tolerance before it absorbed, so that the absorbed one is its repeat.
+  if (a.is_absorbed_from_beyond_capture_tolerance() != b.is_absorbed_from_beyond_capture_tolerance())
+    return !a.is_absorbed_from_beyond_capture_tolerance();
+
   std::vector<stk::mesh::EntityId> idsA, idsB;
   for (auto node : a.get_nodes()) idsA.push_back(mesh.identifier(node));
   for (auto node : b.get_nodes()) idsB.push_back(mesh.identifier(node));
@@ -222,7 +229,12 @@ void remove_repeated_intersection_points(const DomainInfo & domainInfo,
     const bool isRepeat = std::any_of(uniquePoints.begin(),
         uniquePoints.end(),
         [&](const IntersectionPoint & unique)
-        { return is_captured_by_intersection_point(domainInfo, unique, intersectionPoint, tolerance, coordinatesOfNode); });
+        {
+          // An absorbed point does not make a point within the capture tolerance a repeat: the node would lose it.
+          if (unique.is_absorbed_from_beyond_capture_tolerance() && !intersectionPoint.is_absorbed_from_beyond_capture_tolerance())
+            return false;
+          return is_captured_by_intersection_point(domainInfo, unique, intersectionPoint, tolerance, coordinatesOfNode);
+        });
     if (!isRepeat)
       uniquePoints.push_back(intersectionPoint);
   }

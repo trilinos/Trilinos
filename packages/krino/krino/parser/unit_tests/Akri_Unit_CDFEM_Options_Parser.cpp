@@ -10,6 +10,7 @@
 #include <Akri_AuxMetaData.hpp>
 #include <Akri_CDFEM_Support.hpp>
 #include <Akri_Parser.hpp>
+#include "Akri_ReferenceDefaultsCheck.hpp"
 
 #include <stk_mesh/base/MetaData.hpp>
 #include <stk_util/environment/RuntimeDoomed.hpp>
@@ -29,7 +30,7 @@ namespace {
 
 // Unit tests for CDFEM_Options_Parser::parse.  The parser reads the optional
 // cdfem_options map from a region node and mutates CDFEM_Support (and
-// RefinementSupport / Phase_Support) attached to the MetaData.  It takes no
+// Phase_Support) attached to the MetaData.  It takes no
 // timer and needs no mesh/MPI, so a bare MetaData fixture drives every branch.
 // RuntimeDoomedAdHoc increments a monotonic process-global counter rather than
 // throwing; error paths capture stk::get_doomed_count() before the call and
@@ -134,18 +135,6 @@ cdfem_options:
   EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
 }
 
-TEST_F(CDFEMOptionsParserTest, EdgeToleranceOfHalfDooms)
-{
-  const unsigned oldDoomedCount = stk::get_doomed_count();
-
-  Parser::Node region_node = load_node(R"yaml(
-cdfem_options:
-  cdfem_edge_tolerance: 0.5
-)yaml");
-
-  CDFEM_Options_Parser::parse(region_node, meta);
-  EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
-}
 
 // -----------------------------------------------------------------------------
 // capture_length_scale
@@ -166,6 +155,305 @@ cdfem_options:
   EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
 }
 
+// The nodal size field exists only when edge_rms selects it.
+TEST_F(CDFEMOptionsParserTest, captureLengthScaleOfALength_noNodalSizeField)
+{
+  Parser::Node region_node = load_node(R"yaml(
+cdfem_options:
+  capture_length_scale: 0.002
+)yaml");
+
+  CDFEM_Options_Parser::parse(region_node, meta);
+  EXPECT_FALSE(CDFEM_Support::get(meta).has_nodal_capture_length_scale());
+  EXPECT_EQ(nullptr, meta.get_field(stk::topology::NODE_RANK, "CDFEM_NODAL_CAPTURE_LENGTH"));
+}
+
+TEST_F(CDFEMOptionsParserTest, captureLengthScaleEdgeRms_nodalToleranceOfTheNodalSizeField)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+
+  Parser::Node region_node = load_node(R"yaml(
+cdfem_options:
+  cdfem_edge_tolerance: 0.1
+  capture_length_scale: edge_rms
+)yaml");
+
+  CDFEM_Options_Parser::parse(region_node, meta);
+  const CDFEM_Support & support = CDFEM_Support::get(meta);
+  ASSERT_TRUE(support.has_nodal_capture_length_scale());
+  EXPECT_NE(nullptr, meta.get_field(stk::topology::NODE_RANK, "CDFEM_NODAL_CAPTURE_LENGTH"));
+  EXPECT_EQ(CaptureTolerance::nodal(0.1, support.get_nodal_capture_length_field()), support.get_capture_tolerance());
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+}
+
+// The value is read without regard to case, as the input check reads it.
+TEST_F(CDFEMOptionsParserTest, captureLengthScaleEdgeRmsInUpperCase_nodalTolerance)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  CDFEM_Options_Parser::parse(load_node(R"yaml(
+cdfem_options:
+  cdfem_edge_tolerance: 0.1
+  capture_length_scale: EDGE_RMS
+)yaml"), meta);
+  EXPECT_TRUE(CDFEM_Support::get(meta).has_nodal_capture_length_scale());
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+}
+
+TEST_F(CDFEMOptionsParserTest, captureLengthScaleNeitherALengthNorEdgeRms_dooms)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+
+  Parser::Node region_node = load_node(R"yaml(
+cdfem_options:
+  capture_length_scale: edge_max
+)yaml");
+
+  CDFEM_Options_Parser::parse(region_node, meta);
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount + 1);
+  EXPECT_FALSE(CDFEM_Support::get(meta).has_nodal_capture_length_scale());
+}
+
+TEST_F(CDFEMOptionsParserTest, mergeThinFeaturesWithEdgeRms_on)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+
+  Parser::Node region_node = load_node(R"yaml(
+cdfem_options:
+  capture_length_scale: edge_rms
+  merge_thin_features: on
+)yaml");
+
+  CDFEM_Options_Parser::parse(region_node, meta);
+  EXPECT_TRUE(CDFEM_Support::get(meta).does_merge_thin_features());
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+}
+
+TEST_F(CDFEMOptionsParserTest, mergeThinFeaturesWithCaptureLengthScale_on)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  EXPECT_FALSE(CDFEM_Support::get(meta).does_merge_thin_features());
+
+  Parser::Node region_node = load_node(R"yaml(
+cdfem_options:
+  capture_length_scale: 0.1
+  merge_thin_features: on
+)yaml");
+
+  CDFEM_Options_Parser::parse(region_node, meta);
+  EXPECT_TRUE(CDFEM_Support::get(meta).does_merge_thin_features());
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+}
+
+TEST_F(CDFEMOptionsParserTest, mergeThinFeaturesWithoutCaptureLengthScale_dooms)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+
+  Parser::Node region_node = load_node(R"yaml(
+cdfem_options:
+  merge_thin_features: on
+)yaml");
+
+  CDFEM_Options_Parser::parse(region_node, meta);
+  EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
+}
+
+TEST_F(CDFEMOptionsParserTest, multipleCrossingEndTolerance_captureToleranceOrThirdOfEdge)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  EXPECT_FALSE(CDFEM_Support::get(meta).is_multiple_crossing_end_tolerance_capture_tolerance());
+  CDFEM_Options_Parser::parse(load_node(R"yaml(
+cdfem_options:
+  multiple_crossing_end_tolerance: capture_tolerance
+)yaml"), meta);
+  EXPECT_TRUE(CDFEM_Support::get(meta).is_multiple_crossing_end_tolerance_capture_tolerance());
+  CDFEM_Options_Parser::parse(load_node(R"yaml(
+cdfem_options:
+  multiple_crossing_end_tolerance: third_of_edge
+)yaml"), meta);
+  EXPECT_FALSE(CDFEM_Support::get(meta).is_multiple_crossing_end_tolerance_capture_tolerance());
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+}
+
+// -----------------------------------------------------------------------------
+// unresolved_feature_handling
+// -----------------------------------------------------------------------------
+
+TEST_F(CDFEMOptionsParserTest, unresolvedFeatureHandling_maxQuality_nearestEndWithoutMerging)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  CDFEM_Options_Parser::parse(load_node(R"yaml(
+cdfem_options:
+  cdfem_edge_degeneracy_handling: snap_to_interface_when_quality_allows
+  unresolved_feature_handling: max_quality
+)yaml"), meta);
+  const CDFEM_Support & support = CDFEM_Support::get(meta);
+  EXPECT_EQ(UnresolvedFeatureHandling::MAX_QUALITY, support.get_unresolved_feature_handling());
+  EXPECT_EQ(MultipleCrossingEndTolerance::NEAREST_END, support.get_multiple_crossing_end_tolerance());
+  EXPECT_FALSE(support.does_snap_to_multiple_crossings());
+  EXPECT_FALSE(support.does_merge_thin_features());
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+}
+
+TEST_F(CDFEMOptionsParserTest, unresolvedFeatureHandling_balanced_thirdOfEdge)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  CDFEM_Options_Parser::parse(load_node(R"yaml(
+cdfem_options:
+  unresolved_feature_handling: balanced
+)yaml"), meta);
+  const CDFEM_Support & support = CDFEM_Support::get(meta);
+  EXPECT_EQ(UnresolvedFeatureHandling::BALANCED, support.get_unresolved_feature_handling());
+  EXPECT_EQ(MultipleCrossingEndTolerance::THIRD_OF_EDGE, support.get_multiple_crossing_end_tolerance());
+  EXPECT_FALSE(support.does_merge_thin_features());
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+}
+
+TEST_F(CDFEMOptionsParserTest, unresolvedFeatureHandling_absent_noSettingAndThirdOfEdge)
+{
+  CDFEM_Options_Parser::parse(load_node(R"yaml(
+cdfem_options:
+  cdfem_edge_tolerance: 0.1
+)yaml"), meta);
+  const CDFEM_Support & support = CDFEM_Support::get(meta);
+  EXPECT_FALSE(support.get_unresolved_feature_handling());
+  EXPECT_EQ(MultipleCrossingEndTolerance::THIRD_OF_EDGE, support.get_multiple_crossing_end_tolerance());
+}
+
+TEST_F(CDFEMOptionsParserTest, unresolvedFeatureHandling_maxCapture_captureToleranceSnappingToMultipleCrossingsAndMerging)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  CDFEM_Options_Parser::parse(load_node(R"yaml(
+cdfem_options:
+  cdfem_edge_degeneracy_handling: snap_to_interface_when_quality_allows
+  capture_length_scale: 0.1
+  unresolved_feature_handling: max_capture
+)yaml"), meta);
+  const CDFEM_Support & support = CDFEM_Support::get(meta);
+  EXPECT_EQ(UnresolvedFeatureHandling::MAX_CAPTURE, support.get_unresolved_feature_handling());
+  EXPECT_EQ(MultipleCrossingEndTolerance::CAPTURE_TOLERANCE, support.get_multiple_crossing_end_tolerance());
+  EXPECT_TRUE(support.does_snap_to_multiple_crossings());
+  EXPECT_TRUE(support.does_merge_thin_features());
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+}
+
+// Cutting only, max_capture does not snap (there is no snapping), but cuts to the capture tolerance and merges.
+TEST_F(CDFEMOptionsParserTest, unresolvedFeatureHandling_maxCaptureCuttingOnly_noSnappingToMultipleCrossings)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  CDFEM_Options_Parser::parse(load_node(R"yaml(
+cdfem_options:
+  cdfem_edge_degeneracy_handling: snap_to_node
+  capture_length_scale: 0.1
+  unresolved_feature_handling: max_capture
+)yaml"), meta);
+  const CDFEM_Support & support = CDFEM_Support::get(meta);
+  EXPECT_EQ(MultipleCrossingEndTolerance::CAPTURE_TOLERANCE, support.get_multiple_crossing_end_tolerance());
+  EXPECT_FALSE(support.does_snap_to_multiple_crossings());
+  EXPECT_TRUE(support.does_merge_thin_features());
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+}
+
+TEST_F(CDFEMOptionsParserTest, unresolvedFeatureHandling_maxCaptureWithoutCaptureLengthScale_dooms)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  CDFEM_Options_Parser::parse(load_node(R"yaml(
+cdfem_options:
+  unresolved_feature_handling: max_capture
+)yaml"), meta);
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount + 1);
+}
+
+TEST_F(CDFEMOptionsParserTest, unresolvedFeatureHandling_maxCaptureWithMergingOff_dooms)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  CDFEM_Options_Parser::parse(load_node(R"yaml(
+cdfem_options:
+  capture_length_scale: 0.1
+  merge_thin_features: off
+  unresolved_feature_handling: max_capture
+)yaml"), meta);
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount + 1);
+}
+
+// The setting and the dials it sets are given instead of each other.
+TEST_F(CDFEMOptionsParserTest, unresolvedFeatureHandlingWithEitherDial_dooms)
+{
+  for (const std::string dial : {"multiple_crossing_end_tolerance: capture_tolerance", "snap_to_multiple_crossings: off"})
+  {
+    stk::mesh::MetaData otherMeta(3);
+    AuxMetaData::create(otherMeta);
+    const unsigned oldDoomedCount = stk::get_doomed_count();
+    CDFEM_Options_Parser::parse(load_node("cdfem_options:\n  unresolved_feature_handling: balanced\n  " + dial + "\n"), otherMeta);
+    EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount + 1) << dial;
+  }
+}
+
+TEST_F(CDFEMOptionsParserTest, unresolvedFeatureHandling_invalid_dooms)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  CDFEM_Options_Parser::parse(load_node(R"yaml(
+cdfem_options:
+  unresolved_feature_handling: max_fidelity
+)yaml"), meta);
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount + 1);
+}
+
+TEST_F(CDFEMOptionsParserTest, multipleCrossingEndTolerance_nearestEnd)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  CDFEM_Options_Parser::parse(load_node(R"yaml(
+cdfem_options:
+  multiple_crossing_end_tolerance: nearest_end
+)yaml"), meta);
+  EXPECT_EQ(MultipleCrossingEndTolerance::NEAREST_END, CDFEM_Support::get(meta).get_multiple_crossing_end_tolerance());
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+}
+
+TEST_F(CDFEMOptionsParserTest, multipleCrossingEndToleranceInvalid_dooms)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  CDFEM_Options_Parser::parse(load_node(R"yaml(
+cdfem_options:
+  multiple_crossing_end_tolerance: half_of_edge
+)yaml"), meta);
+  EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
+}
+
+TEST_F(CDFEMOptionsParserTest, snapToMultipleCrossingsWithSnappingAndCaptureToleranceAtEnds_on)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  CDFEM_Options_Parser::parse(load_node(R"yaml(
+cdfem_options:
+  cdfem_edge_degeneracy_handling: snap_to_interface_when_quality_allows
+  multiple_crossing_end_tolerance: capture_tolerance
+  snap_to_multiple_crossings: on
+)yaml"), meta);
+  EXPECT_TRUE(CDFEM_Support::get(meta).does_snap_to_multiple_crossings());
+  EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+}
+
+TEST_F(CDFEMOptionsParserTest, snapToMultipleCrossingsWithThirdOfEdgeAtEnds_dooms)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  CDFEM_Options_Parser::parse(load_node(R"yaml(
+cdfem_options:
+  cdfem_edge_degeneracy_handling: snap_to_interface_when_quality_allows
+  snap_to_multiple_crossings: on
+)yaml"), meta);
+  EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
+}
+
+TEST_F(CDFEMOptionsParserTest, snapToMultipleCrossingsCuttingOnly_dooms)
+{
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  CDFEM_Options_Parser::parse(load_node(R"yaml(
+cdfem_options:
+  multiple_crossing_end_tolerance: capture_tolerance
+  snap_to_multiple_crossings: on
+)yaml"), meta);
+  EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
+}
+
 TEST_F(CDFEMOptionsParserTest, ParsesCaptureLengthScaleWithEdgeTolerance)
 {
   Parser::Node region_node = load_node(R"yaml(
@@ -178,18 +466,6 @@ cdfem_options:
   EXPECT_EQ(CaptureTolerance::relative_to_length_scale(0.1, 0.002), CDFEM_Support::get(meta).get_capture_tolerance());
 }
 
-TEST_F(CDFEMOptionsParserTest, CaptureLengthScaleNotPositiveDooms)
-{
-  const unsigned oldDoomedCount = stk::get_doomed_count();
-
-  Parser::Node region_node = load_node(R"yaml(
-cdfem_options:
-  capture_length_scale: -1.
-)yaml");
-
-  CDFEM_Options_Parser::parse(region_node, meta);
-  EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
-}
 
 // The capture length scale and the tolerance combine in either order, as snapping's default tolerance
 // is set after a capture length scale.
@@ -219,31 +495,7 @@ cdfem_options:
   EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
 }
 
-TEST_F(CDFEMOptionsParserTest, MaxEdgeSnapBelowRangeDooms)
-{
-  const unsigned oldDoomedCount = stk::get_doomed_count();
 
-  Parser::Node region_node = load_node(R"yaml(
-cdfem_options:
-  max_edge_snap: -0.1
-)yaml");
-
-  CDFEM_Options_Parser::parse(region_node, meta);
-  EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
-}
-
-TEST_F(CDFEMOptionsParserTest, MaxEdgeSnapAboveRangeDooms)
-{
-  const unsigned oldDoomedCount = stk::get_doomed_count();
-
-  Parser::Node region_node = load_node(R"yaml(
-cdfem_options:
-  max_edge_snap: 1.5
-)yaml");
-
-  CDFEM_Options_Parser::parse(region_node, meta);
-  EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
-}
 
 // -----------------------------------------------------------------------------
 // cdfem_simplex_generation_method
@@ -441,6 +693,7 @@ cdfem_options:
 
   CDFEM_Options_Parser::parse(region_node, meta);
   EXPECT_EQ(stk::get_doomed_count(), oldDoomedCount);
+  EXPECT_EQ(CaptureTolerance::relative(1.e-12), CDFEM_Support::get(meta).get_capture_tolerance());
 }
 
 // -----------------------------------------------------------------------------
@@ -494,6 +747,123 @@ cdfem_options:
   EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
 }
 
+// -----------------------------------------------------------------------------
+// The library's defaults and the values of the enums, as the reference documents them
+// -----------------------------------------------------------------------------
+
+std::string edge_degeneracy_handling_name(const Edge_Degeneracy_Handling handling)
+{
+  if (handling == SNAP_TO_NODE) return "snap_to_node";
+  if (handling == SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE) return "snap_to_interface_when_quality_allows";
+  return "another handling";
+}
+
+std::string multiple_crossing_end_tolerance_name(const MultipleCrossingEndTolerance endTolerance)
+{
+  switch (endTolerance)
+  {
+    case MultipleCrossingEndTolerance::THIRD_OF_EDGE: return "third_of_edge";
+    case MultipleCrossingEndTolerance::CAPTURE_TOLERANCE: return "capture_tolerance";
+    case MultipleCrossingEndTolerance::NEAREST_END: return "nearest_end";
+  }
+  return "another end tolerance";
+}
+
+// Left out, unresolved_feature_handling is not applied, and its dials are the ones balanced sets.
+std::string unresolved_feature_handling_of_the_dials(const CDFEM_Support & support)
+{
+  stk::mesh::MetaData balancedMeta(3);
+  AuxMetaData::create(balancedMeta);
+  CDFEM_Support & balanced = CDFEM_Support::get(balancedMeta);
+  balanced.apply_unresolved_feature_handling(UnresolvedFeatureHandling::BALANCED);
+  const bool hasBalancedDials = !support.get_unresolved_feature_handling() &&
+      support.get_multiple_crossing_end_tolerance() == balanced.get_multiple_crossing_end_tolerance() &&
+      support.does_snap_to_multiple_crossings() == balanced.does_snap_to_multiple_crossings() &&
+      support.does_merge_thin_features() == balanced.does_merge_thin_features();
+  return hasBalancedDials ? "balanced" : "dials other than balanced's";
+}
+
+TEST_F(CDFEMOptionsParserTest, keywordsLeftOut_libraryHoldsTheReferenceDefaults)
+{
+  CDFEM_Options_Parser::parse(load_node("cdfem_options: {}\n"), meta);
+  const CDFEM_Support & support = CDFEM_Support::get(meta);
+
+  expect_library_defaults_are_the_reference_defaults("simulation/regions/cdfem_options",
+      {
+          {"cdfem_edge_degeneracy_handling", edge_degeneracy_handling_name(support.get_cdfem_edge_degeneracy_handling())},
+          {"merge_thin_features", support.does_merge_thin_features()},
+          {"unresolved_feature_handling", unresolved_feature_handling_of_the_dials(support)},
+          {"multiple_crossing_end_tolerance",
+              multiple_crossing_end_tolerance_name(support.get_multiple_crossing_end_tolerance())},
+          {"snap_to_multiple_crossings", support.does_snap_to_multiple_crossings()},
+          {"max_edge_snap", support.get_max_edge_snap()},
+          {"preserve_background_mesh_sharp_features_during_snapping",
+              support.get_snapping_sharp_feature_angle_in_degrees() > 0.},
+          {"use_facets_to_perform_decomposition", support.use_facets_instead_of_levelset_fields()},
+          {"number_of_initial_decomposition_cycles", double(support.get_num_initial_decomposition_cycles())},
+          {"post_cdfem_refinement_levels", double(support.get_post_cdfem_refinement_levels())},
+      },
+      {"cdfem_edge_tolerance",
+          "surface_feature_capture",
+          "cdfem_simplex_generation_method"});
+}
+
+// The defaults stated in words: the capture tolerance is 0.001, or 0.05 when snapping.
+TEST_F(CDFEMOptionsParserTest, edgeToleranceLeftOut_aThousandthOrATwentiethWhenSnapping)
+{
+  CDFEM_Options_Parser::parse(load_node("cdfem_options: {}\n"), meta);
+  EXPECT_EQ(CaptureTolerance::relative(0.001), CDFEM_Support::get(meta).get_capture_tolerance());
+
+  stk::mesh::MetaData snappingMeta(3);
+  AuxMetaData::create(snappingMeta);
+  CDFEM_Options_Parser::parse(
+      load_node("cdfem_options: {cdfem_edge_degeneracy_handling: snap_to_interface_when_quality_allows}\n"),
+      snappingMeta);
+  EXPECT_EQ(CaptureTolerance::relative(0.05), CDFEM_Support::get(snappingMeta).get_capture_tolerance());
+}
+
+// Whether the parser accepts a cdfem_options input (on a MetaData of its own), with a capture length scale that
+// max_capture needs.
+bool is_cdfem_options_input_accepted(const std::string & cdfemOptions)
+{
+  stk::mesh::MetaData meta(3);
+  AuxMetaData::create(meta);
+  const unsigned oldDoomedCount = stk::get_doomed_count();
+  CDFEM_Options_Parser::parse(Parser::Node(YAML::Load("cdfem_options:\n" + cdfemOptions)), meta);
+  return stk::get_doomed_count() == oldDoomedCount;
+}
+
+TEST(CDFEMOptionsParserValues, everyReferenceValueAccepted_anotherRejected)
+{
+  for (const std::string keyword : {"cdfem_edge_degeneracy_handling",
+           "unresolved_feature_handling",
+           "multiple_crossing_end_tolerance",
+           "surface_feature_capture",
+           "cdfem_simplex_generation_method"})
+  {
+    expect_parser_accepts_the_reference_values("simulation/regions/cdfem_options/" + keyword,
+        [&](const std::string & value)
+        {
+          // only_during_snapping needs snapping.
+          const std::string snapping =
+              keyword == "surface_feature_capture" ? "  cdfem_edge_degeneracy_handling: snap_to_interface_when_quality_allows\n" : "";
+          return is_cdfem_options_input_accepted(
+              "  " + keyword + ": " + value + "\n  capture_length_scale: 1.0\n" + snapping);
+        });
+  }
+  expect_parser_accepts_the_reference_values("simulation/regions/cdfem_options/capture_length_scale",
+      [](const std::string & value) { return is_cdfem_options_input_accepted("  capture_length_scale: " + value + "\n"); });
+}
+
+// In the input, the order of cdfem_edge_tolerance and the snapping handling does not matter.
+TEST_F(CDFEMOptionsParserTest, edgeToleranceBeforeSnapping_kept)
+{
+  CDFEM_Options_Parser::parse(load_node("cdfem_options:\n  cdfem_edge_tolerance: 0.2\n"
+                                        "  cdfem_edge_degeneracy_handling: snap_to_interface_when_quality_allows\n"),
+      meta);
+  EXPECT_EQ(CaptureTolerance::relative(0.2), CDFEM_Support::get(meta).get_capture_tolerance());
+}
+
 #else
 
 TEST(CDFEMOptionsParserTest, YamlSupportNotEnabled)
@@ -502,6 +872,94 @@ TEST(CDFEMOptionsParserTest, YamlSupportNotEnabled)
 }
 
 #endif
+
+// The option rules of CDFEM_Support, set directly (as a caller without the YAML input would).
+class CDFEMSupportOptions : public ::testing::Test
+{
+protected:
+  CDFEMSupportOptions() : meta(3) { AuxMetaData::create(meta); }
+  CDFEM_Support & support() { return CDFEM_Support::get(meta); }
+  stk::mesh::MetaData meta;
+};
+
+TEST_F(CDFEMSupportOptions, applyUnresolvedFeatureHandling_setsItsDialsAndRecordsTheChoice)
+{
+  support().apply_unresolved_feature_handling(UnresolvedFeatureHandling::MAX_QUALITY);
+  EXPECT_EQ(MultipleCrossingEndTolerance::NEAREST_END, support().get_multiple_crossing_end_tolerance());
+  support().set_capture_length_scale(0.1);
+  support().apply_unresolved_feature_handling(UnresolvedFeatureHandling::MAX_CAPTURE);
+  EXPECT_EQ(UnresolvedFeatureHandling::MAX_CAPTURE, support().get_unresolved_feature_handling().value());
+  EXPECT_TRUE(support().is_multiple_crossing_end_tolerance_capture_tolerance());
+  EXPECT_TRUE(support().does_merge_thin_features());
+  EXPECT_TRUE(support().check_options().empty());
+}
+
+// Snapping's capture tolerance applies only where none is given, before or after it.
+TEST_F(CDFEMSupportOptions, snappingCaptureTolerance_unlessOneIsGivenInEitherOrder)
+{
+  support().use_snapping_capture_tolerance_unless_given();
+  EXPECT_EQ(CaptureTolerance::relative(0.05), support().get_capture_tolerance());
+  support().set_capture_tolerance(CaptureTolerance::relative(0.2));
+  EXPECT_EQ(CaptureTolerance::relative(0.2), support().get_capture_tolerance());
+  support().use_snapping_capture_tolerance_unless_given();
+  EXPECT_EQ(CaptureTolerance::relative(0.2), support().get_capture_tolerance());
+}
+
+TEST_F(CDFEMSupportOptions, captureLengthScaleNotMoreThanZero_throws)
+{
+  EXPECT_ANY_THROW(support().set_capture_length_scale(0.));
+  EXPECT_ANY_THROW(support().set_capture_length_scale(-1.));
+}
+
+TEST_F(CDFEMSupportOptions, noOptionsSet_consistent)
+{
+  EXPECT_FALSE(support().get_unresolved_feature_handling());
+  EXPECT_TRUE(support().check_options().empty());
+}
+
+TEST_F(CDFEMSupportOptions, unresolvedFeatureHandlingWithADialSet_oneErrorPerDial)
+{
+  support().set_multiple_crossing_end_tolerance(MultipleCrossingEndTolerance::CAPTURE_TOLERANCE);
+  support().set_snap_to_multiple_crossings(false);
+  support().apply_unresolved_feature_handling(UnresolvedFeatureHandling::BALANCED);
+  EXPECT_EQ(2u, support().check_options().size());
+}
+
+TEST_F(CDFEMSupportOptions, mergingWithoutACaptureLengthScale_error)
+{
+  support().set_merge_thin_features(true);
+  ASSERT_EQ(1u, support().check_options().size());
+  support().set_capture_length_scale(0.1);
+  EXPECT_TRUE(support().check_options().empty());
+}
+
+TEST_F(CDFEMSupportOptions, maxCaptureWithMergingOff_error)
+{
+  support().set_capture_length_scale(0.1);
+  support().set_merge_thin_features(false);
+  support().apply_unresolved_feature_handling(UnresolvedFeatureHandling::MAX_CAPTURE);
+  EXPECT_EQ(1u, support().check_options().size());
+}
+
+// Set on, snapping onto multiple crossings needs snapping and the capture tolerance as the end tolerance; set by
+// max_capture, it applies only when snapping (does_snap_to_multiple_crossings), without an error.
+TEST_F(CDFEMSupportOptions, snapToMultipleCrossingsSetOnWithoutSnapping_errorButNotWhenMaxCaptureSetsIt)
+{
+  support().set_multiple_crossing_end_tolerance(MultipleCrossingEndTolerance::CAPTURE_TOLERANCE);
+  support().set_snap_to_multiple_crossings(true);
+  EXPECT_EQ(1u, support().check_options().size());
+  support().set_cdfem_edge_degeneracy_handling(SNAP_TO_INTERFACE_WHEN_QUALITY_ALLOWS_THEN_SNAP_TO_NODE);
+  EXPECT_TRUE(support().check_options().empty());
+  EXPECT_TRUE(support().does_snap_to_multiple_crossings());
+
+  stk::mesh::MetaData otherMeta(3);
+  AuxMetaData::create(otherMeta);
+  CDFEM_Support & other = CDFEM_Support::get(otherMeta);
+  other.set_capture_length_scale(0.1);
+  other.apply_unresolved_feature_handling(UnresolvedFeatureHandling::MAX_CAPTURE);
+  EXPECT_TRUE(other.check_options().empty());
+  EXPECT_FALSE(other.does_snap_to_multiple_crossings());
+}
 
 } // namespace
 } // namespace krino

@@ -9,9 +9,12 @@
 #include <Akri_Unit_DecompositionSignature.hpp>
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <sstream>
 #include <tuple>
+#include <utility>
+#include <vector>
 
 #include <stk_mesh/base/FieldBase.hpp>
 #include <stk_mesh/base/MetaData.hpp>
@@ -159,7 +162,8 @@ std::string describe_elements_differing_between_signatures(const std::vector<Ele
   std::set_difference(signature1.begin(), signature1.end(), signature0.begin(), signature0.end(), std::back_inserter(only1));
   std::ostringstream os;
   size_t num = 0;
-  for (const auto & [which, elements] : {std::make_pair(0, &only0), std::make_pair(1, &only1)})
+  const std::array<std::pair<int, const std::vector<ElementSignature> *>, 2> onlyInEach{{{0, &only0}, {1, &only1}}};
+  for (const auto & [which, elements] : onlyInEach)
   {
     for (const ElementSignature & element : *elements)
     {

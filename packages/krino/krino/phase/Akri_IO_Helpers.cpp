@@ -113,8 +113,8 @@ std::string generate_ioss_sideblock_name(const std::string & baseName,
   stk::util::tokenize(baseName, "_", tokens);
   const bool isCanonicallyNamed = tokens.size() == 2 && tokens.back().find_first_not_of("0123456789") == std::string::npos;
   if (isCanonicallyNamed)
-    return tokens[0] + "_" + blockOrTopologyName + "_" + sideTopologyName + "_" + tokens[1];
-  return baseName + "_" + blockOrTopologyName + "_" + sideTopologyName;
+    return tokens[0] + '_' + blockOrTopologyName + '_' + sideTopologyName + '_' + tokens[1];
+  return baseName + '_' + blockOrTopologyName + '_' + sideTopologyName;
 }
 
 std::set<unsigned>

@@ -6,8 +6,8 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-#ifndef KRINO_INCLUDE_AKRI_PARALLELERRORMESSAGE_H_
-#define KRINO_INCLUDE_AKRI_PARALLELERRORMESSAGE_H_
+#ifndef KRINO_KRINO_PARALLEL_UTILS_AKRI_PARALLELERRORMESSAGE_HPP_
+#define KRINO_KRINO_PARALLEL_UTILS_AKRI_PARALLELERRORMESSAGE_HPP_
 
 #include <stk_util/parallel/Parallel.hpp>
 #include <sstream>
@@ -55,4 +55,4 @@ void RequireEmptyErrorMsg(const stk::ParallelMachine comm, const std::string & l
 
 }
 
-#endif /* KRINO_INCLUDE_AKRI_PARALLELERRORMESSAGE_H_ */
+#endif /* KRINO_KRINO_PARALLEL_UTILS_AKRI_PARALLELERRORMESSAGE_HPP_ */

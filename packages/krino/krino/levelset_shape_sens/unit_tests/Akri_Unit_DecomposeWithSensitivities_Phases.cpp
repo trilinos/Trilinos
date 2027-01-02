@@ -43,7 +43,7 @@ static void create_extra_phase_per_block(stk::mesh::MetaData & meta, const std::
       const stk::mesh::Part & originalPart = phaseSupport.find_original_part(*part);
       if (originalPart.name() == part->name())
       {
-        const std::string phasePartName = part->name() + "_" + phaseName;
+        const std::string phasePartName = part->name() + '_' + phaseName;
         if (!auxMeta.has_part(phasePartName))
           auxMeta.declare_io_part_with_topology(phasePartName, part->topology());
       }
@@ -125,7 +125,7 @@ static stk::mesh::Selector get_nonvoid_selector(const stk::mesh::MetaData & meta
 static std::map<int,int> get_nonvoid_to_phase_part_ordinal_map(const stk::mesh::MetaData & meta, const std::string & phaseName)
 {
   const krino::Phase_Support & phaseSupport = krino::Phase_Support::get(meta);
-  const std::string phaseSuffix = "_" + phaseName;
+  const std::string phaseSuffix = '_' + phaseName;
 
   std::map<int,int> partOrdinalMapping;
   for (auto * part : meta.get_mesh_parts())

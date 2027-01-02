@@ -11,6 +11,7 @@
 
 #include <Akri_FieldRef.hpp>
 #include <Akri_Smoothing_Utils.hpp>
+#include <stk_mesh/base/Selector.hpp>
 #include <stk_mesh/base/Types.hpp>
 
 #include <vector>
@@ -52,6 +53,27 @@ std::vector<double> compute_element_metric_mappings_from_nodal_metrics(
     const DistributedEntityVector & nodes,
     const MeshElemNodeIndices & elemNodeIndices,
     const std::vector<double> & nodalMetrics);
+
+// The metric mapping of each of the given tri3 (2D) or tet4 (3D) elements implied by its current shape, in the form
+// used by KinematicAnisotropicMeshObjective::set_element_metric_map_data: the F_M in whose metric M = F_M^T F_M the
+// element is the unit element, so that the kinematic objectives take its current shape as its ideal.  F_M = D^-1, with D
+// the element's anisotropic deformation gradient for F_M = I (its edges in the unit element's frame).
+std::vector<double> compute_element_implied_metric_mappings(
+    const stk::mesh::BulkData & mesh,
+    const CoordinatesFieldRef coordsField,
+    const std::vector<stk::mesh::Entity> & elems);
+
+// Collective.  The implied metric at each of the given nodes (owned or shared nodes of the selected elements, as for
+// a mesh objective, from get_nodes()), in the form used by
+// KinematicAnisotropicMeshObjective::set_element_metric_map_data_from_nodal_metrics: the log-Euclidean mean of the
+// implied metrics (compute_element_implied_metric_mappings) of the selected elements with the node, on all
+// processors.  Each element is counted once, by its owner, and the logarithms are summed with each addend rounded to
+// float, so that the result is the same for any decomposition across processors.
+std::vector<double> compute_nodal_implied_metrics(
+    const stk::mesh::BulkData & mesh,
+    const CoordinatesFieldRef coordsField,
+    const stk::mesh::Selector & elemSelector,
+    const DistributedEntityVector & nodes);
 
 } // namespace krino
 

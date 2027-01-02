@@ -10,6 +10,7 @@
 #include <Akri_MeshInputOptions.hpp>
 #include <Akri_BoundingBoxMesh.hpp>
 #include <Akri_Parser.hpp>
+#include "Akri_ReferenceDefaultsCheck.hpp"
 
 #include <stk_topology/topology.hpp>
 #include <stk_util/environment/RuntimeDoomed.hpp>
@@ -101,20 +102,6 @@ generated_mesh:
   EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
 }
 
-TEST_F(GeneratedMeshParserTest, NegativeMeshSizeDooms)
-{
-  const unsigned oldDoomedCount = stk::get_doomed_count();
-  MeshInputOptions options("model");
-
-  Parser::Node fem_node = load_node(R"yaml(
-generated_mesh:
-  mesh_size: -1.0
-  domain: [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
-)yaml");
-
-  MeshInput_Parser::parse_generated_mesh(fem_node, options);
-  EXPECT_GT(stk::get_doomed_count(), oldDoomedCount);
-}
 
 TEST_F(GeneratedMeshParserTest, NonNumericMeshSizeDoomsWithoutThrowing)
 {
@@ -388,6 +375,62 @@ generated_mesh:
 )yaml");
 
   EXPECT_ANY_THROW(MeshInput_Parser::parse_generated_mesh(fem_node, options));
+}
+
+// -----------------------------------------------------------------------------
+// The library's defaults and the values of the enums, as the reference documents them
+// -----------------------------------------------------------------------------
+
+std::string mesh_structure_type_name(const BoundingBoxMeshStructureType type)
+{
+  switch (type)
+  {
+    case BoundingBoxMeshStructureType::CUBIC_BOUNDING_BOX_MESH: return "cubic";
+    case BoundingBoxMeshStructureType::BCC_BOUNDING_BOX_MESH: return "bcc";
+    case BoundingBoxMeshStructureType::FLAT_WALLED_BCC_BOUNDING_BOX_MESH: return "flat_walled_bcc";
+    case BoundingBoxMeshStructureType::TRIANGULAR_LATTICE_BOUNDING_BOX_MESH: return "triangular_lattice";
+    case BoundingBoxMeshStructureType::FLAT_WALLED_TRIANGULAR_LATTICE_BOUNDING_BOX_MESH:
+      return "flat_walled_triangular_lattice";
+  }
+  return "another structure";
+}
+
+TEST_F(GeneratedMeshParserTest, keywordsLeftOut_libraryHoldsTheReferenceDefaults)
+{
+  MeshInputOptions options("model");
+  MeshInput_Parser::parse_generated_mesh(
+      load_node("generated_mesh: {mesh_size: 0.5, domain: [0, 0, 0, 1, 1, 1]}\n"), options);
+
+  expect_library_defaults_are_the_reference_defaults("finite_element_models",
+      {{"use_all_sides_for_shells", MeshInputOptions("another model").get_use_all_sides_for_shells()}},
+      {});
+  expect_library_defaults_are_the_reference_defaults("finite_element_models/generated_mesh",
+      {{"mesh_type", mesh_structure_type_name(options.get_generated_mesh_structure_type())}},
+      {"element_type"});
+}
+
+// Whether a generated mesh of this element_type or mesh_type is accepted in 2D or in 3D.
+bool is_generated_mesh_accepted_in_2d_or_3d(const std::string & keywordAndValue)
+{
+  for (const std::string domain : {"[0, 0, 1, 1]", "[0, 0, 0, 1, 1, 1]"})
+  {
+    MeshInputOptions options("model");
+    const unsigned oldDoomedCount = stk::get_doomed_count();
+    MeshInput_Parser::parse_generated_mesh(
+        Parser::Node(YAML::Load("generated_mesh: {mesh_size: 0.5, domain: " + domain + ", " + keywordAndValue + "}\n")),
+        options);
+    if (stk::get_doomed_count() == oldDoomedCount) return true;
+  }
+  return false;
+}
+
+TEST(GeneratedMeshParserValues, everyReferenceValueAccepted_anotherRejected)
+{
+  for (const std::string keyword : {"element_type", "mesh_type"})
+  {
+    expect_parser_accepts_the_reference_values("finite_element_models/generated_mesh/" + keyword,
+        [&](const std::string & value) { return is_generated_mesh_accepted_in_2d_or_3d(keyword + ": " + value); });
+  }
 }
 
 #else

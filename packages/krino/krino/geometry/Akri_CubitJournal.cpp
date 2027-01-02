@@ -113,7 +113,7 @@ static void write_comment_lines(std::ostream & os, const std::string & text)
 
 static std::string journal_name(const std::string & groupName, const std::string & suffix)
 {
-  std::string name = groupName + "_" + suffix;
+  std::string name = groupName + '_' + suffix;
   std::replace_if(name.begin(), name.end(), [](const char c) { return !(std::isalnum(static_cast<unsigned char>(c)) || c == '_'); }, '_');
   return name;
 }

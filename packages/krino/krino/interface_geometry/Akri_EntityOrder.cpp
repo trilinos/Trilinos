@@ -10,11 +10,19 @@
 
 #include <Akri_QualityMetric.hpp>
 
+#include <algorithm>
+
 namespace krino {
 
 bool less_by_coordinates_because_it_impacts_structure(const stk::math::Vector3d & a, const stk::math::Vector3d & b)
 {
   return is_less_than_in_x_then_y_then_z(a, b);
+}
+
+bool less_by_mesh_node_coordinates_because_it_impacts_structure(const stk::math::Vector3d & a,
+    const stk::math::Vector3d & b)
+{
+  return std::lexicographical_compare(a.data(), a.data() + 3, b.data(), b.data() + 3);
 }
 
 bool less_by_coordinates_because_it_impacts_structure(const stk::math::Vector3d & xA,

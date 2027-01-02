@@ -229,6 +229,7 @@ DistributedVector gather_node_coordinates(const stk::mesh::BulkData &mesh,
     for (unsigned j=0; j<dim; ++j)
       nodesCoords[dim*i+j] = nodeCoordData(stk::mesh::ComponentIdx(j));
   }
+  make_shared_node_values_match_owners(mesh, nodes, nodesCoords);
   return nodesCoords;
 }
 
@@ -359,6 +360,14 @@ static void communicate_owned_node_sensitivities_to_sharers(const stk::mesh::Bul
   stk::CommSparse commSparse(mesh.parallel());
   pack_owned_node_sensitivities_for_sharers(mesh, nodes, sens, commSparse);
   unpack_shared_node_sensitivities(mesh, nodes, sens, commSparse);
+}
+
+void make_shared_node_values_match_owners(const stk::mesh::BulkData & mesh,
+    const DistributedEntityVector & nodes,
+    DistributedVector & values)
+{
+  if (mesh.parallel_size() > 1)
+    communicate_owned_node_sensitivities_to_sharers(mesh, nodes, values);
 }
 
 void communicate_gradient(const stk::mesh::BulkData & mesh,
