@@ -25,6 +25,7 @@ APPEND_SET(
   Ifpack2_UnitTestCreateOverlapGraph.cpp
   Ifpack2_UnitTestDenseSolver.cpp
   Ifpack2_UnitTestDiagonal.cpp
+  Ifpack2_UnitTestDetailsUpdateDiagonalBlockValues.cpp
   Ifpack2_UnitTestFactory.cpp
   Ifpack2_UnitTestFiltering.cpp
   Ifpack2_UnitTestHeap.cpp
