@@ -482,7 +482,7 @@ public:
     TEUCHOS_ASSERT(num_coord == Cijk.num_entries());
 
     // Compute number of non-zeros for each row in each part
-    size_type total_num_rows = 0, max_num_rows = 0, entry_count = 0;
+    size_type max_num_rows = 0, entry_count = 0;
     size_type max_num_j_parts = 0, max_num_k_parts = 0;
     Array< Array< Array< Array<size_type> > > > coord_work(num_i_parts);
     for (size_type idx=0; idx<num_i_parts; ++idx) {
@@ -495,7 +495,6 @@ public:
         coord_work[idx][jdx].resize(num_k_parts);
         for (size_type kdx=0; kdx<num_k_parts; ++kdx) {
           size_type num_rows = i_tiles[idx].upper - i_tiles[idx].lower + 1;
-          total_num_rows += num_rows;
           max_num_rows = std::max(max_num_rows, num_rows);
           coord_work[idx][jdx][kdx].resize(num_rows, 0);
 

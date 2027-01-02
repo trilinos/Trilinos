@@ -28,18 +28,12 @@
 #include "Stokhos_LexicographicBlockSparse3Tensor.hpp"
 #include "Stokhos_LinearSparse3Tensor.hpp"
 
-#if defined(HAVE_MPI) && 0
-#include "Epetra_MpiComm.h"
-#else
-#include "Epetra_SerialComm.h"
-#endif
 #include "Stokhos_LegendreBasis.hpp"
 #include "Stokhos_JacobiBasis.hpp"
 #include "Stokhos_CompletePolynomialBasis.hpp"
 #include "Stokhos_TotalOrderBasis.hpp"
 #include "Stokhos_Sparse3Tensor.hpp"
 #include "Stokhos_LTBSparse3Tensor.hpp"
-#include "Stokhos_Sparse3TensorUtilities.hpp"
 
 #ifdef HAVE_STOKHOS_KOKKOSLINALG
 #include "KokkosSparse_CrsMatrix.hpp"
@@ -163,7 +157,7 @@ test_product_tensor_matrix(
   matrix.block =
     Stokhos::create_stochastic_product_tensor< TensorType >( *basis,
                                                              *Cijk );
-  matrix.graph = KokkosKernels::create_staticcrsgraph<graph_type>( std::string("test crs graph") , graph );
+  matrix.graph = KokkosSparse::create_staticcrsgraph<graph_type>( std::string("test crs graph") , graph );
 
   const size_t inner_length         = matrix.block.dimension();
   const size_t inner_length_aligned = matrix.block.aligned_dimension();
@@ -281,7 +275,7 @@ test_product_tensor_diagonal_matrix(
   matrix_type matrix ;
 
   matrix.block  = Stokhos::SymmetricDiagonalSpec< Device >( stoch_length );
-  matrix.graph  = KokkosKernels::create_staticcrsgraph<graph_type>(
+  matrix.graph  = KokkosSparse::create_staticcrsgraph<graph_type>(
     std::string("test product tensor graph") , fem_graph );
   matrix.values = block_vector_type(
     Kokkos::ViewAllocateWithoutInitializing("matrix"), matrix.block.matrix_size() , fem_graph_length );
@@ -317,6 +311,7 @@ test_product_tensor_diagonal_matrix(
 //  Outer DOF == fem
 //  Inner DOF == stochastic
 
+/*
 template< typename ScalarType , class Device >
 std::vector<double>
 test_product_flat_commuted_matrix(
@@ -466,6 +461,7 @@ test_product_flat_commuted_matrix(
   perf[3] = flat_graph_length ;
   return perf;
 }
+*/
 
 //----------------------------------------------------------------------------
 //----------------------------------------------------------------------------
@@ -474,6 +470,7 @@ test_product_flat_commuted_matrix(
 //  Outer DOF == stochastic
 //  Inner DOF == fem
 
+/*
 template< typename ScalarType , class Device >
 std::vector<double>
 test_product_flat_original_matrix(
@@ -621,6 +618,7 @@ test_product_flat_original_matrix(
   perf[3] = flat_graph_length ;
   return perf;
 }
+*/
 
 template< typename ScalarType , class Device >
 std::vector<double>
@@ -685,7 +683,7 @@ test_tiled_product_tensor_matrix(
   matrix.block =
     Stokhos::create_stochastic_product_tensor< TensorType >( *basis, *Cijk,
                                                              params);
-  matrix.graph = KokkosKernels::create_staticcrsgraph<graph_type>( std::string("test crs graph") , graph );
+  matrix.graph = KokkosSparse::create_staticcrsgraph<graph_type>( std::string("test crs graph") , graph );
 
   const size_t inner_length      = matrix.block.dimension();
   const size_t inner_length_aligned = matrix.block.aligned_dimension();
@@ -795,7 +793,7 @@ test_simple_tiled_product_tensor_matrix(
   matrix.block =
     Stokhos::create_stochastic_product_tensor< TensorType >( *basis, *Cijk,
                                                              params);
-  matrix.graph = KokkosKernels::create_staticcrsgraph<graph_type>( std::string("test crs graph") , graph );
+  matrix.graph = KokkosSparse::create_staticcrsgraph<graph_type>( std::string("test crs graph") , graph );
 
   const size_t inner_length      = matrix.block.dimension();
   const size_t inner_length_aligned = matrix.block.aligned_dimension();
@@ -904,7 +902,7 @@ test_lexo_block_tensor(
   matrix.block =
     Stokhos::create_stochastic_product_tensor< TensorType >( *basis,
                                                              *Cijk );
-  matrix.graph = KokkosKernels::create_staticcrsgraph<graph_type>( std::string("test crs graph") , graph );
+  matrix.graph = KokkosSparse::create_staticcrsgraph<graph_type>( std::string("test crs graph") , graph );
 
   const size_t inner_length      = matrix.block.dimension();
 
@@ -1011,7 +1009,7 @@ test_linear_tensor(
     Stokhos::create_stochastic_product_tensor< TensorType >( *basis,
                                                              *Cijk,
                                                              params );
-  matrix.graph = KokkosKernels::create_staticcrsgraph<graph_type>( std::string("test crs graph") , graph );
+  matrix.graph = KokkosSparse::create_staticcrsgraph<graph_type>( std::string("test crs graph") , graph );
 
   const size_t inner_length         = matrix.block.tensor().dimension();
   const size_t inner_length_aligned = matrix.block.tensor().aligned_dimension();
@@ -1116,7 +1114,7 @@ test_original_matrix_free_vec(
   std::vector<vec_type> tmp( outer_length ) ;
 
   for (size_t block=0; block<outer_length; ++block) {
-    matrix[block].graph = KokkosKernels::create_staticcrsgraph<matrix_graph_type>( std::string("testing") , fem_graph );
+    matrix[block].graph = KokkosSparse::create_staticcrsgraph<matrix_graph_type>( std::string("testing") , fem_graph );
 
     matrix[block].values = matrix_values_type( Kokkos::ViewAllocateWithoutInitializing("matrix"), graph_length );
 
@@ -1260,7 +1258,7 @@ test_original_matrix_free_view(
   Kokkos::deep_copy( x , ScalarType(1.0) );
 
   for (size_t block=0; block<outer_length; ++block) {
-    matrix[block].graph = KokkosKernels::create_staticcrsgraph<matrix_graph_type>(
+    matrix[block].graph = KokkosSparse::create_staticcrsgraph<matrix_graph_type>(
       std::string("testing") , fem_graph );
 
     matrix[block].values = matrix_values_type( "matrix" , graph_length );
@@ -1409,7 +1407,7 @@ test_original_matrix_free_kokkos(
 
   for (size_t block=0; block<outer_length; ++block) {
     matrix_graph_type matrix_graph =
-      KokkosKernels::create_staticcrsgraph<matrix_graph_type>(
+        KokkosSparse::create_staticcrsgraph<matrix_graph_type>(
         std::string("test crs graph") , fem_graph );
 
     matrix_values_type matrix_values = matrix_values_type(
@@ -1523,12 +1521,6 @@ void performance_test_driver_all( const int pdeg ,
             << "\"PolyDegree\" , "
             << "\"#Bases\" , "
             << "\"#TensorEntry\" , "
-            << "\"VectorSize\" , "
-            << "\"Original-Flat MXV-Time\" , "
-            << "\"Original-Flat MXV-Speedup\" , "
-            << "\"Original-Flat MXV-GFLOPS\" , "
-            << "\"Commuted-Flat MXV-Speedup\" , "
-            << "\"Commuted-Flat MXV-GFLOPS\" , "
             << "\"Block-Diagonal MXV-Speedup\" , "
             << "\"Block-Diagonal MXV-GFLOPS\" , "
             << "\"Block-Crs-Tensor MXV-Speedup\" , "
@@ -1541,14 +1533,6 @@ void performance_test_driver_all( const int pdeg ,
 
     //------------------------------
 
-    const std::vector<double> perf_flat_original =
-      test_product_flat_original_matrix<Scalar,Device>(
-        var_degree , nGrid , nIter , symmetric );
-
-    const std::vector<double> perf_flat_commuted =
-      test_product_flat_commuted_matrix<Scalar,Device>(
-        var_degree , nGrid , nIter , symmetric );
-
     const std::vector<double> perf_matrix =
       test_product_tensor_diagonal_matrix<Scalar,Device>(
         var_degree , nGrid , nIter , symmetric );
@@ -1557,32 +1541,14 @@ void performance_test_driver_all( const int pdeg ,
       test_product_tensor_matrix<Scalar,Stokhos::CrsProductTensor<Scalar,Device>,Device>(
         var_degree , nGrid , nIter , symmetric );
 
-    if ( perf_flat_commuted[0] != perf_flat_original[0] ||
-         perf_flat_commuted[3] != perf_flat_original[3] ) {
-      std::cout << "ERROR: Original and commuted matrix sizes do not match"
-                << std::endl
-                << "  original size = " << perf_flat_original[0]
-                << " , nonzero = " << perf_flat_original[3]
-                << std::endl
-                << "  commuted size = " << perf_flat_commuted[0]
-                << " , nonzero = " << perf_flat_commuted[3]
-                << std::endl ;
-    }
-
     std::cout << nGrid << " , "
               << nvar << " , "
               << pdeg << " , "
               << perf_crs_tensor[4] << " , "
               << perf_crs_tensor[3] << " , "
-              << perf_flat_original[0] << " , "
-              << perf_flat_original[1] << " , "
-              << perf_flat_original[1] / perf_flat_original[1] << " , "
-              << perf_flat_original[2] << " , "
-              << perf_flat_original[1] / perf_flat_commuted[1] << " , "
-              << perf_flat_commuted[2] << " , "
-              << perf_flat_original[1] / perf_matrix[1] << " , "
+              << perf_matrix[1] / perf_matrix[1] << " , "
               << perf_matrix[2] << " , "
-              << perf_flat_original[1] / perf_crs_tensor[1] << " , "
+              << perf_matrix[1] / perf_crs_tensor[1] << " , "
               << perf_crs_tensor[2] << " , "
               << std::endl ;
   }

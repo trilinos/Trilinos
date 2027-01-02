@@ -678,7 +678,7 @@ public:
   void gather(const ValueType a[], const OrdinalType idx[]) {
     __m128 v1 = _mm_set_ps(a[idx[3]], a[idx[2]], a[idx[1]], a[idx[0]]);
     __m128 v2 = _mm_set_ps(a[idx[7]], a[idx[6]], a[idx[5]], a[idx[4]]);
-    v = _mm256_insertf128_ps(v, v1, 0);
+    v = _mm256_castps128_ps256(v1);
     v = _mm256_insertf128_ps(v, v2, 1);
   }
 
@@ -771,7 +771,7 @@ public:
   void gather(const ValueType a[], const OrdinalType idx[]) {
     __m128d v1 = _mm_set_pd(a[idx[1]], a[idx[0]]);
     __m128d v2 = _mm_set_pd(a[idx[3]], a[idx[2]]);
-    v = _mm256_insertf128_pd(v, v1, 0);
+    v = _mm256_castpd128_pd256(v1);
     v = _mm256_insertf128_pd(v, v2, 1);
   }
 
@@ -879,9 +879,9 @@ public:
     __m128d t2 = _mm_set_pd(a[idx[3]], a[idx[2]]);
     __m128d t3 = _mm_set_pd(a[idx[5]], a[idx[4]]);
     __m128d t4 = _mm_set_pd(a[idx[7]], a[idx[6]]);
-    v1 = _mm256_insertf128_pd(v1, t1, 0);
+    v1 = _mm256_castpd128_pd256(t1);
     v1 = _mm256_insertf128_pd(v1, t2, 1);
-    v2 = _mm256_insertf128_pd(v2, t3, 0);
+    v2 = _mm256_castpd128_pd256(t3);
     v2 = _mm256_insertf128_pd(v2, t4, 1);
   }
 
