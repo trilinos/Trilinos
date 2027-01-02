@@ -17,3 +17,8 @@ ADD_SUBDIRECTORIES(
 )
 ENDIF()
 
+IF(ShyLU_DDFROSch_ENABLE_Belos)
+    ADD_SUBDIRECTORIES(
+        GeometricPreconditioner
+    )
+ENDIF()
