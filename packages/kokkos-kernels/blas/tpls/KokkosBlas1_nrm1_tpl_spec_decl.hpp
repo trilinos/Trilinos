@@ -97,7 +97,7 @@ void cublasAsumWrapper(const ExecutionSpace& space, RViewType& R, const XViewTyp
   nrm1_print_specialization<RViewType, XViewType>();
   const int N                            = static_cast<int>(X.extent(0));
   constexpr int one                      = 1;
-  KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();
+  KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());
 
   KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));
   if constexpr (std::is_same_v<XScalar, float>) {

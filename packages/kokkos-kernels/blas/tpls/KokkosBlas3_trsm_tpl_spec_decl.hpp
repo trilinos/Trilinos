@@ -321,7 +321,7 @@ namespace Impl {
       else                                                                                                             \
         diag_ = CUBLAS_DIAG_NON_UNIT;                                                                                  \
                                                                                                                        \
-      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                       \
+      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());    \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                                \
       if (A_is_ll) {                                                                                                   \
         KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(                                                                              \
@@ -393,7 +393,7 @@ namespace Impl {
       else                                                                                                            \
         diag_ = CUBLAS_DIAG_NON_UNIT;                                                                                 \
                                                                                                                       \
-      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                      \
+      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());   \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                               \
       if (A_is_ll) {                                                                                                  \
         KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(                                                                             \
@@ -468,7 +468,7 @@ namespace Impl {
       else                                                                                                            \
         diag_ = CUBLAS_DIAG_NON_UNIT;                                                                                 \
                                                                                                                       \
-      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                      \
+      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());   \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                               \
       if (A_is_ll) {                                                                                                  \
         KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasZtrsm(s.handle, side_, uplo_, trans_, diag_, M, N,                     \
@@ -547,7 +547,7 @@ namespace Impl {
       else                                                                                                           \
         diag_ = CUBLAS_DIAG_NON_UNIT;                                                                                \
                                                                                                                      \
-      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                     \
+      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());  \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                              \
       if (A_is_ll) {                                                                                                 \
         KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasCtrsm(                                                                \

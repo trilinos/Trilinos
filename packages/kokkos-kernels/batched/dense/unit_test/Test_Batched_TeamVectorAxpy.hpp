@@ -54,7 +54,7 @@ struct Functor_TestBatchedTeamVectorAxpy {
   inline void run() {
     using value_type = typename ViewType::value_type;
     std::string name_region("KokkosBatched::Test::TeamVectorAxpy");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     Kokkos::Profiling::pushRegion(name.c_str());
     Kokkos::TeamPolicy<execution_space> policy(m_X.extent(0) / m_N_team, Kokkos::AUTO(), Kokkos::AUTO());
@@ -158,6 +158,13 @@ TEST_F(TestCategory, batched_scalar_teamvector_axpy_nt_float_float) {
 #if defined(KOKKOSKERNELS_INST_DOUBLE)
 TEST_F(TestCategory, batched_scalar_teamvector_axpy_nt_double_double) {
   test_batched_teamvector_axpy<TestDevice, double, double>();
+}
+#endif
+
+#if defined(KOKKOSKERNELS_INST_HALF) || \
+    (!defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS) && !KOKKOS_HALF_T_IS_FLOAT)
+TEST_F(TestCategory, batched_scalar_teamvector_axpy_nt_half_half) {
+  test_batched_teamvector_axpy<TestDevice, Kokkos::Experimental::half_t, Kokkos::Experimental::half_t>();
 }
 #endif
 

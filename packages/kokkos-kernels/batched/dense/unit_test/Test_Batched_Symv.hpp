@@ -8,6 +8,9 @@
 #include <KokkosBatched_Util.hpp>
 #include <KokkosBatched_Symv.hpp>
 #include "Test_Batched_DenseUtils.hpp"
+#include "KokkosKernels_TestUtils.hpp"
+
+using namespace KokkosBatched;
 
 namespace Test {
 namespace Symv {
@@ -66,7 +69,7 @@ struct Functor_BatchedSymv {
                               : std::same_as<ArgMode, KokkosBatched::Mode::Team>
                                   ? "KokkosBatched::Test::TeamSymv"
                                   : "KokkosBatched::Test::TeamVectorSymv";
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     int info_sum                      = 0;
     Kokkos::Profiling::pushRegion(name.c_str());
@@ -180,7 +183,7 @@ void impl_test_batched_symv_analytical(const std::size_t Nb) {
   Kokkos::fence();
   EXPECT_EQ(info, 0);
 
-  RealType eps = 1.0e2 * ats::epsilon();
+  RealType eps = TestUtils::is_half_v<ScalarType> ? RealType(0.1) : RealType(1.0e2 * ats::epsilon());
   Kokkos::deep_copy(h_y, y);
 
   // Check if y:= alpha*op( A )*x + beta*y
@@ -301,7 +304,7 @@ void impl_test_batched_symv(const std::size_t Nb, const std::size_t BlkSize) {
     }
   }
 
-  RealType eps = 1.0e2 * ats::epsilon();
+  RealType eps = TestUtils::is_half_v<ScalarType> ? RealType(0.1) : RealType(1.0e2 * ats::epsilon());
 
   auto h_y        = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, y);
   auto h_y_alpha0 = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, y_alpha0);
@@ -471,6 +474,70 @@ TEST_F(TestCategory, test_batched_team_vector_symv_u_c_double) {
   using param_tag_type = ::Test::Symv::ParamTag<KokkosBatched::Uplo::Upper, KokkosBatched::Trans::ConjTranspose,
                                                 KokkosBatched::Mode::TeamVector>;
   test_batched_symv<TestDevice, double, param_tag_type>();
+}
+#endif
+
+#if defined(KOKKOSKERNELS_INST_HALF) || \
+    (!defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS) && !KOKKOS_HALF_T_IS_FLOAT)
+TEST_F(TestCategory, test_batched_serial_symv_l_t_half) {
+  using param_tag_type =
+      ::Test::Symv::ParamTag<KokkosBatched::Uplo::Lower, KokkosBatched::Trans::Transpose, KokkosBatched::Mode::Serial>;
+  test_batched_symv<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
+}
+TEST_F(TestCategory, test_batched_serial_symv_l_c_half) {
+  using param_tag_type = ::Test::Symv::ParamTag<KokkosBatched::Uplo::Lower, KokkosBatched::Trans::ConjTranspose,
+                                                KokkosBatched::Mode::Serial>;
+  test_batched_symv<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
+}
+TEST_F(TestCategory, test_batched_serial_symv_u_t_half) {
+  using param_tag_type =
+      ::Test::Symv::ParamTag<KokkosBatched::Uplo::Upper, KokkosBatched::Trans::Transpose, KokkosBatched::Mode::Serial>;
+  test_batched_symv<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
+}
+TEST_F(TestCategory, test_batched_serial_symv_u_c_half) {
+  using param_tag_type = ::Test::Symv::ParamTag<KokkosBatched::Uplo::Upper, KokkosBatched::Trans::ConjTranspose,
+                                                KokkosBatched::Mode::Serial>;
+  test_batched_symv<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
+}
+TEST_F(TestCategory, test_batched_team_symv_l_t_half) {
+  using param_tag_type =
+      ::Test::Symv::ParamTag<KokkosBatched::Uplo::Lower, KokkosBatched::Trans::Transpose, KokkosBatched::Mode::Team>;
+  test_batched_symv<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
+}
+TEST_F(TestCategory, test_batched_team_symv_l_c_half) {
+  using param_tag_type = ::Test::Symv::ParamTag<KokkosBatched::Uplo::Lower, KokkosBatched::Trans::ConjTranspose,
+                                                KokkosBatched::Mode::Team>;
+  test_batched_symv<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
+}
+TEST_F(TestCategory, test_batched_team_symv_u_t_half) {
+  using param_tag_type =
+      ::Test::Symv::ParamTag<KokkosBatched::Uplo::Upper, KokkosBatched::Trans::Transpose, KokkosBatched::Mode::Team>;
+  test_batched_symv<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
+}
+TEST_F(TestCategory, test_batched_team_symv_u_c_half) {
+  using param_tag_type = ::Test::Symv::ParamTag<KokkosBatched::Uplo::Upper, KokkosBatched::Trans::ConjTranspose,
+                                                KokkosBatched::Mode::Team>;
+  test_batched_symv<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
+}
+TEST_F(TestCategory, test_batched_team_vector_symv_l_t_half) {
+  using param_tag_type = ::Test::Symv::ParamTag<KokkosBatched::Uplo::Lower, KokkosBatched::Trans::Transpose,
+                                                KokkosBatched::Mode::TeamVector>;
+  test_batched_symv<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
+}
+TEST_F(TestCategory, test_batched_team_vector_symv_l_c_half) {
+  using param_tag_type = ::Test::Symv::ParamTag<KokkosBatched::Uplo::Lower, KokkosBatched::Trans::ConjTranspose,
+                                                KokkosBatched::Mode::TeamVector>;
+  test_batched_symv<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
+}
+TEST_F(TestCategory, test_batched_team_vector_symv_u_t_half) {
+  using param_tag_type = ::Test::Symv::ParamTag<KokkosBatched::Uplo::Upper, KokkosBatched::Trans::Transpose,
+                                                KokkosBatched::Mode::TeamVector>;
+  test_batched_symv<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
+}
+TEST_F(TestCategory, test_batched_team_vector_symv_u_c_half) {
+  using param_tag_type = ::Test::Symv::ParamTag<KokkosBatched::Uplo::Upper, KokkosBatched::Trans::ConjTranspose,
+                                                KokkosBatched::Mode::TeamVector>;
+  test_batched_symv<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
 }
 #endif
 

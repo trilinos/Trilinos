@@ -30,10 +30,15 @@ bool gemv_based_gemm(
     const AViewType& A, const BViewType& B, typename CViewType::const_value_type& beta, const CViewType& C,
     typename std::enable_if<!std::is_same_v<typename BViewType::array_layout, Kokkos::LayoutStride> &&
                             !std::is_same_v<typename CViewType::array_layout, Kokkos::LayoutStride>>::type* = nullptr) {
-  if (toupper(transA[0]) == 'N' && toupper(transB[0]) == 'N' && B.extent(1) == size_t(1)) {
-    // since B/C both have a single column and are not LayoutStride,
-    // can create a raw contiguous rank-1 vector from them rather than using
-    // subview.
+  // B and C must also be contiguous (stride(0) == 1). This is always true for
+  // LayoutLeft, but a LayoutRight view with one column may be padded so that
+  // consecutive rows are more than 1 element apart (issue #3442). In that case,
+  // fall through to regular GEMM, which handles arbitrary strides.
+  if (toupper(transA[0]) == 'N' && toupper(transB[0]) == 'N' && B.extent(1) == size_t(1) && B.stride(0) == size_t(1) &&
+      C.stride(0) == size_t(1)) {
+    // since B/C both have a single column, are not LayoutStride and are
+    // contiguous, can create a raw contiguous rank-1 vector from them rather
+    // than using subview.
     Kokkos::View<typename BViewType::value_type*, typename BViewType::array_layout, execution_space,
                  Kokkos::MemoryTraits<Kokkos::Unmanaged>>
         Bvec(B.data(), B.extent(0));

@@ -129,7 +129,8 @@ namespace Impl {
                      SViewType const& s) {                                                                       \
       Kokkos::Profiling::pushRegion("KokkosBlas::rotg[TPL_CUBLAS,double]");                                      \
       rotg_print_specialization<double, Kokkos::Cuda>();                                                         \
-      KokkosBlas::Impl::CudaBlasSingleton& singleton = KokkosBlas::Impl::CudaBlasSingleton::singleton();         \
+      KokkosBlas::Impl::CudaBlasSingleton& singleton =                                                           \
+          KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());                                   \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(singleton.handle, space.cuda_stream()));                  \
       cublasPointerMode_t pointer_mode;                                                                          \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasGetPointerMode(singleton.handle, &pointer_mode));                   \
@@ -151,7 +152,8 @@ namespace Impl {
                      SViewType const& s) {                                                                      \
       Kokkos::Profiling::pushRegion("KokkosBlas::rotg[TPL_CUBLAS,float]");                                      \
       rotg_print_specialization<float, Kokkos::Cuda>();                                                         \
-      KokkosBlas::Impl::CudaBlasSingleton& singleton = KokkosBlas::Impl::CudaBlasSingleton::singleton();        \
+      KokkosBlas::Impl::CudaBlasSingleton& singleton =                                                          \
+          KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());                                  \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(singleton.handle, space.cuda_stream()));                 \
       cublasPointerMode_t pointer_mode;                                                                         \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasGetPointerMode(singleton.handle, &pointer_mode));                  \
@@ -175,7 +177,8 @@ namespace Impl {
                      SViewType const& s) {                                                                          \
       Kokkos::Profiling::pushRegion("KokkosBlas::rotg[TPL_CUBLAS,complex<double>]");                                \
       rotg_print_specialization<Kokkos::complex<double>, Kokkos::Cuda>();                                           \
-      KokkosBlas::Impl::CudaBlasSingleton& singleton = KokkosBlas::Impl::CudaBlasSingleton::singleton();            \
+      KokkosBlas::Impl::CudaBlasSingleton& singleton =                                                              \
+          KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());                                      \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(singleton.handle, space.cuda_stream()));                     \
       cublasPointerMode_t pointer_mode;                                                                             \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasGetPointerMode(singleton.handle, &pointer_mode));                      \
@@ -201,7 +204,8 @@ namespace Impl {
                      SViewType const& s) {                                                                         \
       Kokkos::Profiling::pushRegion("KokkosBlas::rotg[TPL_CUBLAS,complex<float>]");                                \
       rotg_print_specialization<Kokkos::complex<float>, Kokkos::Cuda>();                                           \
-      KokkosBlas::Impl::CudaBlasSingleton& singleton = KokkosBlas::Impl::CudaBlasSingleton::singleton();           \
+      KokkosBlas::Impl::CudaBlasSingleton& singleton =                                                             \
+          KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());                                     \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(singleton.handle, space.cuda_stream()));                    \
       cublasPointerMode_t pointer_mode;                                                                            \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasGetPointerMode(singleton.handle, &pointer_mode));                     \

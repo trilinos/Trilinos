@@ -30,20 +30,19 @@ namespace KokkosBatched {
 /// ====================
 
 struct SerialSVDInternal {
-  // Find the two eigenvalues of [a11 a21 ; a21 a22] by solving the
-  // characteristic quadratic. Since matrix is symmetric these will be real.
+  // Find the two eigenvalues of [a11 a21 ; a21 a22]. Since matrix is symmetric
+  // these will be real. They are mean +/- radius, where radius is computed from
+  // a11 - a22 so that it stays accurate when the eigenvalues are close.
   // NOTE: this is essentially the Wilkinson shift routine already in Batched,
   // however this is simpler because it exploits the symmetric structure, and
   // the realness of the eigenvalues.
   template <typename value_type>
   KOKKOS_INLINE_FUNCTION static void symEigen2x2(value_type a11, value_type a21, value_type a22, value_type& e1,
                                                  value_type& e2) {
-    value_type a       = KokkosKernels::ArithTraits<value_type>::one();
-    value_type b       = -a11 - a22;
-    value_type c       = a11 * a22 - a21 * a21;
-    value_type sqrtDet = Kokkos::sqrt(Kokkos::max(KokkosKernels::ArithTraits<value_type>::zero(), b * b - 4 * a * c));
-    e1                 = (-b + sqrtDet) / (2 * a);
-    e2                 = (-b - sqrtDet) / (2 * a);
+    const value_type mean   = (a11 + a22) / 2;
+    const value_type radius = Kokkos::hypot((a11 - a22) / 2, a21);
+    e1                      = mean + radius;
+    e2                      = mean - radius;
   }
 
   // B is a square submatrix on the diagonal.

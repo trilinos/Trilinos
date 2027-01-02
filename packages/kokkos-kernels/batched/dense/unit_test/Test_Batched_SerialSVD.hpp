@@ -5,8 +5,12 @@
 #include "KokkosBatched_SVD_Decl.hpp"             //For testing overall kernel
 #include "KokkosBatched_SVD_Serial_Internal.hpp"  //For unit testing individual components
 #include "KokkosBatched_SetIdentity_Decl.hpp"
+#include "KokkosBatched_SetIdentity_Impl.hpp"
 #include "KokkosKernels_TestMatrixUtils.hpp"
 #include "KokkosKernels_TestVanilla.hpp"
+#include "KokkosKernels_TestUtils.hpp"
+
+using namespace KokkosBatched;
 
 namespace Test {
 template <typename Scalar>
@@ -494,6 +498,7 @@ Kokkos::View<Scalar**, Layout, Device> getTestCase(int testCase) {
       break;
     }
     case 6: {
+      // Issue #2650 case 1
       m           = 3;
       n           = 6;
       Ahost       = MatrixHost("A6", m, n);
@@ -514,6 +519,31 @@ Kokkos::View<Scalar**, Layout, Device> getTestCase(int testCase) {
       Ahost(2, 5) = 3.3378517656821581e-03;
       break;
     }
+    case 7: {
+      // Issue #2650 case 2
+      m           = 3;
+      n           = 6;
+      Ahost       = MatrixHost("A7", m, n);
+      Ahost(0, 0) = -4.9992589104804802e-01;
+      Ahost(0, 1) = -5.0016956949997615e-01;
+      Ahost(0, 2) = 7.0697176137856688e-01;
+      Ahost(0, 3) = 7.0734658093545688e-01;
+      Ahost(0, 4) = -4.9990454757986247e-01;
+      Ahost(0, 5) = 7.0700198975105144e-01;
+      Ahost(1, 0) = 7.0700197530160280e-01;
+      Ahost(1, 1) = 7.0734658867317879e-01;
+      Ahost(1, 2) = 5.2857000000000003e-16;
+      Ahost(1, 3) = 4.1136200000000000e-15;
+      Ahost(1, 4) = 7.0697179107942709e-01;
+      Ahost(1, 5) = 3.9297700000000000e-15;
+      Ahost(2, 0) = -4.9992589104804808e-01;
+      Ahost(2, 1) = -5.0016956949997560e-01;
+      Ahost(2, 2) = -7.0697176137856799e-01;
+      Ahost(2, 3) = -7.0734658093545644e-01;
+      Ahost(2, 4) = -4.9990454757986169e-01;
+      Ahost(2, 5) = -7.0700198975105188e-01;
+      break;
+    }
     default: throw std::runtime_error("Test case out of bounds.");
   }
   Kokkos::View<Scalar**, Layout, Device> A(Ahost.label(), m, n);
@@ -526,7 +556,7 @@ void testSpecialCases() {
   using Matrix    = Kokkos::View<Scalar**, Layout, Device>;
   using Vector    = Kokkos::View<Scalar*, Device>;
   using ExecSpace = typename Device::execution_space;
-  for (int i = 0; i < 7; i++) {
+  for (int i = 0; i < 8; i++) {
     Matrix A = getTestCase<Scalar, Layout, Device>(i);
     int m    = A.extent(0);
     int n    = A.extent(1);
@@ -544,24 +574,15 @@ void testSpecialCases() {
     typename Matrix::host_mirror_type Acopy("Acopy", m, n);
     Kokkos::deep_copy(Acopy, A);
     // Run the SVD
-    if (std::is_same_v<Scalar, double> && i == 6) {
-      Kokkos::parallel_for(Kokkos::RangePolicy<ExecSpace>(0, 1),
-                           SerialSVDFunctor_Full<Matrix, Vector>(A, U, Vt, sigma, work, 1e-9));
-    } else {
-      Kokkos::parallel_for(Kokkos::RangePolicy<ExecSpace>(0, 1),
-                           SerialSVDFunctor_Full<Matrix, Vector>(A, U, Vt, sigma, work));
-    }
+    Kokkos::parallel_for(Kokkos::RangePolicy<ExecSpace>(0, 1),
+                         SerialSVDFunctor_Full<Matrix, Vector>(A, U, Vt, sigma, work));
     // Get the results back
     auto Uhost     = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), U);
     auto Vthost    = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), Vt);
     auto sigmaHost = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), sigma);
 
     // Verify the SVD is correct
-    if (std::is_same_v<Scalar, double> && i == 6) {
-      verifySVD(Acopy, Uhost, Vthost, sigmaHost, 1e-11);
-    } else {
-      verifySVD(Acopy, Uhost, Vthost, sigmaHost);
-    }
+    verifySVD(Acopy, Uhost, Vthost, sigmaHost);
   }
 }
 

@@ -8,6 +8,9 @@
 #include "KokkosSparse_Utils.hpp"
 #include <Kokkos_Core.hpp>
 #include <Kokkos_Bitset.hpp>
+#include <algorithm>
+#include <stdexcept>
+#include <string>
 #include "KokkosGraph_Distance1Color.hpp"
 #include "KokkosKernels_Uniform_Initialized_MemoryPool.hpp"
 #include "KokkosKernels_BitUtils.hpp"
@@ -896,11 +899,28 @@ class PointGaussSeidel {
         // on GPUs set the L1 size to max shmem and calculate how much we need
         // for L2. we try to shift with 8 always because of the errors we
         // experience with memory shifts on GPUs.
-        level_1_mem      = shmem_size_to_use;
-        num_values_in_l1 = (shmem_size_to_use / suggested_team_size - ((block_size / 8) + 1) * 8 * sizeof(nnz_lno_t)) /
-                           sizeof(nnz_scalar_t) / block_size;
-        if (((block_size / 8) + 1) * 8 * sizeof(nnz_lno_t) > shmem_size_to_use / suggested_team_size)
-          throw "Shared memory size is to small for the given block size\n";
+        //
+        // Each thread's slice of L1 begins with its diagonal_positions array
+        // (see Team_PSGS::operator() for BlockTag/BigBlockTag), which must
+        // always be in L1. Only the X values after it can spill into L2. If the
+        // requested shmem size cannot hold that array for every thread in the
+        // team, grow L1 to the minimum that does and put all values in L2.
+        const size_t diag_positions_bytes = static_cast<size_t>((block_size / 8) + 1) * 8 * sizeof(nnz_lno_t);
+        level_1_mem                       = shmem_size_to_use;
+        if (level_1_mem / suggested_team_size < diag_positions_bytes) {
+          level_1_mem              = diag_positions_bytes * suggested_team_size;
+          const size_t max_scratch = std::min(block_apply_team_policy_t::scratch_size_max(0),
+                                              bigblock_apply_team_policy_t::scratch_size_max(0));
+          if (level_1_mem > max_scratch) {
+            throw std::runtime_error("KokkosSparse::block_gauss_seidel_symbolic: block size " +
+                                     std::to_string(block_size) + " with team size " +
+                                     std::to_string(suggested_team_size) + " needs " + std::to_string(level_1_mem) +
+                                     " bytes of team scratch memory, but the maximum is " +
+                                     std::to_string(max_scratch) + ". Try a smaller team size.");
+          }
+        }
+        num_values_in_l1 =
+            (level_1_mem / suggested_team_size - diag_positions_bytes) / sizeof(nnz_scalar_t) / block_size;
         if (num_values_in_l1 >= (nnz_lno_t)(max_row_size)) {
           num_values_in_l2 = 0;
           level_2_mem      = 0;

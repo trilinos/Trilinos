@@ -7,6 +7,7 @@
 
 #include "KokkosBatched_Util.hpp"
 #include "KokkosBatched_Iamax.hpp"
+#include "KokkosKernels_TestUtils.hpp"
 
 using namespace KokkosBatched;
 
@@ -44,7 +45,7 @@ struct Functor_BatchedIamax {
                               : std::is_same_v<ArgMode, KokkosBatched::Mode::Team>
                                   ? "KokkosBatched::Test::TeamIamax"
                                   : "KokkosBatched::Test::TeamVectorIamax";
-    std::string name_value_type = TestUtils::value_type_name<value_type>();
+    std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name            = name_region + name_value_type;
     Kokkos::Profiling::pushRegion(name.c_str());
     const int league_size = m_x.extent_int(0);
@@ -296,6 +297,22 @@ TEST_F(TestCategory, test_batched_team_iamax_double) {
 // TeamVector
 TEST_F(TestCategory, test_batched_team_vector_iamax_double) {
   test_batched_iamax<TestDevice, double, KokkosBatched::Mode::TeamVector>();
+}
+#endif
+
+#if defined(KOKKOSKERNELS_INST_HALF) || \
+    (!defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS) && !KOKKOS_HALF_T_IS_FLOAT)
+// Serial
+TEST_F(TestCategory, test_batched_serial_iamax_half) {
+  test_batched_iamax<TestDevice, Kokkos::Experimental::half_t, KokkosBatched::Mode::Serial>();
+}
+// Team
+TEST_F(TestCategory, test_batched_team_iamax_half) {
+  test_batched_iamax<TestDevice, Kokkos::Experimental::half_t, KokkosBatched::Mode::Team>();
+}
+// TeamVector
+TEST_F(TestCategory, test_batched_team_vector_iamax_half) {
+  test_batched_iamax<TestDevice, Kokkos::Experimental::half_t, KokkosBatched::Mode::TeamVector>();
 }
 #endif
 

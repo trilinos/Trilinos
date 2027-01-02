@@ -20,12 +20,34 @@ typedef Kokkos::complex<float> kokkos_complex_float;
 
 namespace Test {
 
+template <typename Crs>
+void setWellConditionedValues(Crs& mat) {
+  using scalar_t   = typename Crs::non_const_value_type;
+  using lno_t      = typename Crs::ordinal_type;
+  using size_type  = typename Crs::size_type;
+  using exec_space = typename Crs::execution_space;
+  auto row_map     = mat.graph.row_map;
+  auto entries     = mat.graph.entries;
+  auto values      = mat.values;
+  Kokkos::parallel_for(
+      "setWellConditionedValues", Kokkos::RangePolicy<exec_space>(0, mat.numRows()), KOKKOS_LAMBDA(lno_t i) {
+        for (size_type j = row_map(i); j < row_map(i + 1); ++j) {
+          if (entries(j) == i) {
+            // Note BMK: this test always uses unit diagonals for all scalar types
+            values(j) = KokkosKernels::ArithTraits<scalar_t>::one();
+          } else
+            values(j) = scalar_t(-0.1);
+        }
+      });
+}
+
 template <typename Crs, typename LUType, typename size_type,
           typename std::enable_if<is_crs_matrix<LUType>::value>::type* = nullptr>
 LUType get_LU(char l_or_u, int n, size_type& nnz, int row_size_variance, int bandwidth, int, bool unit_diag) {
   auto LU = KokkosSparse::Impl::kk_generate_triangular_sparse_matrix<Crs>(l_or_u, unit_diag, n, n, nnz,
                                                                           row_size_variance, bandwidth);
 
+  if constexpr (TestUtils::is_half_v<typename Crs::non_const_value_type>) setWellConditionedValues(LU);
   return LU;
 }
 
@@ -35,6 +57,7 @@ LUType get_LU(char l_or_u, int n, size_type& nnz, int row_size_variance, int ban
               bool unit_diag) {
   auto LU_unblocked = KokkosSparse::Impl::kk_generate_triangular_sparse_matrix<Crs>(l_or_u, unit_diag, n, n, nnz,
                                                                                     row_size_variance, bandwidth);
+  if constexpr (TestUtils::is_half_v<typename Crs::non_const_value_type>) setWellConditionedValues(LU_unblocked);
 
   // Convert to BSR
   LUType LU(LU_unblocked, block_size);
@@ -59,7 +82,7 @@ struct TrsvTest {
         (std::is_same<scalar_t, float>::value ? 2 * 1e-2
          : (std::is_same<scalar_t, std::complex<float>>::value || std::is_same<scalar_t, Kokkos::complex<float>>::value)
              ? 2 * 1e-1
-             : 1e-7);
+             : (TestUtils::is_half_v<scalar_t> ? 0.5 : 1e-7));
 
     Kokkos::fence();
     KokkosSparse::trsv(uplo, trans, diag, input_mat, b, x);
@@ -86,7 +109,7 @@ struct TrsvTest {
     View2D b_x_copy("B", numCols, numMV);
 
     Kokkos::Random_XorShift64_Pool<execution_space> rand_pool(13718);
-    Kokkos::fill_random(b_x_copy, rand_pool, scalar_t(10));
+    Kokkos::fill_random(b_x_copy, rand_pool, scalar_t(TestUtils::is_half_v<scalar_t> ? 1 : 10));
 
     scalar_t alpha = 1;
     scalar_t beta  = 0;
@@ -153,6 +176,12 @@ struct TrsvTest {
 template <typename scalar_t, typename lno_t, typename size_type, typename layout, typename device>
 void test_trsv_mv() {
   using TestStruct = Test::TrsvTest<scalar_t, lno_t, size_type, layout, device>;
+  // Use smaller problems for half_t to avoid large accumulated rounding errors
+  if constexpr (TestUtils::is_half_v<scalar_t>) {
+    TestStruct::template test_trsv_mv<false>(50, 50 * 15, 35, 5, 1);
+    TestStruct::template test_trsv_mv<false>(50, 50 * 15, 35, 5, 3);
+    GTEST_SKIP() << "Block (BSR) trsv_mv cases are not run for half_t; small CRS cases ran";
+  }
   TestStruct::template test_trsv_mv<false>(1000, 1000 * 30, 200, 10, 1);
   TestStruct::template test_trsv_mv<false>(800, 800 * 30, 100, 10, 5);
   TestStruct::template test_trsv_mv<false>(400, 400 * 20, 100, 5, 10);
