@@ -93,6 +93,7 @@ SET( TestGroups
   IntegratedJacobi
   IntegratedLegendre
   Jacobi
+  Kernels
   Legendre
   RealSpaceTools
   StructuredIntegration
