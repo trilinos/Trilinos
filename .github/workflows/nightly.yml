@@ -62,7 +62,6 @@ jobs:
       dashboard-build-name: ${AT2_IMAGE}_debug_shared_address-sanitizer${{ case(inputs.target_branch == 'develop', '', format('_{0}', inputs.target_branch)) }}
       max-cores-allowed: 29
       num-concurrent-tests: 16
-      extra-pr-driver-args: --extra-configure-args=-D;CTEST_TEST_TIMEOUT=1200
       skip-create-packageenables: true
 
   coverage-check:
@@ -77,7 +76,6 @@ jobs:
       dashboard-build-name: ${AT2_IMAGE}_debug_shared_coverage${{ case(inputs.target_branch == 'develop', '', format('_{0}', inputs.target_branch)) }}
       max-cores-allowed: 29
       num-concurrent-tests: 16
-      extra-pr-driver-args: --extra-configure-args=-D;CTEST_TEST_TIMEOUT=1200
       timeout: 720
       skip-create-packageenables: true
 

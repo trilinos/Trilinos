@@ -223,3 +223,12 @@ set(DEPRECATED_PACKAGES Amesos AztecOO Epetra EpetraExt Ifpack Intrepid Isorropi
 FOREACH(package ${DEPRECATED_PACKAGES})
   force_disable_package(${package})
 ENDFOREACH()
+
+tribits_get_package_enable_status(KokkosKernels  KokkosKernelsEnable "")
+IF(KokkosEnable)
+  ASSERT_DEFINED(Kokkos_ENABLE_CUDA)
+  ASSERT_DEFINED(Trilinos_ENABLE_COMPLEX_DOUBLE)
+  IF (KokkosKernelsEnable AND Kokkos_ENABLE_CUDA AND Trilinos_ENABLE_COMPLEX_DOUBLE)
+    set(CMAKE_CXX_USE_RESPONSE_FILE_FOR_OBJECTS ON CACHE BOOL "")
+  ENDIF()
+ENDIF()

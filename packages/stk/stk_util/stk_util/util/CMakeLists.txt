@@ -53,12 +53,12 @@ ELSE()
   endif()
 
   target_link_libraries(stk_util_util PUBLIC Kokkos::kokkos)
-ENDIF()
 
-if(STK_HAVE_BOOST)
-  find_package(Boost REQUIRED)
-  target_include_directories(stk_util_util PRIVATE ${Boost_INCLUDE_DIRS})
-endif()
+  if(STK_HAVE_BOOST)
+    find_package(Boost REQUIRED)
+    target_include_directories(stk_util_util PRIVATE ${Boost_INCLUDE_DIRS})
+  endif()
+ENDIF()
 
 target_include_directories(stk_util_util PUBLIC
   $<BUILD_INTERFACE:${STK_TOPLEVEL_SOURCE_DIR}/stk_util>
