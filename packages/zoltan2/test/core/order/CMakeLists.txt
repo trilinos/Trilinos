@@ -105,7 +105,7 @@ IF (${PACKAGE_NAME}_ENABLE_METIS)
 ENDIF()
 
 ##########################################
-IF (${PACKAGE_NAME}_ENABLE_Experimental)
+IF (Zoltan2Core_ENABLE_Experimental)
 
 TRIBITS_ADD_EXECUTABLE_AND_TEST(
   ND

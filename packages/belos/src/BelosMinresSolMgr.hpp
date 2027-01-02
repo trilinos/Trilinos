@@ -400,7 +400,8 @@ namespace Belos {
     // List of parameters accepted by MINRES, and their default values.
     RCP<ParameterList> pl = parameterList ("MINRES");
 
-    pl->set ("Convergence Tolerance", DefaultSolverParameters::convTol,
+    pl->set ("Convergence Tolerance",
+             static_cast<MT> (DefaultSolverParameters::convTol),
              "Relative residual tolerance that needs to be achieved by "
              "the iterative solver, in order for the linear system to be "
              "declared converged.",
@@ -508,7 +509,21 @@ namespace Belos {
     if (params_.is_null()) {
       params_ = parameterList (*getValidParameters());
     }
-    RCP<ParameterList> pl = params;
+
+    RCP<ParameterList> pl = is_null (params) ?
+      parameterList (*params_) : params;
+
+    // Other Belos solvers accept the convergence tolerance as either the
+    // magnitude type or a double.  Normalize here before validation so that
+    // float-based MINRES instantiations accept double-valued input as well.
+    if (pl->isParameter ("Convergence Tolerance") &&
+        ! pl->isType<MagnitudeType> ("Convergence Tolerance") &&
+        pl->isType<double> ("Convergence Tolerance")) {
+      pl->set ("Convergence Tolerance",
+               static_cast<MagnitudeType> (
+                 pl->get<double> ("Convergence Tolerance")));
+    }
+
     pl->validateParametersAndSetDefaults (*params_);
 
     //
