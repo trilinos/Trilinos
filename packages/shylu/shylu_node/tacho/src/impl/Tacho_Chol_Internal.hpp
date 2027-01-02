@@ -47,6 +47,12 @@ template <typename ArgUplo> struct Chol<ArgUplo, Algo::Internal> {
       LapackTeam<value_type>::potrf(member, tol, ArgUplo::param, m, A.data(), A.stride(1), &r_val);
     return r_val;
   }
+
+  /// The team kernel perturbs pivots in place and needs no backup, so the workspace is unused.
+  template <typename MemberType, typename ViewTypeA, typename ViewTypeW>
+  KOKKOS_INLINE_FUNCTION static int invoke(MemberType &member, const double tol, const ViewTypeA &A, const ViewTypeW &) {
+    return invoke(member, tol, A);
+  }
 };
 } // namespace Tacho
 

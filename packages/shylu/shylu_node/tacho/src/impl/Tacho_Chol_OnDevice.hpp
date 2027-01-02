@@ -15,6 +15,8 @@
 /// \brief BLAS general matrix matrix multiplication
 /// \author Kyungjoo Kim (kyukim@sandia.gov)
 
+#include "Tacho_PivotTolerance.hpp"
+
 namespace Tacho {
 
 template <typename ArgUplo> struct Chol<ArgUplo, Algo::OnDevice> {
@@ -31,14 +33,13 @@ template <typename ArgUplo> struct Chol<ArgUplo, Algo::OnDevice> {
 
 #if defined(KOKKOS_ENABLE_CUDA)
   template <typename ViewTypeA, typename ViewTypeW>
-  inline static int cusolver_invoke(cusolverDnHandle_t &handle, const ViewTypeA &A, const ViewTypeW &W) {
+  inline static int cusolver_invoke(cusolverDnHandle_t &handle, const ViewTypeA &A, const ViewTypeW &W, int *devInfo) {
     typedef typename ViewTypeA::non_const_value_type value_type;
     typedef typename ViewTypeW::non_const_value_type work_value_type;
     const ordinal_type m = A.extent(0);
 
     int r_val(0);
     if (m > 0) {
-      int *devInfo = (int *)W.data();
       value_type *workspace = W.data() + 1;
       int lwork = W.span() - 1;
       r_val = Lapack<value_type>::potrf(handle, ArgUplo::cublas_param, m, A.data(), A.stride(1), workspace, lwork,
@@ -61,13 +62,12 @@ template <typename ArgUplo> struct Chol<ArgUplo, Algo::OnDevice> {
 
 #if defined(KOKKOS_ENABLE_HIP)
   template <typename ViewTypeA, typename ViewTypeW>
-  inline static int rocsolver_invoke(rocblas_handle &handle, const ViewTypeA &A, const ViewTypeW &W) {
+  inline static int rocsolver_invoke(rocblas_handle &handle, const ViewTypeA &A, const ViewTypeW &W, int *devInfo) {
     typedef typename ViewTypeA::non_const_value_type value_type;
     const ordinal_type m = A.extent(0);
 
     int r_val(0);
     if (m > 0) {
-      int *devInfo = (int *)W.data();
       r_val = Lapack<value_type>::potrf(handle, ArgUplo::rocblas_param, m, A.data(), A.stride(1), devInfo);
     }
     return r_val;
@@ -136,8 +136,26 @@ template <typename ArgUplo> struct Chol<ArgUplo, Algo::OnDevice> {
   }
 #endif
 
+  /// Workspace query (W empty) and factorization. The returned value is the library status, or the
+  /// workspace size for a query. The factorization result (info) goes to the first entry of W
+  /// on CUDA/HIP, and is returned on the other backends. W[0] stays reserved for it, because this
+  /// overload (and the sizing of W) is also used by NoPivotLDL (and Cholesky) workspace sizing and by callers without an info slot.
   template <typename MemberType, typename ViewTypeA, typename ViewTypeW>
   inline static int invoke(MemberType &member, const ViewTypeA &A, const ViewTypeW &W) {
+    return invoke_impl(member, A, W, static_cast<int *>(nullptr));
+  }
+
+  /// Factorization with the result (info: 0 ok, nonzero failure) written to *info, a slot in the
+  /// memory space of A, so concurrent calls can use separate slots and the host can read them later.
+  /// The returned value is the library status only; a failed factorization is not an error here.
+  template <typename MemberType, typename ViewTypeA, typename ViewTypeW>
+  inline static int invoke(MemberType &member, const ViewTypeA &A, const ViewTypeW &W, int *info) {
+    return invoke_impl(member, A, W, info);
+  }
+
+private:
+  template <typename MemberType, typename ViewTypeA, typename ViewTypeW>
+  inline static int invoke_impl(MemberType &member, const ViewTypeA &A, const ViewTypeW &W, int *info) {
     typedef typename ViewTypeA::non_const_value_type value_type;
     typedef typename ViewTypeW::non_const_value_type value_type_w;
 
@@ -153,7 +171,7 @@ template <typename ArgUplo> struct Chol<ArgUplo, Algo::OnDevice> {
     int r_val(-1);
     if (std::is_same<memory_space, Kokkos::HostSpace>::value) {
       r_val = lapack_invoke(A);
-      return r_val;
+      return PivotTolerance::report_info<memory_space>(r_val, info);
     }
 
 #if defined(KOKKOS_ENABLE_CUDA)
@@ -164,7 +182,7 @@ template <typename ArgUplo> struct Chol<ArgUplo, Algo::OnDevice> {
         r_val = cusolver_buffer_size(member, A, &lwork);
         r_val = lwork + 1;
       } else {
-        r_val = cusolver_invoke(member, A, W);
+        r_val = cusolver_invoke(member, A, W, info != nullptr ? info : (int *)W.data());
       }
       return r_val;
     }
@@ -173,7 +191,7 @@ template <typename ArgUplo> struct Chol<ArgUplo, Algo::OnDevice> {
       if (W.span() == 0) {
         r_val = 2;
       } else {
-        r_val = rocsolver_invoke(member, A, W);
+        r_val = rocsolver_invoke(member, A, W, info != nullptr ? info : (int *)W.data());
       }
       return r_val;
     }
@@ -182,10 +200,11 @@ template <typename ArgUplo> struct Chol<ArgUplo, Algo::OnDevice> {
       if (W.span() == 0) {
         int lwork;
         r_val = oneapi_buffer_size(member, A, &lwork);
+        return r_val;
       } else {
         r_val = oneapi_invoke(member, A, W);
+        return PivotTolerance::report_info<memory_space>(r_val, info);
       }
-      return r_val;
     }
 #endif
 #if defined(TACHO_HAVE_KOKKOS_KERNELS)
@@ -195,6 +214,7 @@ template <typename ArgUplo> struct Chol<ArgUplo, Algo::OnDevice> {
       return 1;
     } else {
       r_val = KokkosKernels_invoke(member, A);
+      return PivotTolerance::report_info<memory_space>(r_val, info);
     }
 #endif
 

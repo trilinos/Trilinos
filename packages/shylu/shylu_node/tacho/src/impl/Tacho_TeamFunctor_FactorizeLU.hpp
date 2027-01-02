@@ -48,6 +48,7 @@ private:
   value_type_array _buf;
 
   mag_type _tol;
+  size_t _backup_size = 0; // entries of level-1 team scratch reserved for pivot_backup
   int *_rval;
 
 public:
@@ -69,6 +70,24 @@ public:
   inline void setBufferPtr(const size_type_array &buf_ptr) { _buf_ptr = buf_ptr; }
   inline void setDiagPertubationTol(const mag_type tol) { _tol = tol; }
 
+  inline void setPivotBackupSize(const size_t n) { _backup_size = n; }
+
+  /// Backup workspace for the host LAPACK-first pivot retry, from the level-1 team scratch that the
+  /// level-set tools size for the largest team-path block when tol > 0. Empty on device.
+  template <typename MemberType>
+  KOKKOS_INLINE_FUNCTION UnmanagedViewType<value_type_array> pivot_backup(const MemberType &member,
+                                                                            const size_t n) const {
+    static constexpr bool runOnHost = run_tacho_on_host_v<typename value_type_matrix::execution_space>;
+    if constexpr (runOnHost) {
+      TACHO_TEST_FOR_ABORT(n > _backup_size, "pivot backup exceeds the team scratch reserved by the level-set tools");
+      Kokkos::View<value_type *, typename MemberType::scratch_memory_space, Kokkos::MemoryUnmanaged> W(
+          member.team_scratch(1), n);
+      return UnmanagedViewType<value_type_array>(W.data(), n);
+    } else {
+      return UnmanagedViewType<value_type_array>();
+    }
+  }
+
   ///
   /// Main functions
   ///
@@ -85,7 +104,7 @@ public:
       UnmanagedViewType<value_type_matrix> AT(s.u_buf, m, n);
 
       if (_tol > 0.0)
-        err = LU<LU_AlgoType>::invoke(member, _tol, AT, P);
+        err = LU<LU_AlgoType>::invoke(member, _tol, AT, P, pivot_backup(member, m * n));
       else
         err = LU<LU_AlgoType>::invoke(member, AT, P);
       member.team_barrier();
@@ -127,7 +146,7 @@ public:
       UnmanagedViewType<value_type_matrix> AT(s.u_buf, m, n);
 
       if (_tol > 0.0)
-        err = LU<LU_AlgoType>::invoke(member, _tol, AT, P);
+        err = LU<LU_AlgoType>::invoke(member, _tol, AT, P, pivot_backup(member, m * n));
       else
         err = LU<LU_AlgoType>::invoke(member, AT, P);
       member.team_barrier();
@@ -191,7 +210,7 @@ public:
       UnmanagedViewType<value_type_matrix> AT(s.u_buf, m, n);
 
       if (_tol > 0.0)
-        err = LU<LU_AlgoType>::invoke(member, _tol, AT, P);
+        err = LU<LU_AlgoType>::invoke(member, _tol, AT, P, pivot_backup(member, m * n));
       else
         err = LU<LU_AlgoType>::invoke(member, AT, P);
       member.team_barrier();

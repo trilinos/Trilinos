@@ -48,6 +48,7 @@ private:
 
   bool _ldl;
   mag_type _tol;
+  size_t _backup_size = 0; // entries of level-1 team scratch reserved for pivot_backup
   int *_rval;
 
 public:
@@ -71,6 +72,24 @@ public:
   inline void setBufferPtr(const size_type_array &buf_ptr) { _buf_ptr = buf_ptr; }
   inline void setDiagPertubationTol(const mag_type tol) { _tol = tol; }
   inline void setIndefiniteFactorization(const bool ldl) { _ldl = ldl; }
+
+  inline void setPivotBackupSize(const size_t n) { _backup_size = n; }
+
+  /// Backup workspace for the host LAPACK-first pivot retry, from the level-1 team scratch that the
+  /// level-set tools size for the largest team-path block when tol > 0. Empty on device.
+  template <typename MemberType>
+  KOKKOS_INLINE_FUNCTION UnmanagedViewType<value_type_array> pivot_backup(const MemberType &member,
+                                                                            const size_t n) const {
+    static constexpr bool runOnHost = run_tacho_on_host_v<typename value_type_matrix::execution_space>;
+    if constexpr (runOnHost) {
+      TACHO_TEST_FOR_ABORT(n > _backup_size, "pivot backup exceeds the team scratch reserved by the level-set tools");
+      Kokkos::View<value_type *, typename MemberType::scratch_memory_space, Kokkos::MemoryUnmanaged> W(
+          member.team_scratch(1), n);
+      return UnmanagedViewType<value_type_array>(W.data(), n);
+    } else {
+      return UnmanagedViewType<value_type_array>();
+    }
+  }
 
   ///
   /// Main Non-pivot LDL functions
@@ -322,7 +341,7 @@ public:
       UnmanagedViewType<value_type_matrix> ATL(aptr, m, m);
       aptr += m * m;
       if (_tol > 0.0)
-        err = Chol<Uplo::Upper, CholAlgoType>::invoke(member, _tol, ATL);
+        err = Chol<Uplo::Upper, CholAlgoType>::invoke(member, _tol, ATL, pivot_backup(member, m * m));
       else
         err = Chol<Uplo::Upper, CholAlgoType>::invoke(member, ATL);
 
@@ -361,7 +380,7 @@ public:
 
       // Factor diagonal block
       if (_tol > 0.0)
-        err = Chol<Uplo::Upper, CholAlgoType>::invoke(member, _tol, ATL);
+        err = Chol<Uplo::Upper, CholAlgoType>::invoke(member, _tol, ATL, pivot_backup(member, m * m));
       else
         err = Chol<Uplo::Upper, CholAlgoType>::invoke(member, ATL);
 
@@ -418,7 +437,7 @@ public:
       aptr += m * m;
       // Factor diagonal block
       if (_tol > 0.0)
-        err = Chol<Uplo::Upper, CholAlgoType>::invoke(member, _tol, ATL);
+        err = Chol<Uplo::Upper, CholAlgoType>::invoke(member, _tol, ATL, pivot_backup(member, m * m));
       else
         err = Chol<Uplo::Upper, CholAlgoType>::invoke(member, ATL);
       member.team_barrier();

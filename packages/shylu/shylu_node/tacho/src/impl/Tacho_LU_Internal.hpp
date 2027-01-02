@@ -58,6 +58,13 @@ template <> struct LU<Algo::Internal> {
     return r_val;
   }
 
+  /// The team kernel perturbs pivots in place and needs no backup, so the workspace is unused.
+  template <typename MemberType, typename ViewTypeA, typename ViewTypeP, typename ViewTypeW>
+  KOKKOS_INLINE_FUNCTION static int invoke(MemberType &member, const double tol, const ViewTypeA &A, const ViewTypeP &P,
+                                           const ViewTypeW &) {
+    return invoke(member, tol, A, P);
+  }
+
   template <typename MemberType, typename ViewTypeP>
   KOKKOS_INLINE_FUNCTION static int modify(const MemberType &member, const ordinal_type m, const ViewTypeP &P) {
     static_assert(ViewTypeP::rank == 1, "P is not rank 1 view.");

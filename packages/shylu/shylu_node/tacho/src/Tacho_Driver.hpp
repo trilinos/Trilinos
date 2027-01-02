@@ -149,6 +149,7 @@ private:
   // - chol A is used
   // - ldl A D P are used
   value_type_matrix_host _A, _D;
+  value_type_array_host _pivot_backup; // small dense path: backup for the LAPACK-first pivot retry
   ordinal_type_array_host _P;
 
   // ** options
@@ -235,8 +236,24 @@ public:
 
   void shiftDiagonal(const int option = 1);
   mag_type currentShift() { return _shift; }
+  /// Pivot tolerance (tol), applied to every pivot p of a dense diagonal block (a supernode block, or the
+  /// whole matrix on the small dense path) on all execution paths (host, team, device):
+  ///  - Cholesky: if tol > 0 and the pivot a_pp (after elimination, before the square root) has |a_pp| < tol,
+  ///    it is set to tol; a_pp <= 0 is then a failure. Plain potrf if tol <= 0.
+  ///  - SymLU: if tol > 0 and |a_pp| < tol after the partial pivot is chosen within the block,
+  ///    a_pp = sign(Re a_pp)*tol (+tol if zero). Plain getrf if tol <= 0.
+  ///  - NoPivotLDL: |d| <= tol is replaced by one (tol >= 0); tol < 0 disables it.
+  ///  - Pivoted LDL: takes no tolerance and ignores it.
+  /// A vendor/LAPACK factorization is tried first; the tolerance kernel runs only if it fails or a pivot
+  /// is below tol (Cholesky: U_pp^2, LU: |U_pp|). The exception is the team path (small supernodes) on
+  /// GPU, which runs the team kernel directly, with no vendor call. With tol <= 0 no backup or pivot
+  /// check is made (failure reporting still uses per-supernode info slots). Results match the team
+  /// kernel up to rounding and pivot ties; complex LAPACK picks LU pivots by |Re|+|Im| while the team
+  /// kernel uses the modulus. Only NaN pivots are reported as failures: +-Inf pivots are accepted.
   void setPivotTolerance(const mag_type pivot_tol);
   void useNoPivotTolerance();
+  /// option 0 -> tol = 0, 1 -> eps, 2 -> sqrt(eps) (absolute values); option > 2 -> sqrt(eps)*||A||_F computed in
+  /// factorize; option < 0 -> -1 (off). See setPivotTolerance for what tol does.
   void useDefaultPivotTolerance(const int option = 1); // default is tol = eps
   void storeExplicitTranspose(bool flag);
 
