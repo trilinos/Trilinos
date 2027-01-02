@@ -106,8 +106,15 @@ class MultiPhys : public VerboseObject, public Xpetra::Operator<Scalar, LocalOrd
   //! Setup the preconditioner
   void compute(bool reuse = false);
 
-  //! Reset system matrix
+  //! Reset the system matrix and, if ComputePrec, recompute. The stored subblock matrices are used, so they must have
+  //! been updated in place; data cached on them (e.g. eigenvalue estimates) is not recomputed.
   void resetMatrix(Teuchos::RCP<Matrix> SM_Matrix_new, bool ComputePrec = true);
+
+  //! Reset the system matrix and the subblock matrices (same sparsity patterns) and, if ComputePrec, recompute,
+  //! reusing setup data according to each subblock list's "reuse: type".
+  void resetMatrix(Teuchos::RCP<Matrix> AmatMultiphysics_new,
+                   const Teuchos::ArrayRCP<Teuchos::RCP<Matrix>>& arrayOfAuxMatrices_new,
+                   bool ComputePrec = true);
 
   //! Returns in Y the result of a Xpetra::Operator applied to a Xpetra::MultiVector X.
   //! \param[in]  X - MultiVector of dimension NumVectors to multiply with matrix.
@@ -160,6 +167,29 @@ class MultiPhys : public VerboseObject, public Xpetra::Operator<Scalar, LocalOrd
                   Teuchos::ParameterList& List,
                   const Teuchos::ArrayRCP<Teuchos::RCP<MultiVector>> arrayOfMaterials);
 
+  //! Set the per-subblock parameters (user data, forced repartitioning options) on the subblock parameter lists
+  void setupSubblockLists();
+
+  //! Build the hierarchy of each diagonal subblock from scratch
+  void buildSubblockHierarchies();
+
+  //! Copy "P" and "A" of each subblock hierarchy to "Psubblock<i>" and "Operatorsubblock<i>" on the existing levels
+  //! of the combined hierarchy. With "combine: useMaxLevels", a shorter subblock's coarsest "A" is also copied to the
+  //! deeper levels.
+  void copySubblockDataToCombo();
+
+  //! Create the combined hierarchy from the subblock hierarchies and set it up
+  void setupComboHierarchy();
+
+  //! The "reuse: type" of a parameter list ("none" if not set), without adding it to the list
+  static std::string reuseType(const Teuchos::ParameterList& list);
+
+  //! Set up the subblock hierarchies again for new matrices; returns false if a number of levels changed
+  bool reuseSubblockHierarchies();
+
+  //! Set up the existing combined hierarchy again from the updated subblock data
+  void reuseComboHierarchy();
+
   //! apply standard MultiPhys cycle
   void applyInverse(const MultiVector& RHS, MultiVector& X) const;
 
@@ -189,6 +219,12 @@ class MultiPhys : public VerboseObject, public Xpetra::Operator<Scalar, LocalOrd
 
   int nBlks_;  // number of PDE sub-systems within multiphysics system
   bool useKokkos_, enable_reuse_, syncTimers_;
+
+  bool useMaxLevels_ = false;  // "combine: useMaxLevels"
+  LO maxLevels_      = 0;      // number of levels of the combined hierarchy
+  // "reuse: type" of each subblock list at the last full setup. Like in a single hierarchy, a later change of the list
+  // takes effect at the next full setup only.
+  std::vector<std::string> subblockReuseTypes_;
 };
 
 }  // namespace MueLu
