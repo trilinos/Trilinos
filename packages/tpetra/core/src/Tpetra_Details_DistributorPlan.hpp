@@ -115,7 +115,6 @@ class DistributorPlan : public Teuchos::ParameterListAcceptorDefaultBase {
   using SubViewLimits = std::pair<IndexView, IndexView>;
 
   DistributorPlan(Teuchos::RCP<const Teuchos::Comm<int>> comm);
-  DistributorPlan(const DistributorPlan& otherPlan);
 
   size_t createFromSends(const Teuchos::ArrayView<const int>& exportProcIDs);
   void createFromRecvs(const Teuchos::ArrayView<const int>& remoteProcIDs);

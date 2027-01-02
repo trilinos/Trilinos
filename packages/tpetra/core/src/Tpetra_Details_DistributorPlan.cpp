@@ -108,35 +108,6 @@ DistributorPlan::DistributorPlan(Teuchos::RCP<const Teuchos::Comm<int>> comm)
   , totalReceiveLength_(0) {
 }
 
-DistributorPlan::DistributorPlan(const DistributorPlan& otherPlan)
-  : comm_(otherPlan.comm_)
-  ,
-#if defined(HAVE_TPETRACORE_MPI_ADVANCE)
-  mpixComm_(otherPlan.mpixComm_)
-  ,
-#endif
-  howInitialized_(DISTRIBUTOR_INITIALIZED_BY_COPY)
-  , reversePlan_(otherPlan.reversePlan_)
-  , sendType_(otherPlan.sendType_)
-  , sendMessageToSelf_(otherPlan.sendMessageToSelf_)
-  , numSendsToOtherProcs_(otherPlan.numSendsToOtherProcs_)
-  , procIdsToSendTo_(otherPlan.procIdsToSendTo_)
-  , startsTo_(otherPlan.startsTo_)
-  , lengthsTo_(otherPlan.lengthsTo_)
-  , maxSendLength_(otherPlan.maxSendLength_)
-  , indicesTo_(otherPlan.indicesTo_)
-  , numReceives_(otherPlan.numReceives_)
-  , totalReceiveLength_(otherPlan.totalReceiveLength_)
-  , lengthsFrom_(otherPlan.lengthsFrom_)
-  , procsFrom_(otherPlan.procsFrom_)
-  , startsFrom_(otherPlan.startsFrom_)
-  , indicesFrom_(otherPlan.indicesFrom_)
-#if defined(HAVE_TPETRACORE_MPI)
-  , roots_(otherPlan.roots_)
-#endif
-{
-}
-
 size_t DistributorPlan::createFromSends(const Teuchos::ArrayView<const int>& exportProcIDs) {
   using std::endl;
   using Teuchos::outArg;
