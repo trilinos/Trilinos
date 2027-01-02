@@ -130,12 +130,16 @@ namespace Intrepid2 {
     }
     else if constexpr (D==3)
     {
-      value_type r_val = ( inMat(0,0) * inMat(1,1) * inMat(2,2) +
-                           inMat(1,0) * inMat(2,1) * inMat(0,2) +
-                           inMat(2,0) * inMat(0,1) * inMat(1,2) -
-                           inMat(2,0) * inMat(1,1) * inMat(0,2) -
-                           inMat(0,0) * inMat(2,1) * inMat(1,2) -
-                           inMat(1,0) * inMat(0,1) * inMat(2,2) );
+      using elem_ref_t = typename std::conditional<
+        std::is_arithmetic<value_type>::value,
+        value_type,
+        decltype(inMat(0,0))>::type;
+      const elem_ref_t m00 = inMat(0,0), m01 = inMat(0,1), m02 = inMat(0,2);
+      const elem_ref_t m10 = inMat(1,0), m11 = inMat(1,1), m12 = inMat(1,2);
+      const elem_ref_t m20 = inMat(2,0), m21 = inMat(2,1), m22 = inMat(2,2);
+      value_type r_val = m00 * ( m11 * m22 - m21 * m12 ) +
+                         m01 * ( m20 * m12 - m10 * m22 ) +
+                         m02 * ( m10 * m21 - m20 * m11 );
       return r_val;
     }
     static_assert((D >= 1) && (D <= 3));
@@ -645,60 +649,101 @@ namespace Intrepid2 {
       static void 
       apply_inverse(       invViewType inv,
                      const matViewType mat ) {
-        // compute determinant
-        const value_type val = RealSpaceTools<>::Serial::det<D,matViewType>(mat);
-        
 #ifdef HAVE_INTREPID2_DEBUG
         {
-#ifdef HAVE_INTREPID2_DEBUG_INF_CHECK
           bool dbgInfo = false;
-          INTREPID2_TEST_FOR_DEBUG_ABORT( val == 0, dbgInfo,
-                                          ">>> ERROR (Matrix): Inverse of a singular matrix is undefined!");
+          INTREPID2_TEST_FOR_DEBUG_ABORT( getFunctorRank( mat ) != 2, dbgInfo,
+                                          ">>> ERROR (RealSpaceTools::det): Rank of matrix argument must be 2!");
+          INTREPID2_TEST_FOR_DEBUG_ABORT( mat.extent(0) != mat.extent(1), dbgInfo,
+                                          ">>> ERROR (RealSpaceTools::det): Matrix is not square!");
+          INTREPID2_TEST_FOR_DEBUG_ABORT( mat.extent(0) < 1 || mat.extent(0) > 3, dbgInfo,
+                                          ">>> ERROR (RealSpaceTools::det): Spatial dimension must be 1, 2, or 3!");
 #ifdef INTREPID2_TEST_FOR_DEBUG_ABORT_OVERRIDE_TO_CONTINUE
           if (dbgInfo) return;
 #endif
-#endif
         }
 #endif
+        using elem_ref_t = typename std::conditional<
+          std::is_arithmetic<value_type>::value,
+          value_type,
+          decltype(mat(0,0))>::type;
         if constexpr (D==1)
         {
-          inv(0,0) = value_type(1)/mat(0,0);
+          const elem_ref_t val = mat(0,0);
+#ifdef HAVE_INTREPID2_DEBUG
+#ifdef HAVE_INTREPID2_DEBUG_INF_CHECK
+          {
+            bool dbgInfo = false;
+            INTREPID2_TEST_FOR_DEBUG_ABORT( val == 0, dbgInfo,
+                                            ">>> ERROR (Matrix): Inverse of a singular matrix is undefined!");
+#ifdef INTREPID2_TEST_FOR_DEBUG_ABORT_OVERRIDE_TO_CONTINUE
+            if (dbgInfo) return;
+#endif
+          }
+#endif
+#endif
+          inv(0,0) = value_type(1)/val;
         }
         else if constexpr (D==2)
         {
-          inv(0,0) =   mat(1,1)/val;
-          inv(1,1) =   mat(0,0)/val;
+          const elem_ref_t m00 = mat(0,0), m01 = mat(0,1);
+          const elem_ref_t m10 = mat(1,0), m11 = mat(1,1);
+          const value_type val = m00*m11 - m01*m10;
+#ifdef HAVE_INTREPID2_DEBUG
+#ifdef HAVE_INTREPID2_DEBUG_INF_CHECK
+          {
+            bool dbgInfo = false;
+            INTREPID2_TEST_FOR_DEBUG_ABORT( val == 0, dbgInfo,
+                                            ">>> ERROR (Matrix): Inverse of a singular matrix is undefined!");
+#ifdef INTREPID2_TEST_FOR_DEBUG_ABORT_OVERRIDE_TO_CONTINUE
+            if (dbgInfo) return;
+#endif
+          }
+#endif
+#endif
+          const value_type inv_val = value_type(1)/val;
+          inv(0,0) =   m11*inv_val;
+          inv(1,1) =   m00*inv_val;
 
-          inv(1,0) = - mat(1,0)/val;
-          inv(0,1) = - mat(0,1)/val;
+          inv(1,0) = - m10*inv_val;
+          inv(0,1) = - m01*inv_val;
         }
         else if constexpr (D==3)
         {
-          value_type val0, val1, val2;
+          const elem_ref_t m00 = mat(0,0), m01 = mat(0,1), m02 = mat(0,2);
+          const elem_ref_t m10 = mat(1,0), m11 = mat(1,1), m12 = mat(1,2);
+          const elem_ref_t m20 = mat(2,0), m21 = mat(2,1), m22 = mat(2,2);
 
-          val0 =   mat(1,1)*mat(2,2) - mat(2,1)*mat(1,2);
-          val1 = - mat(1,0)*mat(2,2) + mat(2,0)*mat(1,2);
-          val2 =   mat(1,0)*mat(2,1) - mat(2,0)*mat(1,1);
+          const value_type c00 = m11*m22 - m21*m12;
+          const value_type c10 = m20*m12 - m10*m22;
+          const value_type c20 = m10*m21 - m20*m11;
 
-          inv(0,0) = val0/val;
-          inv(1,0) = val1/val;
-          inv(2,0) = val2/val;
+          const value_type val = m00*c00 + m01*c10 + m02*c20;
+#ifdef HAVE_INTREPID2_DEBUG
+#ifdef HAVE_INTREPID2_DEBUG_INF_CHECK
+          {
+            bool dbgInfo = false;
+            INTREPID2_TEST_FOR_DEBUG_ABORT( val == 0, dbgInfo,
+                                            ">>> ERROR (Matrix): Inverse of a singular matrix is undefined!");
+#ifdef INTREPID2_TEST_FOR_DEBUG_ABORT_OVERRIDE_TO_CONTINUE
+            if (dbgInfo) return;
+#endif
+          }
+#endif
+#endif
+          const value_type inv_val = value_type(1)/val;
 
-          val0 =   mat(2,1)*mat(0,2) - mat(0,1)*mat(2,2);
-          val1 =   mat(0,0)*mat(2,2) - mat(2,0)*mat(0,2);
-          val2 = - mat(0,0)*mat(2,1) + mat(2,0)*mat(0,1);
+          inv(0,0) = c00*inv_val;
+          inv(1,0) = c10*inv_val;
+          inv(2,0) = c20*inv_val;
 
-          inv(0,1) = val0/val;
-          inv(1,1) = val1/val;
-          inv(2,1) = val2/val;
+          inv(0,1) = (m21*m02 - m01*m22)*inv_val;
+          inv(1,1) = (m00*m22 - m20*m02)*inv_val;
+          inv(2,1) = (m20*m01 - m00*m21)*inv_val;
 
-          val0 =   mat(0,1)*mat(1,2) - mat(1,1)*mat(0,2);
-          val1 = - mat(0,0)*mat(1,2) + mat(1,0)*mat(0,2);
-          val2 =   mat(0,0)*mat(1,1) - mat(1,0)*mat(0,1);
-
-          inv(0,2) = val0/val;
-          inv(1,2) = val1/val;
-          inv(2,2) = val2/val;
+          inv(0,2) = (m01*m12 - m11*m02)*inv_val;
+          inv(1,2) = (m10*m02 - m00*m12)*inv_val;
+          inv(2,2) = (m00*m11 - m10*m01)*inv_val;
         }
         static_assert((D >= 1) && (D <= 3));
       }
@@ -816,7 +861,7 @@ namespace Intrepid2 {
       \brief Functor to compute determinant see Intrepid2::RealSpaceTools for more
     */ 
     template<typename detArrayViewType,
-             typename inMatViewType, int rank>
+             typename inMatViewType, int rank, int D = 0>
     struct F_det {
       detArrayViewType _detArray;
       inMatViewType    _inMats;
@@ -834,7 +879,10 @@ namespace Intrepid2 {
       enable_if_t<M==1 && supports_rank_3<inMatViewType>::value >
       operator()(const ordinal_type pt) const {
         const auto mat = Kokkos::subview(_inMats, pt, Kokkos::ALL(), Kokkos::ALL());
-        _detArray(pt) = RealSpaceTools<>::Serial::det(mat);
+        if constexpr (D >= 1 && D <= 3)
+          _detArray(pt) = RealSpaceTools<>::Serial::det<D>(mat);
+        else
+          _detArray(pt) = RealSpaceTools<>::Serial::det(mat);
       }
       
       template<int M=rank>
@@ -850,7 +898,10 @@ namespace Intrepid2 {
       operator()(const ordinal_type cl,
                  const ordinal_type pt) const {
         const auto mat = Kokkos::subview(_inMats, cl, pt, Kokkos::ALL(), Kokkos::ALL());
-        _detArray(cl, pt) = RealSpaceTools<>::Serial::det(mat);
+        if constexpr (D >= 1 && D <= 3)
+          _detArray(cl, pt) = RealSpaceTools<>::Serial::det<D>(mat);
+        else
+          _detArray(cl, pt) = RealSpaceTools<>::Serial::det(mat);
       }
       
       template<int M=rank>
@@ -898,19 +949,29 @@ det( DeterminantArrayViewType detArray, const MatrixViewType inMats );
     
     switch (detArrayRank) {
     case 1: { // output P and input P,D,D
-      using FunctorType = FunctorRealSpaceTools::F_det<DeterminantArrayViewType,MatrixViewType,1>;
       using range_policy_type = Kokkos::RangePolicy<ExecSpaceType,Kokkos::Schedule<Kokkos::Static> >;
       range_policy_type policy(0, detArray.extent(0));
-      Kokkos::parallel_for( policy, FunctorType(detArray, inMats) );
+      const auto dim = inMats.extent(1);
+      switch (dim) {
+      case 1: Kokkos::parallel_for( policy, FunctorRealSpaceTools::F_det<DeterminantArrayViewType,MatrixViewType,1,1>(detArray, inMats) ); break;
+      case 2: Kokkos::parallel_for( policy, FunctorRealSpaceTools::F_det<DeterminantArrayViewType,MatrixViewType,1,2>(detArray, inMats) ); break;
+      case 3: Kokkos::parallel_for( policy, FunctorRealSpaceTools::F_det<DeterminantArrayViewType,MatrixViewType,1,3>(detArray, inMats) ); break;
+      default: Kokkos::parallel_for( policy, FunctorRealSpaceTools::F_det<DeterminantArrayViewType,MatrixViewType,1,0>(detArray, inMats) ); break;
+      }
       break;
     }
     case 2: { // output C,P and input C,P,D,D
-      using FunctorType = FunctorRealSpaceTools::F_det<DeterminantArrayViewType,MatrixViewType,2>;
       using range_policy_type = Kokkos::MDRangePolicy
         < ExecSpaceType, Kokkos::Rank<2>, Kokkos::IndexType<ordinal_type> >;
       range_policy_type policy( { 0, 0 },
                                 { detArray.extent(0), detArray.extent(1) } );
-      Kokkos::parallel_for( policy, FunctorType(detArray, inMats) );
+      const auto dim = inMats.extent(2);
+      switch (dim) {
+      case 1: Kokkos::parallel_for( policy, FunctorRealSpaceTools::F_det<DeterminantArrayViewType,MatrixViewType,2,1>(detArray, inMats) ); break;
+      case 2: Kokkos::parallel_for( policy, FunctorRealSpaceTools::F_det<DeterminantArrayViewType,MatrixViewType,2,2>(detArray, inMats) ); break;
+      case 3: Kokkos::parallel_for( policy, FunctorRealSpaceTools::F_det<DeterminantArrayViewType,MatrixViewType,2,3>(detArray, inMats) ); break;
+      default: Kokkos::parallel_for( policy, FunctorRealSpaceTools::F_det<DeterminantArrayViewType,MatrixViewType,2,0>(detArray, inMats) ); break;
+      }
       break;
     }
     default: {
