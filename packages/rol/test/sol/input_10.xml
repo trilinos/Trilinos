@@ -3,11 +3,12 @@
   <ParameterList name="General">
     <!-- ===========  BOUND CONSTRAINED CRITICALITY MEASURE  =========== -->
     <Parameter name="Projected Gradient Criticality Measure" type="bool" value="false" />
+    <Parameter name="Output Level" type="int" value="1" />
   </ParameterList>
 
   <!-- ===========  STEP SUBLIST  =========== -->
   <ParameterList name="Step">
-    <Parameter name="Type" type="string" value="Moreau-Yosida Penalty" />
+    <Parameter name="Type" type="string" value="Moreau-Yosida" />
 
     <!-- ===========  COMPOSITE STEP  =========== -->
     <ParameterList name="Composite Step">
@@ -32,6 +33,7 @@
 
       <!-- ===========  SUBPROBLEM SOLVER  =========== -->
       <ParameterList name="Subproblem">
+        <Parameter name="Step Type"                     type="string" value="Composite Step" />
         <Parameter name="Optimality Tolerance"          type="double" value="1e-12" />
         <Parameter name="Feasibility Tolerance"         type="double" value="1e-12" />
         <Parameter name="Print History"                 type="bool"   value="false" />
@@ -62,7 +64,7 @@
     <!-- ===========  TRUST REGION  =========== -->
     <ParameterList name="Trust Region">
       <Parameter name="Subproblem Solver"                    type="string" value="Truncated CG" />
-      <Parameter name="Subproblem Model"                     type="string" value="Kelley-Sachs" />
+      <Parameter name="Subproblem Model"                     type="string" value="Lin-More"     />
       <Parameter name="Initial Radius"                       type="double" value="1.0"          />
       <Parameter name="Maximum Radius"                       type="double" value="5.e3"         />
       <Parameter name="Step Acceptance Threshold"            type="double" value="0.05"         />

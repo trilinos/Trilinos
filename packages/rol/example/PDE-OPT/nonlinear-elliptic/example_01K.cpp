@@ -22,8 +22,7 @@
 #include <algorithm>
 
 #include "ROL_TpetraMultiVector.hpp"
-#include "ROL_Algorithm.hpp"
-#include "ROL_TrustRegionStep.hpp"
+#include "ROL_TypeB_LinMoreAlgorithm.hpp"
 #include "ROL_StatusTest.hpp"
 #include "ROL_Reduced_Objective_SimOpt.hpp"
 #include "ROL_TpetraBoundConstraint.hpp"
@@ -116,10 +115,8 @@ int main(int argc, char *argv[]) {
     con->checkInverseJacobian_1(*up,*up,*up,*zp,true,*outStream);
     con->checkInverseAdjointJacobian_1(*up,*up,*up,*zp,true,*outStream);
 
-    auto step = ROL::makePtr<ROL::TrustRegionStep<RealT>>(*parlist);
-    auto status = ROL::makePtr<ROL::StatusTest<RealT>>(*parlist);
-    ROL::Algorithm<RealT> algo(step,status,false);
-    algo.run(*zp,*robj,*bnd,true,*outStream);
+    ROL::TypeB::LinMoreAlgorithm<RealT> algo(*parlist);
+    algo.run(*zp,*robj,*bnd,*outStream);
 
     // Output.
     assembler->printMeshData(*outStream);

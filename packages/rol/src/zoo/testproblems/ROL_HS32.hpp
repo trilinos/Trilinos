@@ -199,7 +199,7 @@ public:
     return makePtr<Objective_HS32<Real>>();
   }
 
-  Ptr<Constraint<Real> > getEqualityConstraint( void ) const {
+  Ptr<Constraint<Real> > getLinearEqualityConstraint( void ) const {
     return makePtr<EqualityConstraint_HS32<Real>>();
   }
 
@@ -238,7 +238,7 @@ public:
     return makePtr<StdVector<Real>>(xp);
   }
 
-  Ptr<Vector<Real> > getEqualityMultiplier( void ) const {
+  Ptr<Vector<Real> > getLinearEqualityMultiplier( void ) const {
     Ptr<std::vector<Real> > lp = makePtr<std::vector<Real>>(1,0.0);
     return makePtr<StdVector<Real>>(lp);
   }
@@ -248,7 +248,7 @@ public:
     return makePtr<StdVector<Real>>(lp);
   }
 
-  Ptr<BoundConstraint<Real>> getSlackBoundConstraint(void) const {
+  Ptr<BoundConstraint<Real>> getInequalityBoundConstraint(void) const {
     // Lower bound is zero  
     Ptr<std::vector<Real> > lp = makePtr<std::vector<Real>>(1,0.0);
     

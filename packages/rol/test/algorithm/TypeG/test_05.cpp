@@ -41,11 +41,11 @@ int main(int argc, char *argv[]) {
     ROL::Ptr<ROL::Objective<RealT>>       obj   = HS32.getObjective();
     ROL::Ptr<ROL::Vector<RealT>>          x     = HS32.getInitialGuess();
     ROL::Ptr<ROL::BoundConstraint<RealT>> bnd   = HS32.getBoundConstraint();
-    ROL::Ptr<ROL::Constraint<RealT>>      econ  = HS32.getEqualityConstraint();
-    ROL::Ptr<ROL::Vector<RealT>>          emul  = HS32.getEqualityMultiplier();
+    ROL::Ptr<ROL::Constraint<RealT>>      econ  = HS32.getLinearEqualityConstraint();
+    ROL::Ptr<ROL::Vector<RealT>>          emul  = HS32.getLinearEqualityMultiplier();
     ROL::Ptr<ROL::Constraint<RealT>>      icon  = HS32.getInequalityConstraint();
     ROL::Ptr<ROL::Vector<RealT>>          imul  = HS32.getInequalityMultiplier();
-    ROL::Ptr<ROL::BoundConstraint<RealT>> ibnd  = HS32.getSlackBoundConstraint();
+    ROL::Ptr<ROL::BoundConstraint<RealT>> ibnd  = HS32.getInequalityBoundConstraint();
 
     ROL::Ptr<ROL::Problem<RealT>> problem = ROL::makePtr<ROL::Problem<RealT>>(obj,x);
 

@@ -29,11 +29,8 @@
            \f]
 */
 
-#include "ROL_Algorithm.hpp"
-#include "ROL_TrustRegionStep.hpp"
-#include "ROL_CompositeStep.hpp"
-#include "ROL_StatusTest.hpp"
-#include "ROL_ConstraintStatusTest.hpp"
+#include "ROL_TypeU_TrustRegionAlgorithm.hpp"
+#include "ROL_TypeE_CompositeStepAlgorithm.hpp"
 #include "ROL_Types.hpp"
 
 #include "ROL_StdVector.hpp"
@@ -1028,26 +1025,22 @@ int main(int argc, char *argv[]) {
     parlist->sublist("Status Test").set("Iteration Limit",100);
 
     // Define algorithm.
-    ROL::Ptr<ROL::Step<RealT>>       step   = ROL::makePtr<ROL::TrustRegionStep<RealT>>(*parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>> status = ROL::makePtr<ROL::StatusTest<RealT>>(*parlist);
-    ROL::Ptr<ROL::Algorithm<RealT>>  algo   = ROL::makePtr<ROL::Algorithm<RealT>>(step,status,false);
+    const auto algo_tr = ROL::makePtr<ROL::TypeU::TrustRegionAlgorithm<RealT>>(*parlist);
 
     // Run algorithm.
     xz.zero();
     std::clock_t timer_tr = std::clock();
-    algo->run(xz, robj, true, *outStream);
+    algo_tr->run(xz, robj, *outStream);
     *outStream << "Trust-Region Newton required " << (std::clock()-timer_tr)/(RealT)CLOCKS_PER_SEC 
                << " seconds.\n";
 
     // Composite step.
     parlist->sublist("Status Test").set("Constraint Tolerance",1.e-10);
     // Set algorithm.
-    step   = ROL::makePtr<ROL::CompositeStep<RealT>>(*parlist);
-    status = ROL::makePtr<ROL::ConstraintStatusTest<RealT>>(*parlist);
-    algo   = ROL::makePtr<ROL::Algorithm<RealT>>(step,status,false);
+    const auto algo_cs = ROL::makePtr<ROL::TypeE::CompositeStepAlgorithm<RealT>>(*parlist);
     x.zero();
     std::clock_t timer_cs = std::clock();
-    algo->run(x, g, l, c, obj, con, true, *outStream);
+    algo_cs->run(x, g, obj, con, l, c, *outStream);
     *outStream << "Composite Step required " << (std::clock()-timer_cs)/(RealT)CLOCKS_PER_SEC 
                << " seconds.\n";
   }

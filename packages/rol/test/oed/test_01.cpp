@@ -159,7 +159,6 @@ int main(int argc, char *argv[]) {
     // Build greedy algorithm
     auto cost = factory->createDesignVector();
     cost->setScalar(static_cast<RealT>(1));
-    RealT budget = parlist->sublist("Problem").get("Budget",5.0);
     if (parlist->sublist("Problem").get("Use Nonuniform Cost",false)) {
       const auto& cdata = ROL::staticPtrCast<ROL::ProbabilityVector<RealT>>(cost)->getVector();
       for (int i=sampler->start(); i<sampler->numMySamples(); ++i)

@@ -155,7 +155,7 @@ GET_PROPERTY( BLAS_DIR             GLOBAL PROPERTY BLAS_DIR  )
 # ROL's components are all their directories with headers.
 SET(ROL_SRC_DIR "${${PACKAGE_NAME}_SOURCE_DIR}/src")
 get_header_dirs(ROL_SRC_SUBDIRS ${ROL_SRC_DIR}
-  algorithm elementwise function sol status step utils vector zoo)
+  algorithm elementwise function krylov sol status secant utils vector zoo)
 get_header_dirs(ROL_OED_SUBDIRS ${ROL_SRC_DIR} oed)
 
 SET(ROL_all_include_dirs

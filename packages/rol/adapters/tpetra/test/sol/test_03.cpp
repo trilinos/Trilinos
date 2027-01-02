@@ -111,12 +111,8 @@ int main(int argc, char* argv[]) {
     pObj->checkHessVec(x1,d,true,*outStream);
     obj->checkGradient(x1,d,true,*outStream);
     obj->checkHessVec(x1,d,true,*outStream);
-    ROL::Ptr<ROL::Step<RealT>>
-      steprs = ROL::makePtr<ROL::TrustRegionStep<RealT>>(*parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>>
-      statusrs = ROL::makePtr<ROL::StatusTest<RealT>>(*parlist);
-    ROL::Algorithm<RealT> algors(steprs,statusrs,false);
-    algors.run(z, *obj, true, *outStream);
+    ROL::TypeU::TrustRegionAlgorithm<RealT> algors(*parlist);
+    algors.run(z, *obj, *outStream);
     /**********************************************************************************************/
     /****************** CONSTRUCT SIMULATED CONSTRAINT AND VECTORS ********************************/
     /**********************************************************************************************/
@@ -205,13 +201,9 @@ int main(int argc, char* argv[]) {
     *outStream << std::endl << "TESTING SimulatedObjective" << std::endl;
     simobj.checkGradient(x, v, true, *outStream);
     simobj.checkHessVec(x, v, true, *outStream);
-    ROL::Ptr<ROL::Step<RealT>>
-      step = ROL::makePtr<ROL::CompositeStep<RealT>>(*parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>>
-      status = ROL::makePtr<ROL::ConstraintStatusTest<RealT>>(*parlist);
-    ROL::Algorithm<RealT> algo(step,status,false);
+    ROL::TypeE::CompositeStepAlgorithm<RealT> algo(*parlist);
     vu->zero();
-    algo.run(x, *vu, simobj, simcon, true, *outStream);
+    algo.run(x, simobj, simcon, *vu, *outStream);
 
     // Output control to file.
     if (Teuchos::rank<int>(*comm)==0) {

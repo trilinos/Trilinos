@@ -7,6 +7,9 @@
   <Parameter name="Exhaust Velocity"  type="double"  value="1000.0" />
   <Parameter name="Mass Penalty"      type="double"  value="100"   />
 
+  <ParameterList name="General">
+    <Parameter name="Output Level" type="int" value="1" />
+  </ParameterList> 
 
   <!-- ===========  STEP SUBLIST  =========== -->
   <ParameterList name="Step">

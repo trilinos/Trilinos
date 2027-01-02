@@ -5,7 +5,7 @@ ADD_SUBDIRECTORY(TypeG)
 ADD_SUBDIRECTORY(TypeP)
 
 ROL_ADD_EXECUTABLE_AND_TEST(
-  OptimizationSolverStatusTestInput
+  SolverStatusTestInput
   SOURCES test_01.cpp
   ARGS PrintItAll
   NUM_MPI_PROCS 1

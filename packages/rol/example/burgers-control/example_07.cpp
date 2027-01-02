@@ -12,7 +12,8 @@
            full-space methods.
 */
 
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_StochasticProblem.hpp"
+#include "ROL_Solver.hpp"
 #include "ROL_Reduced_Objective_SimOpt.hpp"
 #include "ROL_MonteCarloGenerator.hpp"
 #include "ROL_ParameterList.hpp"
@@ -144,17 +145,18 @@ int main(int argc, char *argv[]) {
     /*************************************************************************/
     RealT order = 2.0, threshold = -0.85*(1.0-x);
     ROL::Ptr<ROL::ParameterList> bpoelist = ROL::makePtr<ROL::ParameterList>();
-    bpoelist->sublist("SOL").set("Store Sampled Value and Gradient",true);
-    bpoelist->sublist("SOL").set("Type","Probability");
-    bpoelist->sublist("SOL").sublist("Probability").set("Name","bPOE");
-    bpoelist->sublist("SOL").sublist("Probability").sublist("bPOE").set("Threshold",threshold);
-    bpoelist->sublist("SOL").sublist("Probability").sublist("bPOE").set("Moment Order",order);
-    ROL::OptimizationProblem<RealT> problem(robj,zp,bnd);
-    problem.setStochasticObjective(*bpoelist,sampler);
+    bpoelist->sublist("SOL").sublist("Objective").set("Store Sampled Value and Gradient",true);
+    bpoelist->sublist("SOL").sublist("Objective").set("Type","Probability");
+    bpoelist->sublist("SOL").sublist("Objective").sublist("Probability").set("Name","bPOE");
+    bpoelist->sublist("SOL").sublist("Objective").sublist("Probability").sublist("bPOE").set("Threshold",threshold);
+    bpoelist->sublist("SOL").sublist("Objective").sublist("Probability").sublist("bPOE").set("Moment Order",order);
+    const auto problem = ROL::makePtr<ROL::StochasticProblem<RealT>>(robj,zp);
+    problem->addBoundConstraint(bnd);
+    problem->makeObjectiveStochastic(*bpoelist,sampler);
     // CHECK OBJECTIVE DERIVATIVES
     bool derivcheck = false;
     if (derivcheck) {
-      problem.check(*outStream0);
+      problem->check(true,*outStream0);
     }
     /*************************************************************************/
     /************* RUN OPTIMIZATION ******************************************/
@@ -163,7 +165,7 @@ int main(int argc, char *argv[]) {
     std::string filename = "input.xml";
     auto parlist = ROL::getParametersFromXmlFile( filename );
     // RUN OPTIMIZATION
-    ROL::OptimizationSolver<RealT> solver(problem,*parlist);
+    ROL::Solver<RealT> solver(problem,*parlist);
     solver.solve(*outStream);
     /*************************************************************************/
     /************* PRINT CONTROL AND STATE TO SCREEN *************************/
@@ -179,7 +181,7 @@ int main(int argc, char *argv[]) {
       }
       ofs.close();
     }
-    *outStream0 << "Scalar Parameter: " << problem.getSolutionStatistic() << "\n\n";
+    *outStream0 << "Scalar Parameter: " << problem->getSolutionStatistic() << "\n\n";
   }
   catch (std::logic_error& err) {
     *outStream << err.what() << "\n";

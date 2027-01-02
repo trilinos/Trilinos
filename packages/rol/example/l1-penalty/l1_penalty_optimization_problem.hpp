@@ -13,7 +13,7 @@
 
 #include "ROL_Bounds.hpp"
 #include "ROL_BoundConstraint_Partitioned.hpp"
-#include "ROL_OptimizationProblem.hpp"
+#include "ROL_Problem.hpp"
 #include "l1_penalty_objective.hpp"
 #include "l1_penalty_constraint.hpp"
 #include "identity_constraint.hpp"
@@ -21,7 +21,7 @@
 namespace ROL {
 
 template<typename Real>
-Ptr<OptimizationProblem<Real>>
+Ptr<Problem<Real>>
 make_l1_penalty_problem( const Ptr<Objective<Real>>&  obj,
                          const Ptr<Vector<Real>>&     x,
                          const Ptr<Constraint<Real>>& con,
@@ -53,11 +53,14 @@ make_l1_penalty_problem( const Ptr<Objective<Real>>&  obj,
   auto lp_obj = makePtr<L1PenaltyObjective<Real>>(obj,*emul,gamma);
   auto lp_con = makePtr<L1PenaltyConstraint<Real>>(con);
 
-  return makePtr<OptimizationProblem<Real>>(lp_obj,xp,bnd,lp_con,emul);
+  auto problem = makePtr<Problem<Real>>(lp_obj,xp);
+  problem->addBoundConstraint(bnd);
+  problem->addConstraint("L1 Penalty Constraint",lp_con,emul);
+  return problem;
 }
 
 template<typename Real>
-Ptr<OptimizationProblem<Real>>
+Ptr<Problem<Real>>
 make_l1_penalty_problem( const Ptr<Objective<Real>>& obj,
                          const Ptr<Vector<Real>>&    x,
                                Real                  gamma ) {

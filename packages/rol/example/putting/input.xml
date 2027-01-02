@@ -31,6 +31,7 @@
   <!-- ===========  BEGIN GENERAL INPUT PARAMETER SUBLIST  =========== -->
   <ParameterList name="General">
     <Parameter name="Scale for Epsilon Active Sets"          type="double" value="1.0"   />
+    <Parameter name="Output Level" type="int" value="1" />
     <!-- ===========  BOUND CONSTRAINED CRITICALITY MEASURE  =========== -->
     <Parameter name="Projected Gradient Criticality Measure" type="bool" value="false" />
     <!-- ===========  SECANT INPUTS  =========== -->

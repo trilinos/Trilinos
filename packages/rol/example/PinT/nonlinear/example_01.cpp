@@ -26,7 +26,7 @@
 #include "ROL_Stream.hpp"
 #include "ROL_ParameterList.hpp"
 #include "ROL_ReducedDynamicObjective.hpp"
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_Solver.hpp"
 #include "ROL_Bounds.hpp"
 #include "ROL_DynamicConstraintCheck.hpp"
 #include "ROL_DynamicObjectiveCheck.hpp"
@@ -104,9 +104,8 @@ int main(int argc, char *argv[]) {
     // Set up optimization problem
     ROL::Ptr<ROL::ParameterList> pl_rol = ROL::getParametersFromXmlFile("input_rol.xml");
     z->zero();
-    //ROL::OptimizationProblem<RealT> problem(obj,z,z_bnd);
-    ROL::OptimizationProblem<RealT> problem(obj,z);
-    ROL::OptimizationSolver<RealT> solver(problem,*pl_rol);
+    const auto problem = ROL::makePtr<ROL::Problem<RealT>>(obj,z);
+    ROL::Solver<RealT> solver(problem,*pl_rol);
     solver.solve(*outStream);
   }
   catch (std::logic_error& err) {

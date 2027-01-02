@@ -15,9 +15,7 @@
 #define USE_HESSVEC 1
 
 #include "ROL_Rosenbrock.hpp"
-#include "ROL_Algorithm.hpp"
-#include "ROL_LineSearchStep.hpp"
-#include "ROL_StatusTest.hpp"
+#include "ROL_TypeU_LineSearchAlgorithm.hpp"
 #include "ROL_Stream.hpp"
 #include "ROL_GlobalMPISession.hpp"
 
@@ -55,11 +53,7 @@ int main(int argc, char *argv[]) {
     parlist.sublist("Status Test").set("Iteration Limit",100);
 
     // Define algorithm.
-    ROL::Ptr<ROL::Step<RealT>>
-      step = ROL::makePtr<ROL::LineSearchStep<RealT>>(parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>>
-      status = ROL::makePtr<ROL::StatusTest<RealT>>(parlist);
-    ROL::Algorithm<RealT> algo(step,status,false);
+    ROL::TypeU::LineSearchAlgorithm<RealT> algo(parlist);
 
     // Iteration Vector
     ROL::Ptr<std::vector<RealT> > x_ptr = ROL::makePtr<std::vector<RealT>>(dim, 0.0);
@@ -71,7 +65,7 @@ int main(int argc, char *argv[]) {
     ROL::StdVector<RealT> x(x_ptr);
 
     // Run Algorithm
-    algo.run(x, obj, true, *outStream);
+    algo.run(x, obj, *outStream);
 
     // Get True Solution
     ROL::Ptr<std::vector<RealT> > xtrue_ptr = ROL::makePtr<std::vector<RealT>>(dim, 1.0);

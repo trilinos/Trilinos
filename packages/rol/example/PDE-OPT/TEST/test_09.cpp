@@ -12,7 +12,6 @@
            Mesh type: INTERVAL with LINE CELLS and HGRAD SPACE.
 */
 
-#include "ROL_Algorithm.hpp"
 #include "ROL_BoundConstraint_SimOpt.hpp"
 #include "ROL_Vector_SimOpt.hpp"
 

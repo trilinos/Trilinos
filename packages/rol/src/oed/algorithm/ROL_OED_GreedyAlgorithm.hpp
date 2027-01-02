@@ -10,7 +10,11 @@
 #ifndef ROL_OED_GREEDYALGORITHM_HPP
 #define ROL_OED_GREEDYALGORITHM_HPP
 
+#include <cmath>
 #include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
 #include "ROL_Ptr.hpp"
 #include "ROL_ParameterList.hpp"
@@ -56,6 +60,13 @@ public:
   }
   virtual Real value(const Vector<Real>& x) const = 0;
   virtual Real computeIncrement(const Vector<Real>& x, unsigned ind) const = 0;
+  // Magnitude of the change in value() from adding (or, with deletion, removing) experiment ind,
+  // with the sign convention of computeIncrement. Unlike computeIncrement, it can be summed across
+  // objectives. The default suits criteria whose computeIncrement already is that change (A, C, E,
+  // and I); D overrides it.
+  virtual Real computeValueIncrement(const Vector<Real>& x, unsigned ind) const {
+    return computeIncrement(x,ind);
+  }
   virtual std::string getName() const { return "Undefined"; }
 
 protected:
@@ -216,6 +227,11 @@ public:
     for (unsigned i=0u; i<nobs; ++i)
       inc *= XY_(i,i)*XY_(i,i);
     return -scal*(one-inc);
+  }
+  // computeIncrement is a determinant ratio minus one; the change in value() is its logarithm.
+  Real computeValueIncrement(const Vector<Real>& x, unsigned ind) const override final {
+    const Real inc = computeIncrement(x,ind);
+    return GreedyObjective<Real>::useDeletion ? -std::log1p(-inc) : std::log1p(inc);
   }
   std::string getName() const override final { return "D-Optimality"; }
 private:
@@ -424,6 +440,72 @@ private:
   using GreedyObjective<Real>::blas;
   using GreedyObjective<Real>::nobs;
   using GreedyObjective<Real>::obs;
+};
+
+// Risk-neutral combination of greedy objectives, one per parameter sample (e.g., each linearized
+// at a different theta), sharing the same candidate experiments:
+//   value(x) = sum_k w_k value_k(x).
+// For D-optimality this is the pseudo-Bayesian criterion -sum_k w_k log det M_k(x).
+// The increment is the change in value() (for D, the log of each determinant ratio), so the greedy
+// step ranks candidates by the gain in value() per unit cost. GreedyObjectiveD instead returns the
+// determinant ratio minus one; the two rank candidates the same for uniform costs, but with
+// nonuniform costs a single sample with weight 1 can select a different design than
+// GreedyObjectiveD.
+// GreedyAlgorithmRiskNeutral{A,C,D,E,I} build this objective from one model, parameter, and
+// moment operator per sample.
+template<typename Real>
+struct GreedyObjectiveRiskNeutral : public GreedyObjective<Real> {
+public:
+  GreedyObjectiveRiskNeutral(const std::vector<Ptr<GreedyObjective<Real>>>& objs,
+                             const std::vector<Real>& weights)
+    : GreedyObjectiveRiskNeutral(checkedFirst(objs,weights),objs,weights) {}
+  void update(const Vector<Real>& x, int iter=-1) override {
+    for (const auto& obj : objs_) obj->update(x,iter);
+  }
+  Real value(const Vector<Real>& x) const override {
+    Real val(0);
+    for (unsigned k=0u; k<objs_.size(); ++k) val += weights_[k]*objs_[k]->value(x);
+    return val;
+  }
+  Real computeIncrement(const Vector<Real>& x, unsigned ind) const override {
+    return computeValueIncrement(x,ind);
+  }
+  Real computeValueIncrement(const Vector<Real>& x, unsigned ind) const override {
+    Real inc(0);
+    for (unsigned k=0u; k<objs_.size(); ++k) inc += weights_[k]*objs_[k]->computeValueIncrement(x,ind);
+    return inc;
+  }
+  std::string getName() const override {
+    return "Risk-Neutral " + objs_[0]->getName() + " (" + std::to_string(objs_.size()) + " samples)";
+  }
+private:
+  const std::vector<Ptr<GreedyObjective<Real>>> objs_;
+  const std::vector<Real> weights_;
+
+  // The inputs are validated (checkedFirst) before the base class reads the first objective.
+  GreedyObjectiveRiskNeutral(const Ptr<GreedyObjective<Real>>& first,
+                             const std::vector<Ptr<GreedyObjective<Real>>>& objs,
+                             const std::vector<Real>& weights)
+    : GreedyObjective<Real>(first->cov,first->useDeletion), objs_(objs), weights_(weights) {
+    for (const auto& obj : objs_)
+      ROL_TEST_FOR_EXCEPTION(obj->useDeletion!=first->useDeletion,std::invalid_argument,
+        ">>> ROL::OED::GreedyObjectiveRiskNeutral: all objectives must use the same algorithm (addition or deletion)!");
+  }
+
+  static const Ptr<GreedyObjective<Real>>& checkedFirst(const std::vector<Ptr<GreedyObjective<Real>>>& objs,
+                                                         const std::vector<Real>& weights) {
+    ROL_TEST_FOR_EXCEPTION(objs.empty(),std::invalid_argument,
+      ">>> ROL::OED::GreedyObjectiveRiskNeutral: no objectives!");
+    ROL_TEST_FOR_EXCEPTION(objs.size()!=weights.size(),std::invalid_argument,
+      ">>> ROL::OED::GreedyObjectiveRiskNeutral: number of objectives and weights differ!");
+    for (const auto& w : weights)
+      ROL_TEST_FOR_EXCEPTION(!(w>static_cast<Real>(0)),std::invalid_argument,
+        ">>> ROL::OED::GreedyObjectiveRiskNeutral: weights must be positive!");
+    for (const auto& obj : objs)
+      ROL_TEST_FOR_EXCEPTION(obj==nullPtr,std::invalid_argument,
+        ">>> ROL::OED::GreedyObjectiveRiskNeutral: null objective!");
+    return objs[0];
+  }
 };
 
 // General Greedy Algorithm Implementation
@@ -1152,6 +1234,193 @@ Ptr<Vector<Real>> GreedyAlgorithmI(const Ptr<Objective<Real>>& model,
                                          ParameterList& list,
                                          std::ostream& os=std::cout) {
   return GreedyAlgorithmI<Real>(model,sampler,theta,cov,model,sampler,cvec,budget,list,os);
+}
+
+// Risk-neutral greedy algorithm: maximizes sum_k w_k (-value_k) for objectives that share the
+// candidate experiments (the design vector cvec).
+template<typename Real, typename IdType=unsigned>
+Ptr<Vector<Real>> GreedyAlgorithmRiskNeutral(const std::vector<Ptr<GreedyObjective<Real>>>& objs,
+                                             const std::vector<Real>& weights,
+                                             const Ptr<const Vector<Real>>& cvec,
+                                                   Real budget,
+                                                   ParameterList& list,
+                                             const Ptr<const std::vector<IdType>>& globalIds,
+                                                   std::ostream& os=std::cout) {
+  auto obj = makePtr<GreedyObjectiveRiskNeutral<Real>>(objs,weights);
+  return GreedyAlgorithm<Real,IdType>(obj,cvec,budget,list,globalIds,os);
+}
+
+// Shared setup for the GreedyAlgorithmRiskNeutral{A,C,D,E,I} functions below: checks the sizes,
+// generates the factors of each sample's moment operator, builds one objective per sample with
+// makeObjective(k,useDeletion), and runs the risk-neutral greedy algorithm.
+template<typename Real, typename IdType, typename MakeObjective>
+Ptr<Vector<Real>> GreedyAlgorithmRiskNeutralSamples(const std::string& type,
+                                                    const std::vector<Ptr<Constraint<Real>>>& models,
+                                                    const std::vector<Ptr<Vector<Real>>>& obs,
+                                                    const Ptr<SampleGenerator<Real>>& sampler,
+                                                    const std::vector<Ptr<Vector<Real>>>& thetas,
+                                                    const std::vector<Ptr<MomentOperator<Real>>>& covs,
+                                                    const std::vector<Real>& weights,
+                                                    const MakeObjective& makeObjective,
+                                                    const Ptr<Vector<Real>>& cvec,
+                                                          Real budget,
+                                                          ParameterList& list,
+                                                    const Ptr<const std::vector<IdType>>& globalIds,
+                                                          std::ostream& os) {
+  const unsigned nsamp = models.size();
+  ROL_TEST_FOR_EXCEPTION(nsamp==0u,std::invalid_argument,
+    ">>> ROL::OED::GreedyAlgorithmRiskNeutral" + type + ": no samples!");
+  ROL_TEST_FOR_EXCEPTION(obs.size()!=nsamp||thetas.size()!=nsamp||covs.size()!=nsamp||weights.size()!=nsamp,
+    std::invalid_argument, ">>> ROL::OED::GreedyAlgorithmRiskNeutral" + type
+    + ": models, observations, parameters, moment operators, and weights must have the same size!");
+  list.sublist("OED").set("Optimality Type",type);
+  const bool useDeletion = list.sublist("OED").sublist("Greedy").get("Use Deletion",true);
+  std::vector<Ptr<GreedyObjective<Real>>> objs(nsamp);
+  for (unsigned k=0u; k<nsamp; ++k) {
+    covs[k]->generateFactors(models[k],thetas[k],obs[k],sampler);
+    objs[k] = makeObjective(k,useDeletion);
+  }
+  return GreedyAlgorithmRiskNeutral<Real,IdType>(objs,weights,cvec,budget,list,globalIds,os);
+}
+
+// Trace sampler and weights for A- and I-optimality, read from list.sublist("OED").sublist(name).
+template<typename Real>
+Ptr<TraceSampler<Real>> makeGreedyTraceSampler(const std::string& name,
+                                               const Ptr<Vector<Real>>& theta,
+                                                     ParameterList& list,
+                                                     std::vector<Real>& weight) {
+  const bool useRandomTrace = list.sublist("OED").sublist(name).get("Randomized Trace Estimation",false);
+  const int  nRandomTrace   = list.sublist("OED").sublist(name).get("Number of Samples",100);
+  const int  size           = (useRandomTrace ? nRandomTrace : theta->dimension());
+  const Real one(1);
+  weight.assign(size,useRandomTrace ? one/static_cast<Real>(nRandomTrace) : one);
+  if (useRandomTrace) return makePtr<Radamacher<Real>>(theta,size);
+  return makePtr<TraceSampler<Real>>(theta);
+}
+
+// Risk-neutral greedy algorithms over parameter samples theta_k with weights w_k:
+//   minimize sum_k w_k Phi(M_k(x)),
+// where Phi is the A-, C-, D-, E-, or I-optimality criterion and M_k is the moment operator of
+// sample k. Each sample has its own model, observation vector, parameter, and moment operator;
+// the candidate experiments (sampler, cvec) are shared. Each function reads the same
+// ParameterList entries as its single-sample counterpart (GreedyAlgorithmA, etc.).
+
+// Risk-neutral A-optimality: minimize sum_k w_k trace(M_k^{-1}). One trace sampler, built from
+// thetas[0], is shared by all samples.
+template<typename Real, typename IdType=unsigned>
+Ptr<Vector<Real>> GreedyAlgorithmRiskNeutralA(const std::vector<Ptr<Constraint<Real>>>& models,
+                                              const std::vector<Ptr<Vector<Real>>>& obs,
+                                              const Ptr<SampleGenerator<Real>>& sampler,
+                                              const std::vector<Ptr<Vector<Real>>>& thetas,
+                                              const std::vector<Ptr<MomentOperator<Real>>>& covs,
+                                              const std::vector<Real>& weights,
+                                              const Ptr<Vector<Real>>& cvec,
+                                                    Real budget,
+                                                    ParameterList& list,
+                                              const Ptr<const std::vector<IdType>>& globalIds,
+                                                    std::ostream& os=std::cout) {
+  ROL_TEST_FOR_EXCEPTION(thetas.empty(),std::invalid_argument,
+    ">>> ROL::OED::GreedyAlgorithmRiskNeutralA: no samples!");
+  std::vector<Real> weight;
+  auto traceSampler = makeGreedyTraceSampler<Real>("A-Optimality",thetas[0],list,weight);
+  auto makeObjective = [&](unsigned k, bool useDeletion) -> Ptr<GreedyObjective<Real>> {
+    return makePtr<GreedyObjectiveA<Real>>(covs[k],traceSampler,weight,useDeletion);
+  };
+  return GreedyAlgorithmRiskNeutralSamples<Real,IdType>("A",models,obs,sampler,thetas,covs,weights,
+                                                        makeObjective,cvec,budget,list,globalIds,os);
+}
+
+// Risk-neutral C-optimality: minimize sum_k w_k c^T M_k^{-1} c for one vector c (CoptVec).
+template<typename Real, typename IdType=unsigned>
+Ptr<Vector<Real>> GreedyAlgorithmRiskNeutralC(const std::vector<Ptr<Constraint<Real>>>& models,
+                                              const std::vector<Ptr<Vector<Real>>>& obs,
+                                              const Ptr<SampleGenerator<Real>>& sampler,
+                                              const std::vector<Ptr<Vector<Real>>>& thetas,
+                                              const std::vector<Ptr<MomentOperator<Real>>>& covs,
+                                              const std::vector<Real>& weights,
+                                              const Ptr<Vector<Real>>& CoptVec,
+                                              const Ptr<Vector<Real>>& cvec,
+                                                    Real budget,
+                                                    ParameterList& list,
+                                              const Ptr<const std::vector<IdType>>& globalIds,
+                                                    std::ostream& os=std::cout) {
+  auto makeObjective = [&](unsigned k, bool useDeletion) -> Ptr<GreedyObjective<Real>> {
+    return makePtr<GreedyObjectiveC<Real>>(covs[k],CoptVec,useDeletion);
+  };
+  return GreedyAlgorithmRiskNeutralSamples<Real,IdType>("C",models,obs,sampler,thetas,covs,weights,
+                                                        makeObjective,cvec,budget,list,globalIds,os);
+}
+
+// Risk-neutral (pseudo-Bayesian) D-optimality: minimize -sum_k w_k log det M_k.
+template<typename Real, typename IdType=unsigned>
+Ptr<Vector<Real>> GreedyAlgorithmRiskNeutralD(const std::vector<Ptr<Constraint<Real>>>& models,
+                                              const std::vector<Ptr<Vector<Real>>>& obs,
+                                              const Ptr<SampleGenerator<Real>>& sampler,
+                                              const std::vector<Ptr<Vector<Real>>>& thetas,
+                                              const std::vector<Ptr<MomentOperator<Real>>>& covs,
+                                              const std::vector<Real>& weights,
+                                              const Ptr<Vector<Real>>& cvec,
+                                                    Real budget,
+                                                    ParameterList& list,
+                                              const Ptr<const std::vector<IdType>>& globalIds,
+                                                    std::ostream& os=std::cout) {
+  auto makeObjective = [&](unsigned k, bool useDeletion) -> Ptr<GreedyObjective<Real>> {
+    return makePtr<GreedyObjectiveD<Real>>(covs[k],useDeletion);
+  };
+  return GreedyAlgorithmRiskNeutralSamples<Real,IdType>("D",models,obs,sampler,thetas,covs,weights,
+                                                        makeObjective,cvec,budget,list,globalIds,os);
+}
+
+// Risk-neutral E-optimality: minimize sum_k w_k lambda_max(M_k^{-1}).
+template<typename Real, typename IdType=unsigned>
+Ptr<Vector<Real>> GreedyAlgorithmRiskNeutralE(const std::vector<Ptr<Constraint<Real>>>& models,
+                                              const std::vector<Ptr<Vector<Real>>>& obs,
+                                              const Ptr<SampleGenerator<Real>>& sampler,
+                                              const std::vector<Ptr<Vector<Real>>>& thetas,
+                                              const std::vector<Ptr<MomentOperator<Real>>>& covs,
+                                              const std::vector<Real>& weights,
+                                              const Ptr<Vector<Real>>& cvec,
+                                                    Real budget,
+                                                    ParameterList& list,
+                                              const Ptr<const std::vector<IdType>>& globalIds,
+                                                    std::ostream& os=std::cout) {
+  const int  maxit = list.sublist("OED").sublist("Greedy").sublist("E-Optimality").get("Power Iteration Limit",0);
+  const Real tol   = list.sublist("OED").sublist("Greedy").sublist("E-Optimality").get("Power Iteration Tolerance",-1.0);
+  auto makeObjective = [&](unsigned k, bool useDeletion) -> Ptr<GreedyObjective<Real>> {
+    return makePtr<GreedyObjectiveE<Real>>(covs[k],useDeletion,maxit,tol);
+  };
+  return GreedyAlgorithmRiskNeutralSamples<Real,IdType>("E",models,obs,sampler,thetas,covs,weights,
+                                                        makeObjective,cvec,budget,list,globalIds,os);
+}
+
+// Risk-neutral I-optimality: minimize sum_k w_k of the I-optimality criterion of sample k, with
+// one prediction function Ifun (and Ivec, Isampler) linearized at each theta_k. One trace
+// sampler, built from thetas[0], is shared by all samples.
+template<typename Real, typename IdType=unsigned>
+Ptr<Vector<Real>> GreedyAlgorithmRiskNeutralI(const std::vector<Ptr<Constraint<Real>>>& models,
+                                              const std::vector<Ptr<Vector<Real>>>& obs,
+                                              const Ptr<SampleGenerator<Real>>& sampler,
+                                              const std::vector<Ptr<Vector<Real>>>& thetas,
+                                              const std::vector<Ptr<MomentOperator<Real>>>& covs,
+                                              const std::vector<Real>& weights,
+                                              const Ptr<Constraint<Real>>& Ifun,
+                                              const Ptr<Vector<Real>>& Ivec,
+                                              const Ptr<SampleGenerator<Real>>& Isampler,
+                                              const Ptr<Vector<Real>>& cvec,
+                                                    Real budget,
+                                                    ParameterList& list,
+                                              const Ptr<const std::vector<IdType>>& globalIds,
+                                                    std::ostream& os=std::cout) {
+  ROL_TEST_FOR_EXCEPTION(thetas.empty(),std::invalid_argument,
+    ">>> ROL::OED::GreedyAlgorithmRiskNeutralI: no samples!");
+  std::vector<Real> weight;
+  auto traceSampler = makeGreedyTraceSampler<Real>("I-Optimality",thetas[0],list,weight);
+  auto makeObjective = [&](unsigned k, bool useDeletion) -> Ptr<GreedyObjective<Real>> {
+    auto factorsPV = makePtr<Factors<Real>>(Ifun,thetas[k],Ivec,Isampler);
+    return makePtr<GreedyObjectiveI<Real>>(covs[k],factorsPV,Isampler,traceSampler,weight,useDeletion);
+  };
+  return GreedyAlgorithmRiskNeutralSamples<Real,IdType>("I",models,obs,sampler,thetas,covs,weights,
+                                                        makeObjective,cvec,budget,list,globalIds,os);
 }
 
 //Ptr<ProbabilityVector<Real>> GreedyAlgorithm(const Ptr<Constraint<Real>>& model,

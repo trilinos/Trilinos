@@ -25,7 +25,7 @@
 
 */
 
-#include "ROL_Algorithm.hpp"
+#include "ROL_TypeU_TrustRegionAlgorithm.hpp"
 #include "ROL_StdVector.hpp"
 #include "ROL_Zakharov.hpp"
 
@@ -65,24 +65,15 @@ int main(int argc, char *argv[]) {
     
     // Load json parameters into a ROL::ParameterList  
     ROL::JSON_Parameters(jsonFileName,parlist);
-    std::string stepname = "Trust Region"; // can we obtain this from parlist?  or jsonFile?
 
-    ROL::StepFactory<RealT> stepFactory;
-    ROL::Ptr<ROL::Step<RealT> > step = stepFactory.getStep(stepname, parlist);
+    // Define algorithm
+    ROL::TypeU::TrustRegionAlgorithm<RealT> algo(parlist);
 
-    // Define Status Test
-    RealT gtol  = parlist.get("Gradient Tolerance",1e-12); 
-    RealT stol  = parlist.get("Step Tolerance",1e-14);  
-    int   maxit = parlist.get("Maximum Number of Iterations",100); 
-    ROL::Ptr<ROL::StatusTest<RealT> > status = ROL::makePtr<ROL::StatusTest<RealT>>(gtol, stol, maxit);           
-
-    ROL::Algorithm<RealT> algo(step,status,false);
-
-    ROL::Ptr<std::vector<RealT> > x_ptr = ROL::makePtr<std::vector<RealT>>(dim, 1.0);
-    ROL::Ptr<std::vector<RealT> > k_ptr = ROL::makePtr<std::vector<RealT>>(dim, 0.0);
+    ROL::Ptr<std::vector<RealT>> x_ptr = ROL::makePtr<std::vector<RealT>>(dim, 1.0);
+    ROL::Ptr<std::vector<RealT>> k_ptr = ROL::makePtr<std::vector<RealT>>(dim, 0.0);
 
     ROL::StdVector<RealT> x(x_ptr);
-    ROL::Ptr<ROL::Vector<RealT> > k = ROL::makePtr<ROL::StdVector<RealT>>(k_ptr);
+    ROL::Ptr<ROL::Vector<RealT>> k = ROL::makePtr<ROL::StdVector<RealT>>(k_ptr);
 
     for(int i=0;i<dim;++i) {
         (*k_ptr)[i] = i+1.0;
@@ -91,10 +82,10 @@ int main(int argc, char *argv[]) {
     ROL::ZOO::Objective_Zakharov<RealT> obj(k);
 
     // Run Algorithm
-    algo.run(x, obj, true, *outStream);
+    algo.run(x, obj, *outStream);
 
     // Get True Solution
-    ROL::Ptr<std::vector<RealT> > xtrue_ptr = ROL::makePtr<std::vector<RealT>>(dim, 0.0);
+    ROL::Ptr<std::vector<RealT>> xtrue_ptr = ROL::makePtr<std::vector<RealT>>(dim, 0.0);
     ROL::StdVector<RealT> xtrue(xtrue_ptr);
 
     // Compute Error

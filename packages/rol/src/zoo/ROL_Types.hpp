@@ -976,7 +976,7 @@ using enable_if_t = typename std::enable_if<B,T>::type;
   ---  with @b ROL::ParameterList settings in the variable @b parlist.
 
   \code
-      ROL::Algorithm<RealT> algo("Line Search",parlist);
+      ROL::TypeU::LineSearchAlgorithm<RealT> algo(parlist);
   \endcode
 
   \subsection run_qs_sec Step 4: Run algorithm.

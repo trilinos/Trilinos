@@ -21,7 +21,8 @@
 #include <algorithm>
 
 #include "ROL_Stream.hpp"
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_Solver.hpp"
+#include "ROL_StochasticProblem.hpp"
 #include "ROL_TpetraMultiVector.hpp"
 #include "ROL_Reduced_Objective_SimOpt.hpp"
 #include "ROL_Bounds.hpp"
@@ -153,9 +154,10 @@ int main(int argc, char *argv[]) {
     /***************** BUILD STOCHASTIC PROBLEM ******************************/
     /*************************************************************************/
     zp->zero();
-    ROL::OptimizationProblem<RealT> opt(robj,zp,bnd);
+    const auto opt = ROL::makePtr<ROL::StochasticProblem<RealT>>(robj,zp);
+    opt->addBoundConstraint(bnd);
     parlist->sublist("SOL").set("Initial Statistic", static_cast<RealT>(1));
-    opt.setStochasticObjective(*parlist,sampler);
+    opt->makeObjectiveStochastic(*parlist,sampler);
 
     parlist->sublist("Step").set("Type","Trust Region");
     ROL::OptimizationSolver<RealT> solver(opt,*parlist);

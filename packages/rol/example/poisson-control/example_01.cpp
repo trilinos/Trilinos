@@ -16,19 +16,16 @@
 
 #include "ROL_Bounds.hpp"
 #include "ROL_PoissonControl.hpp"
-#include "ROL_Algorithm.hpp"
-#include "ROL_PrimalDualActiveSetStep.hpp"
-#include "ROL_TrustRegionStep.hpp"
-#include "ROL_StatusTest.hpp"
+#include "ROL_TypeB_PrimalDualActiveSetAlgorithm.hpp"
+#include "ROL_TypeB_LinMoreAlgorithm.hpp"
 #include "ROL_Types.hpp"
 
 #include "ROL_Stream.hpp"
 #include "ROL_GlobalMPISession.hpp"
 
+#include <fstream>
 #include <iostream>
 #include <algorithm>
-
-
 
 template <class Real>
 class StatusTest_PDAS : public ROL::StatusTest<Real> {
@@ -134,9 +131,7 @@ int main(int argc, char *argv[]) {
     parlist->sublist("Status Test").set("Iteration Limit",100);
 
     // Define algorithm.
-    ROL::Ptr<ROL::Step<RealT>>       step   = ROL::makePtr<ROL::PrimalDualActiveSetStep<RealT>>(*parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>> status = ROL::makePtr<ROL::StatusTest<RealT>>(*parlist);
-    ROL::Ptr<ROL::Algorithm<RealT>>  algo   = ROL::makePtr<ROL::Algorithm<RealT>>(step,status,false);
+    const auto algo_pd = ROL::makePtr<ROL::TypeB::PrimalDualActiveSetAlgorithm<RealT>>(*parlist);
 
     // Iteration vector.
     ROL::Ptr<vector> x_ptr = ROL::makePtr<vector>(dim, 0.0);
@@ -144,9 +139,8 @@ int main(int argc, char *argv[]) {
 
     // Run algorithm.
     x.zero();
-    algo->run(x, obj, icon, true, *outStream);
-    std::ofstream file;
-    file.open("control_PDAS.txt");
+    algo_pd->run(x, obj, icon, *outStream);
+    std::ofstream file("control_PDAS.txt");
 
     for ( luint i = 0; i < dim; i++ ) {
       file << (*x_ptr)[i] << "\n";
@@ -157,19 +151,16 @@ int main(int argc, char *argv[]) {
     // re-load parameters
     Teuchos::updateParametersFromXmlFile( filename, parlist.ptr() );
     // Set algorithm.
-    step   = ROL::makePtr<ROL::TrustRegionStep<RealT>>(*parlist);
-    status = ROL::makePtr<ROL::StatusTest<RealT>>(*parlist);
-    algo   = ROL::makePtr<ROL::Algorithm<RealT>>(step,status,false);
+    const auto algo_tr = ROL::makePtr<ROL::TypeB::LinMoreAlgorithm<RealT>>(*parlist);
     // Iteration vector.
     ROL::Ptr<vector> y_ptr = ROL::makePtr<vector>(dim, 0.0);
     SV y(y_ptr);
 
     // Run Algorithm
     y.zero();
-    algo->run(y, obj, icon, true, *outStream);
+    algo_tr->run(y, obj, icon, *outStream);
 
-    std::ofstream file_tr;
-    file_tr.open("control_TR.txt");
+    std::ofstream file_tr("control_TR.txt");
     for ( luint i = 0; i < dim; i++ ) {
       file_tr << (*y_ptr)[i] << "\n";
     }

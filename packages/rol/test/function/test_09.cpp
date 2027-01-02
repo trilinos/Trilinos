@@ -17,9 +17,7 @@
 #include "ROL_RandomVector.hpp"
 #include "ROL_Constraint_Partitioned.hpp"
 #include "ROL_StdVector.hpp"
-#include "ROL_Algorithm.hpp"
-#include "ROL_ConstraintStatusTest.hpp"
-#include "ROL_CompositeStep.hpp"
+#include "ROL_TypeE_CompositeStepAlgorithm.hpp"
 #include "ROL_Stream.hpp"
 #include "ROL_GlobalMPISession.hpp"
 
@@ -27,21 +25,12 @@
 
 typedef double RealT;
 
-
 int main(int argc, char *argv[]) {
-
-  typedef std::vector<RealT>               vector;
-  typedef ROL::Vector<RealT>               V;
-  typedef ROL::StdVector<RealT>            SV;
-  typedef ROL::Objective<RealT>            OBJ;
-  typedef ROL::Constraint<RealT>           EC;  
-
-  typedef typename vector::size_type       luint;
 
   ROL::GlobalMPISession mpiSession(&argc, &argv);
 
   // This little trick lets us print to std::cout only if a (dummy) command-line argument is provided.
-  int iprint     = argc - 1;
+  int iprint = argc - 1;
   ROL::Ptr<std::ostream> outStream;
   ROL::nullstream bhs; // outputs nothing
   if (iprint > 0)
@@ -49,34 +38,31 @@ int main(int argc, char *argv[]) {
   else
     outStream = ROL::makePtrFromRef(bhs);
 
-  int errorFlag  = 0;
+  int errorFlag = 0;
 
   // *** Example body.
-
   try {
 
-    luint xdim = 4;
-    luint cdim = 1;
+    const std::vector<RealT>::size_type xdim = 4;
+    const std::vector<RealT>::size_type cdim = 1;
 
-    ROL::Ptr<vector> x_exact_ptr = ROL::makePtr<vector>(xdim);
+    const auto x_exact_ptr = ROL::makePtr<std::vector<RealT>>(xdim);
     (*x_exact_ptr)[0] = 1.0;
     (*x_exact_ptr)[1] = 1.0;
 
-    ROL::Ptr<V> x     = ROL::makePtr<SV>( ROL::makePtr<vector>(xdim, 0.0) );
-    ROL::Ptr<V> d     = ROL::makePtr<SV>( ROL::makePtr<vector>(xdim, 0.0) );
-    ROL::Ptr<V> xtest = ROL::makePtr<SV>( ROL::makePtr<vector>(xdim, 0.0) );
+    const auto x     = ROL::makePtr<ROL::StdVector<RealT>>( ROL::makePtr<std::vector<RealT>>(xdim, 0.0) );
+    const auto d     = ROL::makePtr<ROL::StdVector<RealT>>( ROL::makePtr<std::vector<RealT>>(xdim, 0.0) );
+    const auto xtest = ROL::makePtr<ROL::StdVector<RealT>>( ROL::makePtr<std::vector<RealT>>(xdim, 0.0) );
 
-    ROL::Ptr<V> c1    = ROL::makePtr<SV>( ROL::makePtr<vector>(cdim, 1.0) );
-    ROL::Ptr<V> c2    = ROL::makePtr<SV>( ROL::makePtr<vector>(cdim, 1.0) );
-    ROL::Ptr<V> l1    = ROL::makePtr<SV>( ROL::makePtr<vector>(cdim, 1.0) );
-    ROL::Ptr<V> l2    = ROL::makePtr<SV>( ROL::makePtr<vector>(cdim, 1.0) );
+    ROL::Ptr<ROL::Vector<RealT>> c1 = ROL::makePtr<ROL::StdVector<RealT>>( ROL::makePtr<std::vector<RealT>>(cdim, 1.0) );
+    ROL::Ptr<ROL::Vector<RealT>> c2 = ROL::makePtr<ROL::StdVector<RealT>>( ROL::makePtr<std::vector<RealT>>(cdim, 1.0) );
+    ROL::Ptr<ROL::Vector<RealT>> l1 = ROL::makePtr<ROL::StdVector<RealT>>( ROL::makePtr<std::vector<RealT>>(cdim, 1.0) );
+    ROL::Ptr<ROL::Vector<RealT>> l2 = ROL::makePtr<ROL::StdVector<RealT>>( ROL::makePtr<std::vector<RealT>>(cdim, 1.0) );
 
-    ROL::Ptr<V> c    =  ROL::CreatePartitionedVector( c1, c2 );
-    ROL::Ptr<V> l    =  ROL::CreatePartitionedVector( l1, l2 );
-  
+    const auto c = ROL::CreatePartitionedVector( c1, c2 );
+    const auto l = ROL::CreatePartitionedVector( l1, l2 );
 
-
-    SV x_exact( x_exact_ptr );
+    ROL::StdVector<RealT> x_exact( x_exact_ptr );
  
     // Initial guess from H&S 39
     x->applyUnary(ROL::Elementwise::Fill<RealT>(2.0));
@@ -84,12 +70,12 @@ int main(int argc, char *argv[]) {
     ROL::RandomizeVector(*d, -1.0, 1.0 ); 
     ROL::RandomizeVector(*xtest, -1.0, 1.0 ); 
     
-    ROL::Ptr<OBJ> obj  = ROL::makePtr<ROL::ZOO::Objective_HS39<RealT>>();
-    ROL::Ptr<EC>  con1 = ROL::makePtr<ROL::ZOO::Constraint_HS39a<RealT>>();
-    ROL::Ptr<EC>  con2 = ROL::makePtr<ROL::ZOO::Constraint_HS39b<RealT>>();
-    std::vector<ROL::Ptr<EC> > cvec(2); cvec[0] = con1; cvec[1] = con2;
+    const auto obj = ROL::makePtr<ROL::ZOO::Objective_HS39<RealT>>();
+    auto con1 = ROL::makePtr<ROL::ZOO::Constraint_HS39a<RealT>>();
+    auto con2 = ROL::makePtr<ROL::ZOO::Constraint_HS39b<RealT>>();
+    std::vector<ROL::Ptr<ROL::Constraint<RealT>>> cvec = {con1,con2};
    
-    ROL::Ptr<EC>  con = ROL::makePtr<ROL::Constraint_Partitioned<RealT>>(cvec);
+    const auto con = ROL::makePtr<ROL::Constraint_Partitioned<RealT>>(cvec);
 
     *outStream << "Checking objective" << std::endl;
     obj->checkGradient(*x,*d,true,*outStream); 
@@ -121,13 +107,8 @@ int main(int argc, char *argv[]) {
     parlist.sublist("Status Test").set("Constraint Tolerance",1.e-12);
     parlist.sublist("Status Test").set("Step Tolerance",1.e-18);
     parlist.sublist("Status Test").set("Iteration Limit",100);
-    ROL::Ptr<ROL::StatusTest<RealT>>
-      status = ROL::makePtr<ROL::ConstraintStatusTest<RealT>>(parlist);
-    ROL::Ptr<ROL::Step<RealT>>
-      step = ROL::makePtr<ROL::CompositeStep<RealT>>(parlist);
-    ROL::Algorithm<RealT> algo(step,status,false);
-
-    algo.run(*x,x->dual(),*l,*c,*obj,*con,true,*outStream);
+    const auto algo = ROL::makePtr<ROL::TypeE::CompositeStepAlgorithm<RealT>>(parlist);
+    algo->run(*x,x->dual(),*obj,*con,*l,*c,*outStream);
 
     x->axpy(-1.0,x_exact);
 
@@ -135,7 +116,7 @@ int main(int argc, char *argv[]) {
       ++errorFlag;  
     }
 
-    }
+  }
   catch (std::logic_error& err) {
     *outStream << err.what() << "\n";
     errorFlag = -1000;

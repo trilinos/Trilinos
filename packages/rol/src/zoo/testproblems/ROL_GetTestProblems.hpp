@@ -306,7 +306,7 @@ namespace ROL {
   }
 
   template<class Real>
-  void GetTestProblem( Ptr<OptimizationProblem<Real> > &problem,
+  void GetTestProblem( Ptr<Problem<Real> > &problem,
                        Ptr<Vector<Real> > &x0,
                        std::vector<Ptr<Vector<Real> > > &x, 
                        const ETestOptProblem test ) {

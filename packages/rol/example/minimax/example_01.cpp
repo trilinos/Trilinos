@@ -11,9 +11,7 @@
     \brief Shows how to solve a finite minimax problem.
 */
 
-#include "ROL_Algorithm.hpp"
-#include "ROL_BundleStep.hpp"
-#include "ROL_BundleStatusTest.hpp"
+#include "ROL_TypeU_BundleAlgorithm.hpp"
 #include "ROL_Types.hpp"
 #include "ROL_StdVector.hpp"
 #include "ROL_Minimax1.hpp"
@@ -59,14 +57,10 @@ int main(int argc, char *argv[]) {
     // Algorithmic input parameters.
     std::string filename = "input.xml";
     auto parlist = ROL::getParametersFromXmlFile( filename );
-    ROL::Ptr<ROL::Step<RealT>>
-      step = ROL::makePtr<ROL::BundleStep<RealT>>(*parlist);
-    ROL::Ptr<ROL::StatusTest<RealT>>
-      status = ROL::makePtr<ROL::BundleStatusTest<RealT>>(*parlist);
-    ROL::Algorithm<RealT> algo(step,status,false);
+    ROL::TypeU::BundleAlgorithm<RealT> algo(*parlist);
 
     // Run algorithm.
-    algo.run(x, obj, true, *outStream);
+    algo.run(x, obj, *outStream);
 
     // Compute error
     ROL::Ptr<ROL::Vector<RealT>> diff = x.clone();

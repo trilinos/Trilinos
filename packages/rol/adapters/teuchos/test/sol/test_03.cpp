@@ -21,7 +21,8 @@
 #include "ROL_MonteCarloGenerator.hpp"
 #include "ROL_StdTeuchosBatchManager.hpp"
 
-#include "ROL_OptimizationSolver.hpp"
+#include "ROL_StochasticProblem.hpp"
+#include "ROL_Solver.hpp"
 #include "ROL_RiskMeasureFactory.hpp"
 
 typedef double RealT;
@@ -77,11 +78,13 @@ void setUpAndSolve(ROL::ParameterList &list,
                    ROL::Ptr<ROL::BoundConstraint<RealT> > &bnd,
                    std::ostream & outStream) {
   x->zero();
-  ROL::OptimizationProblem<RealT> problem(pObj,x,bnd);
-  problem.setStochasticObjective(list,sampler);
+  const auto problem = ROL::makePtr<ROL::StochasticProblem<RealT>>(pObj,x);
+  problem->addBoundConstraint(bnd);
+  problem->makeObjectiveStochastic(list,sampler);
+  problem->finalize(false,true,outStream);
   //outStream << "\nCheck Derivatives of Stochastic Objective Function\n";
   //problem.check(outStream);
-  ROL::OptimizationSolver<RealT> solver(problem,list);
+  ROL::Solver<RealT> solver(problem,list);
   solver.solve(outStream);
 }
 
@@ -140,8 +143,6 @@ int main(int argc, char* argv[]) {
     
     auto parlist = ROL::getParametersFromXmlFile( filename );
     ROL::ParameterList list = *parlist;
-    // Build ROL algorithm
-    ROL::Ptr<ROL::Algorithm<RealT> > algo;
     /**********************************************************************************************/
     /************************* CONSTRUCT SOL COMPONENTS *******************************************/
     /**********************************************************************************************/

@@ -200,7 +200,7 @@ int main(int argc, char *argv[]) {
     /***************** BUILD STOCHASTIC PROBLEM ******************************/
     /*************************************************************************/
     auto opt = ROL::makePtr<ROL::StochasticProblem<RealT>>(robj,zp);
-    parlist->sublist("SOL").set("Initial Solution",1.0);
+    parlist->sublist("SOL").sublist("Objective").set("Initial Solution",1.0);
     opt->makeObjectiveStochastic(*parlist,sampler);
 
     // Run derivative checks

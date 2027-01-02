@@ -28,17 +28,15 @@ class Objective : public ROL::Objective_SimOpt<double> {
 private:
   using V = ROL::Vector<double>;
 
-  int N;
-  double T, dt;
-  [[maybe_unused]] double mt;
+  double dt;
   double htarg, alpha;
   const ROL::Ptr<const V>  w; // Trapezoidal weights
 
 public:
   
-  Objective(  int N_, double T_, double mt_, double htarg_, double alpha_, 
+  Objective(  int N_, double T_, double htarg_, double alpha_, 
               const ROL::Ptr<const V>& w_ ) :
-    N(N_), T(T_), dt(T/N), mt(mt_), htarg(htarg_), alpha(alpha_), w(w_) {
+    dt(T_/N_), htarg(htarg_), alpha(alpha_), w(w_) {
   }
 
   double value( const V& u, const V& z, double& tol ) {
@@ -78,18 +76,14 @@ private:
   using V = ROL::Vector<double>;
 
   int N;
-  double T, dt, gdt, mt;
-  [[maybe_unused]] double mf;
-  double ve;
+  double T, dt, gdt, mt, ve;
 
   std::vector<double> mass;
 
 public:
 
-  Constraint( int N_, double T_, double mt_, 
-    double mf_, double ve_, double g_ ) : N(N_), T(T_), 
-    dt(T/N), gdt(g_*dt), mt(mt_),
-    mf(mf_), ve(ve_), mass(N) {
+  Constraint( int N_, double T_, double mt_, double ve_, double g_ )
+    : N(N_), T(T_), dt(T/N), gdt(g_*dt), mt(mt_), ve(ve_), mass(N) {
       mass[0] = mt;
     }
 

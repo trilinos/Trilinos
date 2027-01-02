@@ -10,9 +10,8 @@
 // Burgers includes
 #include "example_02.hpp"
 // ROL includes
-#include "ROL_Algorithm.hpp"
-#include "ROL_TrustRegionStep.hpp"
-#include "ROL_LineSearchStep.hpp"
+#include "ROL_TypeB_LinMoreAlgorithm.hpp"
+#include "ROL_TypeB_GradientAlgorithm.hpp"
 #include "ROL_StdVector.hpp"
 #include "ROL_StdTeuchosBatchManager.hpp"
 #include "ROL_MonteCarloGenerator.hpp"
@@ -161,9 +160,7 @@ int main( int argc, char *argv[] ) {
     /***************************************************************************/
     /***************** INITIALIZE ROL ALGORITHM ********************************/
     /***************************************************************************/
-    ROL::Ptr<ROL::Algorithm<double>>  algo; 
-    ROL::Ptr<ROL::Step<double>>       step;
-    ROL::Ptr<ROL::StatusTest<double>> status;
+    ROL::Ptr<ROL::TypeB::Algorithm<double>>  algo; 
     if ( useSA ) {
       ROL_parlist->sublist("General").set("Recompute Objective Function",false);
       ROL_parlist->sublist("Step").sublist("Line Search").set("Initial Step Size",0.1/alpha);
@@ -171,14 +168,10 @@ int main( int argc, char *argv[] ) {
       ROL_parlist->sublist("Step").sublist("Line Search").sublist("Line-Search Method").set("Type","Iteration Scaling");
       ROL_parlist->sublist("Step").sublist("Line Search").sublist("Descent Method").set("Type","Steepest Descent");
       ROL_parlist->sublist("Step").sublist("Line Search").sublist("Curvature Condition").set("Type","Null Curvature Condition");
-      status = ROL::makePtr<ROL::StatusTest<double>>(*ROL_parlist);
-      step   = ROL::makePtr<ROL::LineSearchStep<double>>(*ROL_parlist);
-      algo   = ROL::makePtr<ROL::Algorithm<double>>(step,status,false);
+      algo = ROL::makePtr<ROL::TypeB::GradientAlgorithm<double>>(*ROL_parlist);
     } 
     else {
-      status = ROL::makePtr<ROL::StatusTest<double>>(*ROL_parlist);
-      step   = ROL::makePtr<ROL::TrustRegionStep<double>>(*ROL_parlist);
-      algo   = ROL::makePtr<ROL::Algorithm<double>>(step,status,false);
+      algo = ROL::makePtr<ROL::TypeB::LinMoreAlgorithm<double>>(*ROL_parlist);
     }
   
     /***************************************************************************/
@@ -186,7 +179,7 @@ int main( int argc, char *argv[] ) {
     /***************************************************************************/
     Teuchos::Time timer("Optimization Time",true);
     z->zero();
-    algo->run(*z,obj,bnd,(comm->getRank()==0));
+    algo->run(*z,obj,bnd,*outStream);
     double optTime = timer.stop();
   
     /***************************************************************************/

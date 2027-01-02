@@ -61,8 +61,8 @@ int main(int argc, char *argv[]) {
     ROL::ZOO::getHS9<RealT> HS9;
     obj = HS9.getObjective();
     sol = HS9.getInitialGuess();
-    con = HS9.getEqualityConstraint(); 
-    mul = HS9.getEqualityMultiplier();
+    con = HS9.getLinearEqualityConstraint(); 
+    mul = HS9.getLinearEqualityMultiplier();
     x   = sol->clone(); x->set(*sol);
 
     algo = ROL::TypeU::AlgorithmFactory<RealT>(list);
@@ -80,8 +80,8 @@ int main(int argc, char *argv[]) {
     ROL::ZOO::getHS28<RealT> HS28;
     obj = HS28.getObjective();
     sol = HS28.getInitialGuess();
-    con = HS28.getEqualityConstraint(); 
-    mul = HS28.getEqualityMultiplier();
+    con = HS28.getLinearEqualityConstraint(); 
+    mul = HS28.getLinearEqualityMultiplier();
     x   = sol->clone(); x->set(*sol);
 
     algo = ROL::TypeU::AlgorithmFactory<RealT>(list);
@@ -100,8 +100,8 @@ int main(int argc, char *argv[]) {
     ROL::ZOO::getHS48<RealT> HS48;
     obj = HS48.getObjective();
     sol = HS48.getInitialGuess();
-    con = HS48.getEqualityConstraint(); 
-    mul = HS48.getEqualityMultiplier();
+    con = HS48.getLinearEqualityConstraint(); 
+    mul = HS48.getLinearEqualityMultiplier();
     x   = sol->clone(); x->set(*sol);
 
     algo = ROL::TypeU::AlgorithmFactory<RealT>(list);
@@ -124,8 +124,8 @@ int main(int argc, char *argv[]) {
     ROL::ZOO::getHS49<RealT> HS49;
     obj = HS49.getObjective();
     sol = HS49.getInitialGuess();
-    con = HS49.getEqualityConstraint(); 
-    mul = HS49.getEqualityMultiplier();
+    con = HS49.getLinearEqualityConstraint(); 
+    mul = HS49.getLinearEqualityMultiplier();
     x   = sol->clone(); x->set(*sol);
 
     algo = ROL::TypeU::AlgorithmFactory<RealT>(list);
@@ -148,8 +148,8 @@ int main(int argc, char *argv[]) {
     ROL::ZOO::getHS50<RealT> HS50;
     obj = HS50.getObjective();
     sol = HS50.getInitialGuess();
-    con = HS50.getEqualityConstraint(); 
-    mul = HS50.getEqualityMultiplier();
+    con = HS50.getLinearEqualityConstraint(); 
+    mul = HS50.getLinearEqualityMultiplier();
     x   = sol->clone(); x->set(*sol);
 
     algo = ROL::TypeU::AlgorithmFactory<RealT>(list);
@@ -172,8 +172,8 @@ int main(int argc, char *argv[]) {
     ROL::ZOO::getHS51<RealT> HS51;
     obj = HS51.getObjective();
     sol = HS51.getInitialGuess();
-    con = HS51.getEqualityConstraint(); 
-    mul = HS51.getEqualityMultiplier();
+    con = HS51.getLinearEqualityConstraint(); 
+    mul = HS51.getLinearEqualityMultiplier();
     x   = sol->clone(); x->set(*sol);
 
     algo = ROL::TypeU::AlgorithmFactory<RealT>(list);
@@ -196,8 +196,8 @@ int main(int argc, char *argv[]) {
     ROL::ZOO::getHS52<RealT> HS52;
     obj = HS52.getObjective();
     sol = HS52.getInitialGuess();
-    con = HS52.getEqualityConstraint(); 
-    mul = HS52.getEqualityMultiplier();
+    con = HS52.getLinearEqualityConstraint(); 
+    mul = HS52.getLinearEqualityMultiplier();
     x   = sol->clone(); x->set(*sol);
 
     algo = ROL::TypeU::AlgorithmFactory<RealT>(list);

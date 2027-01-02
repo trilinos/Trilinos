@@ -146,7 +146,8 @@ if( STANDALONE_ROL )
                     ${SRC}/oed
                     ${SRC}/sol
                     ${SRC}/status
-                    ${SRC}/step
+                    ${SRC}/krylov
+                    ${SRC}/secant
                     ${SRC}/utils
                     ${SRC}/vector
                     ${SRC}/zoo)

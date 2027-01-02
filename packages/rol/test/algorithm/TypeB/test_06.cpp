@@ -60,8 +60,8 @@ int main(int argc, char *argv[]) {
     ROL::ZOO::getHS41<RealT> HS41;
     obj = HS41.getObjective();
     sol = HS41.getInitialGuess();
-    con = HS41.getEqualityConstraint();
-    mul = HS41.getEqualityMultiplier();
+    con = HS41.getLinearEqualityConstraint();
+    mul = HS41.getLinearEqualityMultiplier();
     bnd = HS41.getBoundConstraint();
 
     algo = ROL::makePtr<ROL::TypeB::MoreauYosidaAlgorithm<RealT>>(list);
@@ -82,8 +82,8 @@ int main(int argc, char *argv[]) {
     ROL::ZOO::getHS53<RealT> HS53;
     obj = HS53.getObjective();
     sol = HS53.getInitialGuess();
-    con = HS53.getEqualityConstraint();
-    mul = HS53.getEqualityMultiplier();
+    con = HS53.getLinearEqualityConstraint();
+    mul = HS53.getLinearEqualityMultiplier();
     bnd = HS53.getBoundConstraint();
 
     algo = ROL::makePtr<ROL::TypeB::MoreauYosidaAlgorithm<RealT>>(list);
@@ -111,9 +111,9 @@ int main(int argc, char *argv[]) {
     obj  = HS21.getObjective();
     sol  = HS21.getInitialGuess();
     bnd  = HS21.getBoundConstraint();
-    icon = HS21.getInequalityConstraint();
-    imul = HS21.getInequalityMultiplier();
-    ibnd = HS21.getSlackBoundConstraint();
+    icon = HS21.getLinearInequalityConstraint();
+    imul = HS21.getLinearInequalityMultiplier();
+    ibnd = HS21.getLinearInequalityBoundConstraint();
 
     algo = ROL::makePtr<ROL::TypeB::MoreauYosidaAlgorithm<RealT>>(list);
     algo->run(*sol,*obj,*bnd,*icon,*imul,*ibnd,*outStream);

@@ -12,9 +12,7 @@
 */
 
 #include "ROL_DiodeCircuit.hpp"
-#include "ROL_StepFactory.hpp"
-#include "ROL_StatusTestFactory.hpp"
-#include "ROL_Algorithm.hpp"
+#include "ROL_TypeB_LinMoreAlgorithm.hpp"
 #include "ROL_Bounds.hpp"
 #include "ROL_ParameterList.hpp"
 
@@ -94,12 +92,7 @@ int main(int argc, char *argv[]) {
     int dim = 2;
 
     // Define Algorithm
-    std::string stepname(parlist->get("Step Type", "Line Search"));
-    ROL::StepFactory<RealT> stepFactory;
-    ROL::Ptr<ROL::Step<RealT>> step = stepFactory.getStep(stepname,*parlist);
-    ROL::StatusTestFactory<RealT> statusFactory;
-    ROL::Ptr<ROL::StatusTest<RealT>> status = statusFactory.getStatusTest(stepname,*parlist);
-    ROL::Algorithm<RealT> algo(step,status,false);
+    ROL::TypeB::LinMoreAlgorithm<RealT> algo(*parlist);
 
     // Iteration Vector
     ROL::Ptr<std::vector<RealT> > x_ptr = ROL::makePtr<std::vector<RealT>>(dim, 0.0);
@@ -115,7 +108,7 @@ int main(int argc, char *argv[]) {
     RealT tol = 1.e-12;
     ROL::Ptr<std::vector<RealT> > g0_ptr = ROL::makePtr<std::vector<RealT>>(dim, 0.0);
     ROL::DualScaledStdVector<RealT> g0p(g0_ptr,scaling_ptr);
-    (*obj).gradient(g0p,x,tol);
+    obj->gradient(g0p,x,tol);
     *outStream << std::scientific <<  "Initial gradient = " << (*g0_ptr)[0] << " " << (*g0_ptr)[1] << "\n";
     *outStream << std::scientific << "Norm of Gradient = " << g0p.norm() << "\n";
 
@@ -123,7 +116,7 @@ int main(int argc, char *argv[]) {
     RealT scale;
     if(use_scale){ scale = 1.0e-2/g0p.norm();}
     else{ scale = 1.0;}
-     *outStream << std::scientific << "Scaling: " << scale << "\n";
+    *outStream << std::scientific << "Scaling: " << scale << "\n";
 
     /// Define constraints on Is and Rs.
     // Bound vectors.
@@ -152,13 +145,13 @@ int main(int argc, char *argv[]) {
     (*obj).checkHessVec(x, g0p, d, true, *outStream);
 
     // Run Algorithm
-    algo.run(x, *obj, con2, true, *outStream);
+    algo.run(x, *obj, con2, *outStream);
     
     ROL::Ptr<std::vector<RealT> > gf_ptr = ROL::makePtr<std::vector<RealT>>(dim, 0.0);
     ROL::DualScaledStdVector<RealT> gfp(gf_ptr,scaling_ptr);
-    (*obj).gradient(gfp,x,tol);
-     *outStream << std::scientific << "Final gradient = " << (*gf_ptr)[0] << " " << (*gf_ptr)[1] << "\n";
-     *outStream << std::scientific << "Norm of Gradient = " << gfp.norm() << "\n";
+    obj->gradient(gfp,x,tol);
+    *outStream << std::scientific << "Final gradient = " << (*gf_ptr)[0] << " " << (*gf_ptr)[1] << "\n";
+    *outStream << std::scientific << "Norm of Gradient = " << gfp.norm() << "\n";
     
     // Get True Solution
     ROL::Ptr<std::vector<RealT> > xtrue_ptr = ROL::makePtr<std::vector<RealT>>(dim, 0.0);
