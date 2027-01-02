@@ -57,7 +57,7 @@ namespace Amesos2 {
     size_t lda,
     Teuchos::Ptr<
       const Tpetra::Map<local_ordinal_t, global_ordinal_t,
-                      MultiVecAdapter<Kokkos::View<Scalar**, Kokkos::LayoutLeft, ExecutionSpace>>::node_t>> distribution_map,
+                      node_t>> distribution_map,
                       EDistribution distribution) const
   {
     TEUCHOS_TEST_FOR_EXCEPTION(true, std::logic_error, "get1dCopy for kokkos not implemented.");
@@ -81,7 +81,7 @@ namespace Amesos2 {
       size_t lda,
       Teuchos::Ptr<
         const Tpetra::Map<local_ordinal_t, global_ordinal_t,
-                      MultiVecAdapter<Kokkos::View<Scalar**, Kokkos::LayoutLeft, ExecutionSpace>>::node_t> > source_map,
+                      node_t> > source_map,
                       EDistribution /* distribution */) const
   {
     TEUCHOS_TEST_FOR_EXCEPTION(
