@@ -273,13 +273,13 @@ namespace {
           // we have a match... This is a shared interior face
           (*face_iter).add_element(element); // Already has face multiplied in.
 
-          // int proc = 0;
-          // for (size_t j = 0; j < check_count.size(); j++) {
-          //   if (check_count[j] > 0 && check_offset[j] == (INT)i) {
-          //     break;
-          //   }
-          //   proc++;
-          // }
+          int proc = 0;
+          for (size_t j = 0; j < check_count.size(); j++) {
+            if (check_count[j] > 0 && check_offset[j] == (INT)i) {
+              break;
+            }
+            proc++;
+          }
         }
       }
     }

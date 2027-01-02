@@ -67,6 +67,17 @@ TEST_CASE("invalid element")
   CHECK(invalid == nullptr);
 }
 
+TEST_CASE("polyhedral element option")
+{
+#if defined(IOSS_ENABLE_POLYHEDRAL)
+  CHECK(Ioss::ElementTopology::factory("nfaced", true) != nullptr);
+  CHECK(Ioss::ElementTopology::factory("nsided", true) != nullptr);
+#else
+  CHECK(Ioss::ElementTopology::factory("nfaced", true) == nullptr);
+  CHECK(Ioss::ElementTopology::factory("nsided", true) == nullptr);
+#endif
+}
+
 TEST_CASE("test_all_elements")
 {
   Ioss::NameList elements = Ioss::ElementTopology::describe();
@@ -112,6 +123,14 @@ namespace {
     // Check that the hash id method of selecting the element returns the correct element.
     unsigned int hash_val = Ioss::ElementTopology::get_unique_id(name);
     CHECK(Ioss::ElementTopology::factory(hash_val) == element);
+
+#if defined(IOSS_ENABLE_POLYHEDRAL)
+    if (element->name() == "nfaced" || element->name() == "nsided") {
+      fmt::print(stderr, "\n\tSkipping {} since cannot assume constant number of nodes",
+                 element->name());
+      return;
+    }
+#endif
 
     int order = element->order();
 
