@@ -232,6 +232,17 @@ private:
    */
   void get_default_grid_size(int nprocs, SLUD::int_t& nprow, SLUD::int_t& npcol) const;
 
+  /**
+   * \brief Sets up the data that depends on the process grid size: the
+   * communicator and domain count for the parallel ordering and symbolic
+   * factorization, whether this process is in the grid, and the row Map that
+   * distributes the matrix over the grid's processes.
+   *
+   * Called by the constructor and again when setParameters() changes the
+   * grid with \c nprow and \c npcol.
+   */
+  void setupGridDependentData();
+
 
   /**
    * \brief Reads matrix data into internal solver structures.

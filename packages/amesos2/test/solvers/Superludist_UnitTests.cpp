@@ -525,6 +525,118 @@ namespace {
 
 
   /*
+   * Solve a 1D Laplace system on a process grid set with nprow and npcol: one smaller than the communicator
+   * (only some processes factor; the rest must still give the right solution and clean up), and one larger than
+   * the communicator (falls back to the default grid over all processes).
+   */
+  TEUCHOS_UNIT_TEST_TEMPLATE_3_DECL( Superludist, ProcessGrid, SCALAR, LO, GO )
+  {
+    typedef CrsMatrix<SCALAR,LO,GO,Node> MAT;
+    typedef ScalarTraits<SCALAR> ST;
+    typedef MultiVector<SCALAR,LO,GO,Node> MV;
+    typedef typename ST::magnitudeType Mag;
+    typedef Tpetra::Map<LO,GO,Node> map_type;
+    using Teuchos::tuple;
+    using Scalar = SCALAR;
+
+    RCP<const Comm<int> > comm = Tpetra::getDefaultComm();
+    const int numProcs = comm->getSize();
+    const GO nrows = 40;
+    RCP<const map_type> map = rcp( new map_type(nrows, 0, comm) );
+    RCP<MAT> A = rcp( new MAT(map,3) );
+    for ( GO k = map->getMinGlobalIndex(); k <= map->getMaxGlobalIndex(); ++k ) {
+      if (k == 0) A->insertGlobalValues(k, tuple<GO>(k,k+1), tuple<Scalar>(2,-1));
+      else if (k == nrows-1) A->insertGlobalValues(k, tuple<GO>(k-1,k), tuple<Scalar>(-1,2));
+      else A->insertGlobalValues(k, tuple<GO>(k-1,k,k+1), tuple<Scalar>(-1,2,-1));
+    }
+    A->fillComplete();
+
+    // B = A * ones, so the solution is all ones.
+    RCP<MV> Xhat = rcp( new MV(map,1) );
+    Xhat->putScalar(ST::one());
+    RCP<MV> B = rcp( new MV(map,1) );
+    A->apply(*Xhat, *B);
+
+    // nprow x npcol: a single process (smaller than the communicator once numProcs > 1), and twice the
+    // communicator size (larger than it).
+    const int grids[2][2] = {{1, 1}, {2, numProcs}};
+    for (const auto& g : grids) {
+      RCP<MV> X = rcp( new MV(map,1) );
+      RCP<Amesos2::Solver<MAT,MV> > solver = Amesos2::create<MAT,MV>("SuperLU_DIST", A, X, B);
+      Teuchos::ParameterList amesos2_params("Amesos2");
+      amesos2_params.sublist("SuperLU_DIST").set("nprow", g[0]);
+      amesos2_params.sublist("SuperLU_DIST").set("npcol", g[1]);
+      TEST_NOTHROW( solver->setParameters(Teuchos::rcpFromRef(amesos2_params)) );
+      solver->symbolicFactorization().numericFactorization().solve();
+
+      Array<Mag> xhatnorms(1), xnorms(1);
+      Xhat->norm2(xhatnorms());
+      X->norm2(xnorms());
+      out << "nprow x npcol = " << g[0] << " x " << g[1] << " on " << numProcs << " processes" << std::endl;
+      TEST_COMPARE_FLOATING_ARRAYS( xhatnorms, xnorms, 0.005 );
+    }
+  }
+
+
+  /*
+   * The process grid cannot change once the solver has factored on it: setting a different nprow and npcol
+   * afterwards throws, while setting the same ones again is allowed and the solver still solves correctly.
+   */
+  TEUCHOS_UNIT_TEST_TEMPLATE_3_DECL( Superludist, ProcessGridFixedAfterFactor, SCALAR, LO, GO )
+  {
+    typedef CrsMatrix<SCALAR,LO,GO,Node> MAT;
+    typedef ScalarTraits<SCALAR> ST;
+    typedef MultiVector<SCALAR,LO,GO,Node> MV;
+    typedef typename ST::magnitudeType Mag;
+    typedef Tpetra::Map<LO,GO,Node> map_type;
+    using Teuchos::tuple;
+    using Scalar = SCALAR;
+
+    RCP<const Comm<int> > comm = Tpetra::getDefaultComm();
+    const int numProcs = comm->getSize();
+    const GO nrows = 40;
+    RCP<const map_type> map = rcp( new map_type(nrows, 0, comm) );
+    RCP<MAT> A = rcp( new MAT(map,3) );
+    for ( GO k = map->getMinGlobalIndex(); k <= map->getMaxGlobalIndex(); ++k ) {
+      if (k == 0) A->insertGlobalValues(k, tuple<GO>(k,k+1), tuple<Scalar>(2,-1));
+      else if (k == nrows-1) A->insertGlobalValues(k, tuple<GO>(k-1,k), tuple<Scalar>(-1,2));
+      else A->insertGlobalValues(k, tuple<GO>(k-1,k,k+1), tuple<Scalar>(-1,2,-1));
+    }
+    A->fillComplete();
+
+    RCP<MV> Xhat = rcp( new MV(map,1) );
+    Xhat->putScalar(ST::one());
+    RCP<MV> B = rcp( new MV(map,1) );
+    A->apply(*Xhat, *B);
+    RCP<MV> X = rcp( new MV(map,1) );
+
+    // Factor on a 1 x 1 grid.
+    RCP<Amesos2::Solver<MAT,MV> > solver = Amesos2::create<MAT,MV>("SuperLU_DIST", A, X, B);
+    Teuchos::ParameterList small_grid("Amesos2");
+    small_grid.sublist("SuperLU_DIST").set("nprow", 1);
+    small_grid.sublist("SuperLU_DIST").set("npcol", 1);
+    TEST_NOTHROW( solver->setParameters(Teuchos::rcpFromRef(small_grid)) );
+    solver->symbolicFactorization().numericFactorization().solve();
+
+    // On one process every grid is 1 x 1, so only a larger communicator can ask for a different grid.
+    if (numProcs > 1) {
+      Teuchos::ParameterList default_grid("Amesos2");
+      default_grid.sublist("SuperLU_DIST").set("nprow", 1);
+      default_grid.sublist("SuperLU_DIST").set("npcol", numProcs);
+      TEST_THROW( solver->setParameters(Teuchos::rcpFromRef(default_grid)), std::invalid_argument );
+    }
+    TEST_NOTHROW( solver->setParameters(Teuchos::rcpFromRef(small_grid)) );
+
+    X->putScalar(ST::zero());
+    solver->solve();
+    Array<Mag> xhatnorms(1), xnorms(1);
+    Xhat->norm2(xhatnorms());
+    X->norm2(xnorms());
+    TEST_COMPARE_FLOATING_ARRAYS( xhatnorms, xnorms, 0.005 );
+  }
+
+
+  /*
    * Instantiations
    */
 #ifdef HAVE_TEUCHOS_COMPLEX
@@ -576,6 +688,8 @@ namespace {
   TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT( Superludist, NumericFactorization, SCALAR, LO, GO ) \
   TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT( Superludist, NonContgGID, SCALAR, LO, GO ) \
   TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT( Superludist, ContgGID, SCALAR, LO, GO ) \
+  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT( Superludist, ProcessGrid, SCALAR, LO, GO ) \
+  TEUCHOS_UNIT_TEST_TEMPLATE_3_INSTANT( Superludist, ProcessGridFixedAfterFactor, SCALAR, LO, GO ) \
 
 #define UNIT_TEST_GROUP_ORDINAL( ORDINAL )              \
   UNIT_TEST_GROUP_ORDINAL_ORDINAL( ORDINAL, ORDINAL )
