@@ -439,7 +439,139 @@ SPGEMM_NUMERIC_DECL_MKL_E(Kokkos::Serial)
 #ifdef KOKKOS_ENABLE_OPENMP
 SPGEMM_NUMERIC_DECL_MKL_E(Kokkos::OpenMP)
 #endif
-#endif
+
+#ifdef KOKKOS_ENABLE_SYCL
+// Numeric phase with oneMKL: reuses the oneMKL handles and workspaces created
+// by spgemm_symbolic, and only runs the compute and finalize stages of matmat.
+template <typename KernelHandle, typename ain_row_index_view_type, typename ain_nonzero_index_view_type,
+          typename ain_nonzero_value_view_type, typename bin_row_index_view_type, typename bin_nonzero_index_view_type,
+          typename bin_nonzero_value_view_type, typename cin_row_index_view_type, typename cin_nonzero_index_view_type,
+          typename cin_nonzero_value_view_type>
+void spgemm_numeric_onemkl(KernelHandle *handle, typename KernelHandle::nnz_lno_t m, typename KernelHandle::nnz_lno_t n,
+                           typename KernelHandle::nnz_lno_t k, ain_row_index_view_type rowptrA,
+                           ain_nonzero_index_view_type colidxA, ain_nonzero_value_view_type valuesA,
+                           bin_row_index_view_type rowptrB, bin_nonzero_index_view_type colidxB,
+                           bin_nonzero_value_view_type valuesB, cin_row_index_view_type /* rowptrC */,
+                           cin_nonzero_index_view_type colidxC, cin_nonzero_value_view_type valuesC) {
+  using index_type         = typename KernelHandle::nnz_lno_t;
+  using size_type          = typename KernelHandle::size_type;
+  using scalar_type        = typename KernelHandle::nnz_scalar_t;
+  using onemkl_scalar_type = typename KokkosToOneMKLScalar<scalar_type>::type;
+  using matmat_request     = oneapi::mkl::sparse::matmat_request;
+  using buffer_t           = typename KernelHandle::oneMKLSpgemmHandleType::buffer_t;
+  static_assert(std::is_same_v<index_type, size_type>, "oneMKL spgemm requires offsets and ordinals of the same type");
+
+  const size_type c_nnz = handle->get_c_nnz();
+  if (c_nnz == size_type(0)) {
+    handle->set_computed_entries();
+    handle->set_call_numeric();
+    return;
+  }
+  auto h = handle->get_onemkl_spgemm_handle();
+  if (!h) {
+    throw std::runtime_error(
+        "KokkosSparse::spgemm_numeric[TPL_ONEMKL]: must first call spgemm_symbolic with the same handle.");
+  }
+  auto &exec        = h->exec;
+  sycl::queue queue = exec.sycl_queue();
+  // An out-of-order queue does not guarantee that previously enqueued kernels
+  // producing the inputs have finished
+  if (!queue.is_in_order()) exec.fence();
+
+  // A and B have the same structure as in symbolic (checked by
+  // spgemm_numeric), but their values and C's entries/values can live in
+  // different arrays on each call, so always set them.
+  auto evA = onemkl_set_csr_data(queue, h->A, m, n, colidxA.extent(0), const_cast<size_type *>(rowptrA.data()),
+                                 const_cast<index_type *>(colidxA.data()),
+                                 reinterpret_cast<onemkl_scalar_type *>(const_cast<scalar_type *>(valuesA.data())));
+  auto evB = onemkl_set_csr_data(queue, h->B, n, k, colidxB.extent(0), const_cast<size_type *>(rowptrB.data()),
+                                 const_cast<index_type *>(colidxB.data()),
+                                 reinterpret_cast<onemkl_scalar_type *>(const_cast<scalar_type *>(valuesB.data())));
+  auto evC = onemkl_set_csr_data(queue, h->C, m, k, c_nnz, h->rowptrC.data(), colidxC.data(),
+                                 reinterpret_cast<onemkl_scalar_type *>(valuesC.data()));
+  if (!h->computeBufferAllocated) {
+    oneapi::mkl::sparse::matmat(queue, h->A, h->B, h->C, matmat_request::get_compute_buf_size, h->descr, &h->sizes(2),
+                                nullptr, {evA, evB, evC})
+        .wait();
+    h->computeBuffer =
+        buffer_t(Kokkos::view_alloc(exec, Kokkos::WithoutInitializing, "oneMKL spgemm compute buffer"), h->sizes(2));
+    h->computeBufferAllocated = true;
+  }
+  auto ev = oneapi::mkl::sparse::matmat(queue, h->A, h->B, h->C, matmat_request::compute, h->descr, &h->sizes(2),
+                                        h->computeBuffer.data(), {evA, evB, evC});
+  ev = oneapi::mkl::sparse::matmat(queue, h->A, h->B, h->C, matmat_request::finalize, h->descr, nullptr, nullptr, {ev});
+  // matmat does not guarantee sorted output, so sort C now if the user
+  // requires sorted output. finalize rewrites all of C's entries, so this is
+  // needed on every call.
+  if (handle->get_result_sorted()) {
+    ev = oneapi::mkl::sparse::sort_matrix(queue, h->C, {ev});
+  }
+  // For an out-of-order queue, make sure C is ready when this returns
+  if (!queue.is_in_order()) ev.wait();
+  handle->set_call_numeric();
+  handle->set_computed_entries();
+}
+
+#define SPGEMM_NUMERIC_DECL_ONEMKL(SCALAR, ORDINAL, MEMSPACE)                                                          \
+  template <bool ETI_SPEC_AVAIL>                                                                                       \
+  struct SPGEMM_NUMERIC<KokkosKernels::Experimental::KokkosKernelsHandle<const ORDINAL, const ORDINAL, const SCALAR,   \
+                                                                         Kokkos::SYCL, MEMSPACE, MEMSPACE>,            \
+                        Kokkos::View<const ORDINAL *, KokkosKernels::default_layout,                                   \
+                                     Kokkos::Device<Kokkos::SYCL, MEMSPACE>, Kokkos::MemoryTraits<Kokkos::Unmanaged>>, \
+                        Kokkos::View<const ORDINAL *, KokkosKernels::default_layout,                                   \
+                                     Kokkos::Device<Kokkos::SYCL, MEMSPACE>, Kokkos::MemoryTraits<Kokkos::Unmanaged>>, \
+                        Kokkos::View<const SCALAR *, KokkosKernels::default_layout,                                    \
+                                     Kokkos::Device<Kokkos::SYCL, MEMSPACE>, Kokkos::MemoryTraits<Kokkos::Unmanaged>>, \
+                        Kokkos::View<const ORDINAL *, KokkosKernels::default_layout,                                   \
+                                     Kokkos::Device<Kokkos::SYCL, MEMSPACE>, Kokkos::MemoryTraits<Kokkos::Unmanaged>>, \
+                        Kokkos::View<const ORDINAL *, KokkosKernels::default_layout,                                   \
+                                     Kokkos::Device<Kokkos::SYCL, MEMSPACE>, Kokkos::MemoryTraits<Kokkos::Unmanaged>>, \
+                        Kokkos::View<const SCALAR *, KokkosKernels::default_layout,                                    \
+                                     Kokkos::Device<Kokkos::SYCL, MEMSPACE>, Kokkos::MemoryTraits<Kokkos::Unmanaged>>, \
+                        Kokkos::View<const ORDINAL *, KokkosKernels::default_layout,                                   \
+                                     Kokkos::Device<Kokkos::SYCL, MEMSPACE>, Kokkos::MemoryTraits<Kokkos::Unmanaged>>, \
+                        Kokkos::View<ORDINAL *, KokkosKernels::default_layout, Kokkos::Device<Kokkos::SYCL, MEMSPACE>, \
+                                     Kokkos::MemoryTraits<Kokkos::Unmanaged>>,                                         \
+                        Kokkos::View<SCALAR *, KokkosKernels::default_layout, Kokkos::Device<Kokkos::SYCL, MEMSPACE>,  \
+                                     Kokkos::MemoryTraits<Kokkos::Unmanaged>>,                                         \
+                        true, ETI_SPEC_AVAIL> {                                                                        \
+    using KernelHandle = KokkosKernels::Experimental::KokkosKernelsHandle<const ORDINAL, const ORDINAL, const SCALAR,  \
+                                                                          Kokkos::SYCL, MEMSPACE, MEMSPACE>;           \
+    using c_int_view_t =                                                                                               \
+        Kokkos::View<const ORDINAL *, KokkosKernels::default_layout, Kokkos::Device<Kokkos::SYCL, MEMSPACE>,           \
+                     Kokkos::MemoryTraits<Kokkos::Unmanaged>>;                                                         \
+    using int_view_t = Kokkos::View<ORDINAL *, KokkosKernels::default_layout, Kokkos::Device<Kokkos::SYCL, MEMSPACE>,  \
+                                    Kokkos::MemoryTraits<Kokkos::Unmanaged>>;                                          \
+    using c_scalar_view_t =                                                                                            \
+        Kokkos::View<const SCALAR *, KokkosKernels::default_layout, Kokkos::Device<Kokkos::SYCL, MEMSPACE>,            \
+                     Kokkos::MemoryTraits<Kokkos::Unmanaged>>;                                                         \
+    using scalar_view_t =                                                                                              \
+        Kokkos::View<SCALAR *, KokkosKernels::default_layout, Kokkos::Device<Kokkos::SYCL, MEMSPACE>,                  \
+                     Kokkos::MemoryTraits<Kokkos::Unmanaged>>;                                                         \
+    static void spgemm_numeric(KernelHandle *handle, typename KernelHandle::nnz_lno_t m,                               \
+                               typename KernelHandle::nnz_lno_t n, typename KernelHandle::nnz_lno_t k,                 \
+                               c_int_view_t row_mapA, c_int_view_t entriesA, c_scalar_view_t valuesA, bool,            \
+                               c_int_view_t row_mapB, c_int_view_t entriesB, c_scalar_view_t valuesB, bool,            \
+                               c_int_view_t row_mapC, int_view_t entriesC, scalar_view_t valuesC) {                    \
+      std::string label =                                                                                              \
+          "KokkosSparse::spgemm_numeric[TPL_ONEMKL," + KokkosKernels::ArithTraits<SCALAR>::name() + "]";               \
+      Kokkos::Profiling::pushRegion(label);                                                                            \
+      spgemm_numeric_onemkl(handle->get_spgemm_handle(), m, n, k, row_mapA, entriesA, valuesA, row_mapB, entriesB,     \
+                            valuesB, row_mapC, entriesC, valuesC);                                                     \
+      Kokkos::Profiling::popRegion();                                                                                  \
+    }                                                                                                                  \
+  };
+
+#define SPGEMM_NUMERIC_DECL_ONEMKL_S(SCALAR)                                   \
+  SPGEMM_NUMERIC_DECL_ONEMKL(SCALAR, std::int32_t, Kokkos::SYCLDeviceUSMSpace) \
+  SPGEMM_NUMERIC_DECL_ONEMKL(SCALAR, std::int64_t, Kokkos::SYCLDeviceUSMSpace)
+
+SPGEMM_NUMERIC_DECL_ONEMKL_S(float)
+SPGEMM_NUMERIC_DECL_ONEMKL_S(double)
+SPGEMM_NUMERIC_DECL_ONEMKL_S(Kokkos::complex<float>)
+SPGEMM_NUMERIC_DECL_ONEMKL_S(Kokkos::complex<double>)
+#endif  // KOKKOS_ENABLE_SYCL
+#endif  // KOKKOSKERNELS_ENABLE_TPL_MKL
 
 }  // namespace Impl
 }  // namespace KokkosSparse

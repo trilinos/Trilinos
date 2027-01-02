@@ -13,17 +13,20 @@
 namespace KokkosBlas {
 namespace Impl {
 
+// A cuBLAS handle is bound to the device that was current when it was created,
+// so there is one handle per device.
 struct CudaBlasSingleton {
   cublasHandle_t handle;
 
-  CudaBlasSingleton();
+  explicit CudaBlasSingleton(int device);
   ~CudaBlasSingleton();
 
+  // True if the handle of any device has been created.
   static bool is_initialized();
+  // Handle for the device of the execution space that is going to be used.
+  static CudaBlasSingleton& singleton(int device);
+  // Handle for the currently active device.
   static CudaBlasSingleton& singleton();
-
- private:
-  static KokkosKernels::Impl::Singleton<CudaBlasSingleton>& get_instance();
 };
 
 inline void cublas_internal_error_throw(cublasStatus_t cublasState, const char* name, const char* file,

@@ -386,7 +386,16 @@ struct TwoLevelGEMV {
         localSum += AccumScalar(A_(row, col)) * AccumScalar(x_(col));
       }
       // atomically combine local result into shared
-      Kokkos::atomic_add(&blockResult[team.team_rank() % 32], localSum);
+      if constexpr (AKAT::is_complex) {
+        // Accumulate real/imag parts separately for performance, since we
+        // don't require the overall complex accumulate to be atomic. In particular, many platforms
+        // use slow lock tables for complex<double> atomics but have hardware atomics for double.
+        AccumScalar& dst = blockResult[team.team_rank() % 32];
+        Kokkos::atomic_add(&dst.real(), localSum.real());
+        Kokkos::atomic_add(&dst.imag(), localSum.imag());
+      } else {
+        Kokkos::atomic_add(&blockResult[team.team_rank() % 32], localSum);
+      }
     }
     team.team_barrier();
     Kokkos::parallel_for(Kokkos::TeamThreadRange(team, 32), [&](int i) {
@@ -569,9 +578,8 @@ void twoLevelGemv(const ExecutionSpace& space, const char trans[], typename AVie
       teamSize -= teamSize % 32;
       // don't make teamSize larger than what's useful
       if ((size_t)teamSize > 32 * A.extent(1)) teamSize = 32 * A.extent(1);
-        // FIXME SYCL: team_size_recommended() returns too big of a team size.
-        // Kernel hangs with 1024 threads on XEHP.
 #ifdef KOKKOS_ENABLE_SYCL
+      // Intel GPUs on SYCL slow down at larger team sizes due to atomic contention.
       if (std::is_same<ExecutionSpace, Kokkos::SYCL>::value) {
         if (teamSize > 256) teamSize = 256;
       }

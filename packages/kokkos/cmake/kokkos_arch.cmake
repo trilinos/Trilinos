@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
+
 function(KOKKOS_ARCH_OPTION SUFFIX DEV_TYPE DESCRIPTION DEPENDENCY)
   #all optimizations off by default
   kokkos_dependent_option(ARCH_${SUFFIX} "Optimize for ${DESCRIPTION} (${DEV_TYPE})" OFF "${DEPENDENCY}" OFF)
@@ -74,6 +77,7 @@ declare_and_check_host_arch(ZEN4 "AMD Zen4 architecture")
 declare_and_check_host_arch(ZEN5 "AMD Zen5 architecture")
 declare_and_check_host_arch(RISCV_SG2042 "SG2042 (RISC-V) CPUs")
 declare_and_check_host_arch(RISCV_RVA22V "RVA22V (RISC-V) CPUs")
+declare_and_check_host_arch(RISCV_RVA23 "RVA23 (RISC-V) CPUs")
 declare_and_check_host_arch(RISCV_U74MC "U74MC (RISC-V) CPUs")
 
 if(Kokkos_ENABLE_CUDA OR Kokkos_ENABLE_OPENACC OR Kokkos_ENABLE_SYCL)
@@ -489,6 +493,7 @@ endif()
 
 if(KOKKOS_ARCH_A64FX)
   set(KOKKOS_ARCH_ARM_NEON ON)
+  set(KOKKOS_ARCH_ARM_SVE ON)
   compiler_specific_flags(
     COMPILER_ID
     KOKKOS_CXX_HOST_COMPILER_ID
@@ -501,9 +506,10 @@ if(KOKKOS_ARCH_A64FX)
     MSVC
     NO-VALUE-SPECIFIED
     NVHPC
-    NO-VALUE-SPECIFIED
+    -tp=a64fx
     DEFAULT
     -march=armv8.2-a+sve
+    -msve-vector-bits=512
   )
 endif()
 
@@ -689,6 +695,16 @@ if(KOKKOS_ARCH_RISCV_RVA22V)
     COMPILER_ID KOKKOS_CXX_HOST_COMPILER_ID DEFAULT
     -march=rv64imafdcv_sscofpmf_sstc_svpbmt_zicbom_zicboz_zicbop_zihintpause
   )
+endif()
+
+if(KOKKOS_ARCH_RISCV_RVA23)
+  if(KOKKOS_CXX_COMPILER_ID STREQUAL GNU AND KOKKOS_CXX_COMPILER_VERSION VERSION_LESS 16)
+    message(FATAL_ERROR "Only gcc >= 16 supports RISC-V RVA23.")
+  elseif(KOKKOS_CXX_COMPILER_ID STREQUAL Clang AND KOKKOS_CXX_COMPILER_VERSION VERSION_LESS 20)
+    message(FATAL_ERROR "Only clang >= 20 supports RISC-V RVA23.")
+  endif()
+  # RVA23U64 user-mode profile. The compiler can expand it automatically to the extension set.
+  compiler_specific_flags(COMPILER_ID KOKKOS_CXX_HOST_COMPILER_ID DEFAULT -march=rva23u64)
 endif()
 
 if(KOKKOS_ARCH_RISCV_U74MC)
@@ -965,7 +981,8 @@ if(KOKKOS_ENABLE_SYCL)
   endif()
 endif()
 
-# Check support for device_global variables
+# Check support for device_global variables. This requires support for free
+# function workgroup queries and global device variables.
 # FIXME_SYCL If SYCL_EXT_ONEAPI_DEVICE_GLOBAL is defined, we can use device
 #   global variables with shared libraries using the "non-separable compilation"
 #   implementation. Otherwise, the feature is not supported when building shared
@@ -978,11 +995,16 @@ endif()
 if(KOKKOS_ENABLE_SYCL)
   string(REPLACE ";" " " CMAKE_REQUIRED_FLAGS "${KOKKOS_COMPILE_OPTIONS}")
   include(CheckCXXSymbolExists)
-  if(Kokkos_ARCH_INTEL_BMG
-     OR Kokkos_ARCH_INTEL_PVC
-     OR Kokkos_ARCH_INTEL_GEN
-     OR (KOKKOS_ENABLE_UNSUPPORTED_ARCHS AND KOKKOS_CXX_COMPILER_ID STREQUAL IntelLLVM
-         AND KOKKOS_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 2025.1.1)
+  check_cxx_symbol_exists(
+    SYCL_EXT_ONEAPI_FREE_FUNCTION_QUERIES "sycl/sycl.hpp" KOKKOS_IMPL_HAVE_SYCL_EXT_ONEAPI_FREE_FUNCTION_QUERIES
+  )
+  if(KOKKOS_IMPL_HAVE_SYCL_EXT_ONEAPI_FREE_FUNCTION_QUERIES
+     AND (Kokkos_ARCH_INTEL_BMG
+          OR Kokkos_ARCH_INTEL_PVC
+          OR Kokkos_ARCH_INTEL_GEN
+          OR (KOKKOS_ENABLE_UNSUPPORTED_ARCHS AND KOKKOS_CXX_COMPILER_ID STREQUAL IntelLLVM
+              AND KOKKOS_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 2025.1.1)
+         )
   )
     check_cxx_symbol_exists(
       SYCL_EXT_ONEAPI_DEVICE_GLOBAL "sycl/sycl.hpp" KOKKOS_IMPL_HAVE_SYCL_EXT_ONEAPI_DEVICE_GLOBAL
@@ -991,6 +1013,7 @@ if(KOKKOS_ENABLE_SYCL)
       set(KOKKOS_IMPL_SYCL_DEVICE_GLOBAL_SUPPORTED ON)
       # Use the non-separable compilation implementation to support shared libraries as well.
       compiler_specific_flags(DEFAULT -DDESUL_SYCL_DEVICE_GLOBAL_SUPPORTED)
+      set(KOKKOS_IMPL_SYCL_LOCK_TABLE_ATOMICS_SUPPORTED ON)
     elseif(NOT BUILD_SHARED_LIBS AND KOKKOS_ENABLE_SYCL_RELOCATABLE_DEVICE_CODE)
       include(CheckCXXSourceCompiles)
       check_cxx_source_compiles(
@@ -1015,6 +1038,7 @@ if(KOKKOS_ENABLE_SYCL)
       if(KOKKOS_IMPL_SYCL_DEVICE_GLOBAL_SUPPORTED)
         # Only the separable compilation implementation is supported.
         compiler_specific_flags(DEFAULT -fsycl-device-code-split=off -DDESUL_SYCL_DEVICE_GLOBAL_SUPPORTED)
+        set(KOKKOS_IMPL_SYCL_LOCK_TABLE_ATOMICS_SUPPORTED ON)
       endif()
     endif()
   endif()

@@ -126,7 +126,7 @@ namespace Impl {
                          : (transa == CUBLAS_OP_C ? true : false);                                                    \
         gemm.run(space, conjT);                                                                                       \
       } else {                                                                                                        \
-        KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                    \
+        KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device()); \
         KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                             \
         if (!A_is_lr && !B_is_lr && !C_is_lr)                                                                         \
           KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(CUBLAS_FN(                                                                 \

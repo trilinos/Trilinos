@@ -6,6 +6,7 @@
 /// \author Kyungjoo Kim (kyukim@sandia.gov)
 
 #include "KokkosBatched_Util.hpp"
+#include "KokkosBatched_Vector.hpp"
 
 namespace KokkosBatched {
 
@@ -25,8 +26,7 @@ struct SerialAddRadialInternal {
     for (int i = 0; i < m; ++i) {
       // const auto a_real = RealPart(A[i*as]);
       const auto a_real = KokkosKernels::ArithTraits<ValueType>::real(A[i * as]);
-      A[i * as] += ValueType(minus_abs_tiny) * ValueType(a_real < 0);
-      A[i * as] += ValueType(abs_tiny) * ValueType(a_real >= 0);
+      A[i * as] += conditional_assign(a_real < 0, ValueType(minus_abs_tiny), ValueType(abs_tiny));
     }
 
     return 0;
@@ -46,8 +46,7 @@ struct TeamAddRadialInternal {
     Kokkos::parallel_for(Kokkos::TeamThreadRange(member, m), [&](const int &i) {
       // const auto a_real = RealPart(A[i*as]);
       const auto a_real = KokkosKernels::ArithTraits<ValueType>::real(A[i * as]);
-      A[i * as] += ValueType(minus_abs_tiny) * ValueType(a_real < 0);
-      A[i * as] += ValueType(abs_tiny) * ValueType(a_real >= 0);
+      A[i * as] += conditional_assign(a_real < 0, ValueType(minus_abs_tiny), ValueType(abs_tiny));
     });
 
     return 0;

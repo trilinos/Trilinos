@@ -13,6 +13,9 @@
 #include <cstdint>
 
 #include <utility>
+
+#include <cuda/atomic>
+
 #include <Kokkos_Parallel.hpp>
 
 #include <Cuda/Kokkos_Cuda_KernelLaunch.hpp>
@@ -20,6 +23,7 @@
 #include <Cuda/Kokkos_Cuda_BlockSize_Deduction.hpp>
 #include <Cuda/Kokkos_Cuda_Team.hpp>
 #include <Kokkos_BitManipulation.hpp>
+#include <Kokkos_Atomic.hpp>
 #include <Kokkos_MinMax.hpp>
 #include <Kokkos_Vectorization.hpp>
 
@@ -105,7 +109,9 @@ class TeamPolicyInternal<Kokkos::Cuda, Properties...>
         CombinedFunctorReducer<FunctorType,
                                typename functor_analysis_type::Reducer>,
         TeamPolicy<Properties...>, Kokkos::Cuda>;
-    return internal_team_size_max<closure_type>(f);
+    return internal_team_size_max<closure_type,
+                                  typename functor_analysis_type::value_type>(
+        f);
   }
 
   template <typename FunctorType, typename ReducerType>
@@ -124,7 +130,8 @@ class TeamPolicyInternal<Kokkos::Cuda, Properties...>
     using closure_type =
         Impl::ParallelReduce<CombinedFunctorReducer<FunctorType, ReducerType>,
                              TeamPolicy<Properties...>, Kokkos::Cuda>;
-    return internal_team_size_max<closure_type>(f);
+    return internal_team_size_max<closure_type,
+                                  typename ReducerType::value_type>(f);
   }
 
   template <class FunctorType>
@@ -154,7 +161,8 @@ class TeamPolicyInternal<Kokkos::Cuda, Properties...>
         CombinedFunctorReducer<FunctorType,
                                typename functor_analysis_type::Reducer>,
         TeamPolicy<Properties...>, Kokkos::Cuda>;
-    return internal_team_size_recommended<closure_type>(f);
+    return internal_team_size_recommended<
+        closure_type, typename functor_analysis_type::value_type>(f);
   }
 
   template <typename FunctorType, typename ReducerType>
@@ -173,7 +181,8 @@ class TeamPolicyInternal<Kokkos::Cuda, Properties...>
     using closure_type =
         Impl::ParallelReduce<CombinedFunctorReducer<FunctorType, ReducerType>,
                              TeamPolicy<Properties...>, Kokkos::Cuda>;
-    return internal_team_size_recommended<closure_type>(f);
+    return internal_team_size_recommended<closure_type,
+                                          typename ReducerType::value_type>(f);
   }
 
   inline static int vector_length_max() { return Impl::CudaTraits::WarpSize; }
@@ -371,7 +380,8 @@ class TeamPolicyInternal<Kokkos::Cuda, Properties...>
   using member_type = Kokkos::Impl::CudaTeamMember;
 
  protected:
-  template <class ClosureType, class FunctorType, class BlockSizeCallable>
+  template <class ClosureType, class ValueType, class FunctorType,
+            class BlockSizeCallable>
   int internal_team_size_common(const FunctorType& f,
                                 BlockSizeCallable&& block_size_callable) const {
     using closure_type = ClosureType;
@@ -379,7 +389,7 @@ class TeamPolicyInternal<Kokkos::Cuda, Properties...>
         typename Impl::DeduceFunctorPatternInterface<ClosureType>::type;
     using Analysis =
         Impl::FunctorAnalysis<Interface, typename ClosureType::Policy,
-                              FunctorType, void>;
+                              FunctorType, ValueType>;
 
     cudaFuncAttributes attr =
         CudaParallelLaunch<closure_type, typename traits::launch_bounds>::
@@ -399,17 +409,17 @@ class TeamPolicyInternal<Kokkos::Cuda, Properties...>
     return p2 / impl_vector_length();
   }
 
-  template <class ClosureType, class FunctorType>
+  template <class ClosureType, class ValueType, class FunctorType>
   int internal_team_size_max(const FunctorType& f) const {
-    return internal_team_size_common<ClosureType>(
+    return internal_team_size_common<ClosureType, ValueType>(
         f,
         Kokkos::Impl::cuda_get_max_block_size<FunctorType,
                                               typename traits::launch_bounds>);
   }
 
-  template <class ClosureType, class FunctorType>
+  template <class ClosureType, class ValueType, class FunctorType>
   int internal_team_size_recommended(const FunctorType& f) const {
-    return internal_team_size_common<ClosureType>(
+    return internal_team_size_common<ClosureType, ValueType>(
         f,
         Kokkos::Impl::cuda_get_opt_block_size<FunctorType,
                                               typename traits::launch_bounds>);
@@ -429,9 +439,13 @@ __device__ inline int64_t cuda_get_scratch_index(Cuda::size_type league_size,
                         (static_cast<int64_t>(blockDim.x) * blockDim.y)));
     threadid = blockIdx.x % wraparound_len;
     threadid *= static_cast<int64_t>(blockDim.x) * blockDim.y;
-    int done = 0;
+    bool done = 0;
     while (!done) {
-      done = (0 == atomicCAS(&scratch_locks[threadid], 0, 1));
+      int32_t expected = 0;
+      done             = desul::atomic_compare_exchange_strong(
+          &scratch_locks[threadid], expected, /*desired*/ int32_t(1),
+          desul::MemoryOrderRelaxed(), desul::MemoryOrderRelaxed(),
+          desul::MemoryScopeDevice());
       if (!done) {
         threadid += static_cast<int64_t>(blockDim.x) * blockDim.y;
         if ((threadid + static_cast<int64_t>(blockDim.x) * blockDim.y) >=
@@ -448,9 +462,16 @@ __device__ inline int64_t cuda_get_scratch_index(Cuda::size_type league_size,
 
 __device__ inline void cuda_release_scratch_index(int32_t* scratch_locks,
                                                   int64_t threadid) {
+  // release: publish this block's scratch writes before freeing the lock
+  // FIXME Use desul::atomic_thread_fence(desul::MemoryOrderRelease{},
+  // desul::MemoryScopeDevice()); once it respects the memory order
+  cuda::atomic_thread_fence(cuda::memory_order_release,
+                            cuda::thread_scope_device);
   __syncthreads();
   if (threadIdx.x == 0 && threadIdx.y == 0) {
-    scratch_locks[threadid] = 0;
+    desul::atomic_store(&scratch_locks[threadid], int32_t(0),
+                        desul::MemoryOrderRelaxed(),
+                        desul::MemoryScopeDevice());
   }
 }
 

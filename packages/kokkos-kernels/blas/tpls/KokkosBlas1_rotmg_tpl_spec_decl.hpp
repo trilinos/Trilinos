@@ -59,59 +59,59 @@ KOKKOSBLAS1_ROTMG_TPL_SPEC_DECL_BLAS(float, Kokkos::LayoutRight)
 namespace KokkosBlas {
 namespace Impl {
 
-#define KOKKOSBLAS1_DROTMG_TPL_SPEC_DECL_CUBLAS(LAYOUT)                                                           \
-  template <bool ETI_SPEC_AVAIL>                                                                                  \
-  struct Rotmg<Kokkos::Cuda, Kokkos::View<double, LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>, \
-               Kokkos::View<double const, LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>,         \
-               Kokkos::View<double[5], LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>, true,      \
-               ETI_SPEC_AVAIL> {                                                                                  \
-    using DXView = Kokkos::View<double, LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;           \
-    using YView  = Kokkos::View<double const, LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;     \
-    using PView  = Kokkos::View<double[5], LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;        \
-                                                                                                                  \
-    static void rotmg(Kokkos::Cuda const& space, DXView const& d1, DXView const& d2, DXView const& x1,            \
-                      YView const& y1, PView const& param) {                                                      \
-      Kokkos::Profiling::pushRegion("KokkosBlas::rotmg[TPL_CUBLAS,double]");                                      \
-      rotmg_print_specialization<double>();                                                                       \
-      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                  \
-      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                           \
-      cublasPointerMode_t pointer_mode;                                                                           \
-      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasGetPointerMode(s.handle, &pointer_mode));                            \
-      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetPointerMode(s.handle, CUBLAS_POINTER_MODE_DEVICE));               \
-      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(                                                                           \
-          cublasDrotmg(s.handle, d1.data(), d2.data(), x1.data(), y1.data(), param.data()));                      \
-      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetPointerMode(s.handle, pointer_mode));                             \
-      Kokkos::Profiling::popRegion();                                                                             \
-    }                                                                                                             \
+#define KOKKOSBLAS1_DROTMG_TPL_SPEC_DECL_CUBLAS(LAYOUT)                                                             \
+  template <bool ETI_SPEC_AVAIL>                                                                                    \
+  struct Rotmg<Kokkos::Cuda, Kokkos::View<double, LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>,   \
+               Kokkos::View<double const, LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>,           \
+               Kokkos::View<double[5], LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>, true,        \
+               ETI_SPEC_AVAIL> {                                                                                    \
+    using DXView = Kokkos::View<double, LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;             \
+    using YView  = Kokkos::View<double const, LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;       \
+    using PView  = Kokkos::View<double[5], LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;          \
+                                                                                                                    \
+    static void rotmg(Kokkos::Cuda const& space, DXView const& d1, DXView const& d2, DXView const& x1,              \
+                      YView const& y1, PView const& param) {                                                        \
+      Kokkos::Profiling::pushRegion("KokkosBlas::rotmg[TPL_CUBLAS,double]");                                        \
+      rotmg_print_specialization<double>();                                                                         \
+      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device()); \
+      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                             \
+      cublasPointerMode_t pointer_mode;                                                                             \
+      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasGetPointerMode(s.handle, &pointer_mode));                              \
+      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetPointerMode(s.handle, CUBLAS_POINTER_MODE_DEVICE));                 \
+      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(                                                                             \
+          cublasDrotmg(s.handle, d1.data(), d2.data(), x1.data(), y1.data(), param.data()));                        \
+      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetPointerMode(s.handle, pointer_mode));                               \
+      Kokkos::Profiling::popRegion();                                                                               \
+    }                                                                                                               \
   };
 
 KOKKOSBLAS1_DROTMG_TPL_SPEC_DECL_CUBLAS(Kokkos::LayoutLeft)
 KOKKOSBLAS1_DROTMG_TPL_SPEC_DECL_CUBLAS(Kokkos::LayoutRight)
 
-#define KOKKOSBLAS1_SROTMG_TPL_SPEC_DECL_CUBLAS(LAYOUT)                                                          \
-  template <bool ETI_SPEC_AVAIL>                                                                                 \
-  struct Rotmg<Kokkos::Cuda, Kokkos::View<float, LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>, \
-               Kokkos::View<float const, LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>,         \
-               Kokkos::View<float[5], LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>, true,      \
-               ETI_SPEC_AVAIL> {                                                                                 \
-    using DXView = Kokkos::View<float, LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;           \
-    using YView  = Kokkos::View<float const, LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;     \
-    using PView  = Kokkos::View<float[5], LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;        \
-                                                                                                                 \
-    static void rotmg(Kokkos::Cuda const& space, DXView const& d1, DXView const& d2, DXView const& x1,           \
-                      YView const& y1, PView const& param) {                                                     \
-      Kokkos::Profiling::pushRegion("KokkosBlas::rotmg[TPL_CUBLAS,float]");                                      \
-      rotmg_print_specialization<float>();                                                                       \
-      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                 \
-      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                          \
-      cublasPointerMode_t pointer_mode;                                                                          \
-      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasGetPointerMode(s.handle, &pointer_mode));                           \
-      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetPointerMode(s.handle, CUBLAS_POINTER_MODE_DEVICE));              \
-      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(                                                                          \
-          cublasSrotmg(s.handle, d1.data(), d2.data(), x1.data(), y1.data(), param.data()));                     \
-      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetPointerMode(s.handle, pointer_mode));                            \
-      Kokkos::Profiling::popRegion();                                                                            \
-    }                                                                                                            \
+#define KOKKOSBLAS1_SROTMG_TPL_SPEC_DECL_CUBLAS(LAYOUT)                                                             \
+  template <bool ETI_SPEC_AVAIL>                                                                                    \
+  struct Rotmg<Kokkos::Cuda, Kokkos::View<float, LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>,    \
+               Kokkos::View<float const, LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>,            \
+               Kokkos::View<float[5], LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>, true,         \
+               ETI_SPEC_AVAIL> {                                                                                    \
+    using DXView = Kokkos::View<float, LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;              \
+    using YView  = Kokkos::View<float const, LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;        \
+    using PView  = Kokkos::View<float[5], LAYOUT, Kokkos::Cuda, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;           \
+                                                                                                                    \
+    static void rotmg(Kokkos::Cuda const& space, DXView const& d1, DXView const& d2, DXView const& x1,              \
+                      YView const& y1, PView const& param) {                                                        \
+      Kokkos::Profiling::pushRegion("KokkosBlas::rotmg[TPL_CUBLAS,float]");                                         \
+      rotmg_print_specialization<float>();                                                                          \
+      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device()); \
+      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                             \
+      cublasPointerMode_t pointer_mode;                                                                             \
+      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasGetPointerMode(s.handle, &pointer_mode));                              \
+      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetPointerMode(s.handle, CUBLAS_POINTER_MODE_DEVICE));                 \
+      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(                                                                             \
+          cublasSrotmg(s.handle, d1.data(), d2.data(), x1.data(), y1.data(), param.data()));                        \
+      KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetPointerMode(s.handle, pointer_mode));                               \
+      Kokkos::Profiling::popRegion();                                                                               \
+    }                                                                                                               \
   };
 
 KOKKOSBLAS1_SROTMG_TPL_SPEC_DECL_CUBLAS(Kokkos::LayoutLeft)

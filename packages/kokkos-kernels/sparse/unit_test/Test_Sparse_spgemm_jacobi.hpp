@@ -100,6 +100,9 @@ void test_spgemm_jacobi(lno_t numRows, size_type nnz, lno_t bandwidth, lno_t row
     return;
   }
 #endif  // KOKKOSKERNELS_ENABLE_TPL_ARMPL
+  if constexpr (TestUtils::is_half_v<scalar_t>) {
+    GTEST_SKIP() << "spgemm_jacobi is not tested for half_t: omega*dinv*A*B products overflow";
+  }
   using namespace Test;
   typedef CrsMatrix<scalar_t, lno_t, device, void, size_type> crsMat_t;
 

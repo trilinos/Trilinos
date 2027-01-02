@@ -128,12 +128,6 @@ class BatchedDblBufGemm {
   BViewType B_;
   CViewType C_;
   ScalarType alpha_, beta_;
-  ArgTransA transA_tag_;
-  ArgTransB transB_tag_;
-  ArgBatchSzDim batch_layout_tag_;
-  ArgBoundsCheck bounds_check_tag_;
-  ArgAlphaFmaTag alpha_fma_tag;
-  AlphaMulTag alpha_mul_tag;
   int c_batch_size_, c_m_, c_n_;
 
   using view_value_type      = typename CViewType::value_type;
@@ -228,22 +222,27 @@ class BatchedDblBufGemm {
   template <class MemberType, int REG_M, int REG_N, int STRIDE_M, int STRIDE_N>
   class Functor {
    private:
-    BatchedDblBufGemm &ei_;
     AViewType A_;
     BViewType B_;
     CViewType C_;
     ScalarType alpha_, beta_;
     int k_;
     size_t n_sub_tiles_, tiles_per_col_, tiles_per_row_;
+    // Empty tag objects used for overload resolution in device code. These must
+    // be members of the functor (not accessed through a reference to the
+    // enclosing BatchedDblBufGemm) so the functor is trivially copyable to the
+    // device; SYCL rejects kernel functors with reference members.
+    ArgTransA transA_tag_;
+    ArgTransB transB_tag_;
+    ArgBatchSzDim batch_layout_tag_;
+    ArgBoundsCheck bounds_check_tag_;
+    ArgAlphaFmaTag alpha_fma_tag_;
+    AlphaMulTag alpha_mul_tag_;
 
    public:
     size_t get_n_sub_tiles() { return n_sub_tiles_; }
 
-    // NOTE: We cannot use ei_.{A_,B_,C_,beta_,alpha_,k_} in the operator
-    // below. If those are used, we  get an invalid memory error from cuda. I
-    // suspect this is due the values not being copied to device and then
-    // runtime resolution of the host address &ei_.
-    Functor(BatchedDblBufGemm &ei, AViewType A, BViewType B, CViewType C) : ei_(ei), A_(A), B_(B), C_(C) {
+    Functor(BatchedDblBufGemm &ei, AViewType A, BViewType B, CViewType C) : A_(A), B_(B), C_(C) {
       if (std::is_same<ArgBatchSzDim, BatchLayout::Left>::value) {
         ei.c_batch_size_ = ei.C_.extent_int(0);
         ei.c_m_          = ei.C_.extent_int(1);
@@ -306,7 +305,7 @@ class BatchedDblBufGemm {
 #if defined(KOKKOS_ENABLE_PRAGMA_UNROLL)
 #pragma unroll
 #endif  // KOKKOS_ENABLE_PRAGMA_UNROLL
-          for (int n = 0; n < REG_N; ++n) mul(reg_a[m], reg_b[n], reg_c[m][n], ei_.alpha_mul_tag);
+          for (int n = 0; n < REG_N; ++n) mul(reg_a[m], reg_b[n], reg_c[m][n], alpha_mul_tag_);
         }
       }
     }
@@ -336,7 +335,7 @@ class BatchedDblBufGemm {
 #if defined(KOKKOS_ENABLE_PRAGMA_UNROLL)
 #pragma unroll
 #endif  // KOKKOS_ENABLE_PRAGMA_UNROLL
-          for (int n = 0; n < REG_N; ++n) mul(reg_a[m], reg_b[n], reg_c[m][n], ei_.alpha_mul_tag);
+          for (int n = 0; n < REG_N; ++n) mul(reg_a[m], reg_b[n], reg_c[m][n], alpha_mul_tag_);
         }
       }
     }
@@ -364,9 +363,9 @@ class BatchedDblBufGemm {
       int kk;
 
       // Fetch entire 2-rank sub-matrix
-      auto svA = subview_wrapper(A_, batch_idx, Kokkos::ALL(), Kokkos::ALL(), ei_.batch_layout_tag_, ei_.transA_tag_);
-      auto svB = subview_wrapper(B_, batch_idx, Kokkos::ALL(), Kokkos::ALL(), ei_.batch_layout_tag_, ei_.transB_tag_);
-      auto svC = subview_wrapper(C_, batch_idx, Kokkos::ALL(), Kokkos::ALL(), ei_.batch_layout_tag_);
+      auto svA = subview_wrapper(A_, batch_idx, Kokkos::ALL(), Kokkos::ALL(), batch_layout_tag_, transA_tag_);
+      auto svB = subview_wrapper(B_, batch_idx, Kokkos::ALL(), Kokkos::ALL(), batch_layout_tag_, transB_tag_);
+      auto svC = subview_wrapper(C_, batch_idx, Kokkos::ALL(), Kokkos::ALL(), batch_layout_tag_);
 
       // Allocate scratch memory buffers used for prefetching
       view_type_2d_scratch svA_scr(member.team_scratch(0), TILE_M, TILE_K);
@@ -385,14 +384,14 @@ class BatchedDblBufGemm {
 #endif  // KOKKOS_ENABLE_PRAGMA_UNROLL
           for (int i = 0; i < REG_N * STRIDE_N; i += STRIDE_N)
             svB_scr(thread_id, vlane_id + i) =
-                access_view_bounds_check<view_value_type>(svB, thread_id, n_offset + i, ei_.bounds_check_tag_);
+                access_view_bounds_check<view_value_type>(svB, thread_id, n_offset + i, bounds_check_tag_);
 
 #if defined(KOKKOS_ENABLE_PRAGMA_UNROLL)
 #pragma unroll
 #endif  // KOKKOS_ENABLE_PRAGMA_UNROLL
           for (int i = 0; i < REG_M * STRIDE_M; i += STRIDE_M)
             svA_scr(thread_id + i, vlane_id) =
-                access_view_bounds_check<view_value_type>(svA, m_offset + i, vlane_id, ei_.bounds_check_tag_);
+                access_view_bounds_check<view_value_type>(svA, m_offset + i, vlane_id, bounds_check_tag_);
 
           // Wait for A, B to reside in scratch memory
           member.team_barrier();
@@ -408,15 +407,15 @@ class BatchedDblBufGemm {
 #pragma unroll
 #endif  // KOKKOS_ENABLE_PRAGMA_UNROLL
             for (int i = 0; i < REG_N; ++i)
-              prefetch_reg_b[i] = access_view_bounds_check<view_value_type>(
-                  svB, thread_id + k_tile_offset, n_offset + i * STRIDE_N, ei_.bounds_check_tag_);
+              prefetch_reg_b[i] = access_view_bounds_check<view_value_type>(svB, thread_id + k_tile_offset,
+                                                                            n_offset + i * STRIDE_N, bounds_check_tag_);
 
 #if defined(KOKKOS_ENABLE_PRAGMA_UNROLL)
 #pragma unroll
 #endif  // KOKKOS_ENABLE_PRAGMA_UNROLL
             for (int i = 0; i < REG_M; ++i)
               prefetch_reg_a[i] = access_view_bounds_check<view_value_type>(
-                  svA, m_offset + i * STRIDE_M, vlane_id + k_tile_offset, ei_.bounds_check_tag_);
+                  svA, m_offset + i * STRIDE_M, vlane_id + k_tile_offset, bounds_check_tag_);
 
             rshmem_and_mul(thread_id, vlane_id, TILE_K, reg_a, reg_b, reg_c, svA_scr, svB_scr);
 
@@ -459,7 +458,7 @@ class BatchedDblBufGemm {
 #endif  // KOKKOS_ENABLE_PRAGMA_UNROLL
               for (int n = 0; n < REG_N; ++n) {
                 int cn = n_offset + n * STRIDE_N;
-                fma_bounds_check(svC, cm, cn, reg_c[m][n], alpha_, ei_.alpha_fma_tag, ei_.bounds_check_tag_);
+                fma_bounds_check(svC, cm, cn, reg_c[m][n], alpha_, alpha_fma_tag_, bounds_check_tag_);
               }
             }
           } else {
@@ -473,7 +472,7 @@ class BatchedDblBufGemm {
 #endif  // KOKKOS_ENABLE_PRAGMA_UNROLL
               for (int n = 0; n < REG_N; ++n) {
                 int cn = n_offset + n * STRIDE_N;
-                fma_bounds_check(svC, cm, cn, reg_c[m][n], alpha_, beta_, ei_.alpha_fma_tag, ei_.bounds_check_tag_);
+                fma_bounds_check(svC, cm, cn, reg_c[m][n], alpha_, beta_, alpha_fma_tag_, bounds_check_tag_);
               }
             }
           }
@@ -504,9 +503,9 @@ class BatchedDblBufGemm {
       int kk;
 
       // Fetch entire 2-rank sub-matrix
-      auto svA = subview_wrapper(A_, batch_idx, Kokkos::ALL(), Kokkos::ALL(), ei_.batch_layout_tag_, ei_.transA_tag_);
-      auto svB = subview_wrapper(B_, batch_idx, Kokkos::ALL(), Kokkos::ALL(), ei_.batch_layout_tag_, ei_.transB_tag_);
-      auto svC = subview_wrapper(C_, batch_idx, Kokkos::ALL(), Kokkos::ALL(), ei_.batch_layout_tag_);
+      auto svA = subview_wrapper(A_, batch_idx, Kokkos::ALL(), Kokkos::ALL(), batch_layout_tag_, transA_tag_);
+      auto svB = subview_wrapper(B_, batch_idx, Kokkos::ALL(), Kokkos::ALL(), batch_layout_tag_, transB_tag_);
+      auto svC = subview_wrapper(C_, batch_idx, Kokkos::ALL(), Kokkos::ALL(), batch_layout_tag_);
 
       // Allocate scratch memory buffers used for prefetching
       view_type_2d_scratch svA_scr(member.team_scratch(0), TILE_K, TILE_M);
@@ -525,14 +524,14 @@ class BatchedDblBufGemm {
 #endif  // KOKKOS_ENABLE_PRAGMA_UNROLL
           for (int i = 0; i < REG_N * STRIDE_N; i += STRIDE_N)
             svB_scr(thread_id + i, vlane_id) =
-                access_view_bounds_check<view_value_type>(svB, vlane_id, n_offset + i, ei_.bounds_check_tag_);
+                access_view_bounds_check<view_value_type>(svB, vlane_id, n_offset + i, bounds_check_tag_);
 
 #if defined(KOKKOS_ENABLE_PRAGMA_UNROLL)
 #pragma unroll
 #endif  // KOKKOS_ENABLE_PRAGMA_UNROLL
           for (int i = 0; i < REG_M * STRIDE_M; i += STRIDE_M)
             svA_scr(thread_id, vlane_id + i) =
-                access_view_bounds_check<view_value_type>(svA, m_offset + i, thread_id, ei_.bounds_check_tag_);
+                access_view_bounds_check<view_value_type>(svA, m_offset + i, thread_id, bounds_check_tag_);
 
           // Wait for A, B to reside in scratch memory
           member.team_barrier();
@@ -548,15 +547,15 @@ class BatchedDblBufGemm {
 #pragma unroll
 #endif  // KOKKOS_ENABLE_PRAGMA_UNROLL
             for (int i = 0; i < REG_N; ++i)
-              prefetch_reg_b[i] = access_view_bounds_check<view_value_type>(
-                  svB, vlane_id + k_tile_offset, n_offset + i * STRIDE_N, ei_.bounds_check_tag_);
+              prefetch_reg_b[i] = access_view_bounds_check<view_value_type>(svB, vlane_id + k_tile_offset,
+                                                                            n_offset + i * STRIDE_N, bounds_check_tag_);
 
 #if defined(KOKKOS_ENABLE_PRAGMA_UNROLL)
 #pragma unroll
 #endif  // KOKKOS_ENABLE_PRAGMA_UNROLL
             for (int i = 0; i < REG_M; ++i)
               prefetch_reg_a[i] = access_view_bounds_check<view_value_type>(
-                  svA, m_offset + i * STRIDE_M, thread_id + k_tile_offset, ei_.bounds_check_tag_);
+                  svA, m_offset + i * STRIDE_M, thread_id + k_tile_offset, bounds_check_tag_);
 
             rshmem_and_mul_ll(thread_id, vlane_id, TILE_K, reg_a, reg_b, reg_c, svA_scr, svB_scr);
 
@@ -600,7 +599,7 @@ class BatchedDblBufGemm {
 #endif  // KOKKOS_ENABLE_PRAGMA_UNROLL
               for (int m = 0; m < REG_M; ++m) {
                 int cm = m_offset + m * STRIDE_M;
-                fma_bounds_check(svC, cm, cn, reg_c[m][n], alpha_, ei_.alpha_fma_tag, ei_.bounds_check_tag_);
+                fma_bounds_check(svC, cm, cn, reg_c[m][n], alpha_, alpha_fma_tag_, bounds_check_tag_);
               }
             }
           } else {
@@ -615,7 +614,7 @@ class BatchedDblBufGemm {
 #endif  // KOKKOS_ENABLE_PRAGMA_UNROLL
               for (int m = 0; m < REG_M; ++m) {
                 int cm = m_offset + m * STRIDE_M;
-                fma_bounds_check(svC, cm, cn, reg_c[m][n], alpha_, beta_, ei_.alpha_fma_tag, ei_.bounds_check_tag_);
+                fma_bounds_check(svC, cm, cn, reg_c[m][n], alpha_, beta_, alpha_fma_tag_, bounds_check_tag_);
               }
             }
           }

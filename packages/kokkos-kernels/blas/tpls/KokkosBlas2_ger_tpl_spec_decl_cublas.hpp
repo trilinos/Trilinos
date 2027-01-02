@@ -32,7 +32,7 @@ namespace Impl {
                     const XViewType& X, const YViewType& Y, const AViewType& A) {                                     \
       Kokkos::Profiling::pushRegion("KokkosBlas::ger[TPL_CUBLAS,double]");                                            \
       KOKKOSBLAS2_GER_CUBLAS_DETERMINE_ARGS(LAYOUT);                                                                  \
-      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                      \
+      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());   \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                               \
       if (A_is_ll) {                                                                                                  \
         KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(                                                                             \
@@ -61,7 +61,7 @@ namespace Impl {
                     const XViewType& X, const YViewType& Y, const AViewType& A) {                                      \
       Kokkos::Profiling::pushRegion("KokkosBlas::ger[TPL_CUBLAS,float]");                                              \
       KOKKOSBLAS2_GER_CUBLAS_DETERMINE_ARGS(LAYOUT);                                                                   \
-      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                       \
+      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());    \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                                \
       if (A_is_ll) {                                                                                                   \
         KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(                                                                              \
@@ -93,7 +93,7 @@ namespace Impl {
       Kokkos::Profiling::pushRegion("KokkosBlas::ger[TPL_CUBLAS,complex<double>]");                                  \
       KOKKOSBLAS2_GER_CUBLAS_DETERMINE_ARGS(LAYOUT);                                                                 \
       bool justTranspose                     = (trans[0] == 'T') || (trans[0] == 't');                               \
-      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                     \
+      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device());  \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                              \
       if (A_is_ll) {                                                                                                 \
         if (justTranspose) {                                                                                         \
@@ -145,7 +145,7 @@ namespace Impl {
       Kokkos::Profiling::pushRegion("KokkosBlas::ger[TPL_CUBLAS,complex<float>]");                                  \
       KOKKOSBLAS2_GER_CUBLAS_DETERMINE_ARGS(LAYOUT);                                                                \
       bool justTranspose                     = (trans[0] == 'T') || (trans[0] == 't');                              \
-      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton();                    \
+      KokkosBlas::Impl::CudaBlasSingleton& s = KokkosBlas::Impl::CudaBlasSingleton::singleton(space.cuda_device()); \
       KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, space.cuda_stream()));                             \
       if (A_is_ll) {                                                                                                \
         if (justTranspose) {                                                                                        \

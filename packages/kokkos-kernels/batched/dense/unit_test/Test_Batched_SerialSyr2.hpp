@@ -7,6 +7,9 @@
 #include <KokkosBatched_Util.hpp>
 #include <KokkosBatched_Syr2.hpp>
 #include "Test_Batched_DenseUtils.hpp"
+#include "KokkosKernels_TestUtils.hpp"
+
+using namespace KokkosBatched;
 
 namespace Test {
 namespace Syr2 {
@@ -42,7 +45,7 @@ struct Functor_BatchedSerialSyr2 {
   inline int run() {
     using value_type = typename AViewType::non_const_value_type;
     std::string name_region("KokkosBatched::Test::SerialSyr2");
-    const std::string name_value_type = TestUtils::value_type_name<value_type>();
+    const std::string name_value_type = KokkosKernels::ArithTraits<value_type>::name();
     std::string name                  = name_region + name_value_type;
     int info_sum                      = 0;
     Kokkos::Profiling::pushRegion(name.c_str());
@@ -197,7 +200,7 @@ void impl_test_batched_syr2_analytical(const std::size_t Nb) {
   Kokkos::fence();
   EXPECT_EQ(info, 0);
 
-  RealType eps = 1.0e1 * ats::epsilon();
+  RealType eps = TestUtils::is_half_v<ScalarType> ? RealType(0.1) : RealType(1.0e1 * ats::epsilon());
   Kokkos::deep_copy(h_A, A);
   auto h_A_s = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), A_s);
 
@@ -319,7 +322,7 @@ void impl_test_batched_syr2(const std::size_t Nb, const std::size_t BlkSize) {
     }
   }
 
-  RealType eps = 1.0e1 * ats::epsilon();
+  RealType eps = TestUtils::is_half_v<ScalarType> ? RealType(0.1) : RealType(1.0e1 * ats::epsilon());
 
   auto h_A    = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), A);
   auto h_A0   = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), A0);
@@ -405,6 +408,26 @@ TEST_F(TestCategory, test_batched_syr2_u_t_double) {
 TEST_F(TestCategory, test_batched_syr2_u_c_double) {
   using param_tag_type = ::Test::Syr2::ParamTag<Uplo::Upper, Trans::ConjTranspose>;
   test_batched_syr2<TestDevice, double, param_tag_type>();
+}
+#endif
+
+#if defined(KOKKOSKERNELS_INST_HALF) || \
+    (!defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS) && !KOKKOS_HALF_T_IS_FLOAT)
+TEST_F(TestCategory, test_batched_syr2_l_t_half) {
+  using param_tag_type = ::Test::Syr2::ParamTag<Uplo::Lower, Trans::Transpose>;
+  test_batched_syr2<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
+}
+TEST_F(TestCategory, test_batched_syr2_l_c_half) {
+  using param_tag_type = ::Test::Syr2::ParamTag<Uplo::Lower, Trans::ConjTranspose>;
+  test_batched_syr2<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
+}
+TEST_F(TestCategory, test_batched_syr2_u_t_half) {
+  using param_tag_type = ::Test::Syr2::ParamTag<Uplo::Upper, Trans::Transpose>;
+  test_batched_syr2<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
+}
+TEST_F(TestCategory, test_batched_syr2_u_c_half) {
+  using param_tag_type = ::Test::Syr2::ParamTag<Uplo::Upper, Trans::ConjTranspose>;
+  test_batched_syr2<TestDevice, Kokkos::Experimental::half_t, param_tag_type>();
 }
 #endif
 
