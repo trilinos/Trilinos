@@ -776,27 +776,16 @@ int SerialBandDenseSolver<OrdinalType,ScalarType>::equilibrateMatrix()
   } else {
 
     ScalarType * ptr;
-    ScalarType * ptrL;
-    ScalarType * ptrU;
+    ScalarType * ptr1;
     for (j=0; j<N_; j++) {
       ptr = A_ + KL_ + j*LDA_ + TEUCHOS_MAX(KU_-j, 0);
+      ptr1 = AF_ + KL_ + j*LDAF_ + TEUCHOS_MAX(KU_-j, 0);
       ScalarType s1 = C_[j];
       for (i=TEUCHOS_MAX(0,j-KU_); i<=TEUCHOS_MIN(M_-1,j+KL_); i++) {
         *ptr = *ptr*s1*R_[i];
         ptr++;
-      }
-    }
-    for (j=0; j<N_; j++) {
-      ptrU = AF_ + j*LDAF_ + TEUCHOS_MAX(KL_+KU_-j, 0);
-      ptrL = AF_ + KL_ + KU_ + 1 + j*LDAF_;
-      ScalarType s1 = C_[j];
-      for (i=TEUCHOS_MAX(0,j-(KL_+KU_)); i<=TEUCHOS_MIN(M_-1,j); i++) {
-        *ptrU = *ptrU*s1*R_[i];
-        ptrU++;
-      }
-      for (i=TEUCHOS_MAX(0,j); i<=TEUCHOS_MIN(M_-1,j+KL_); i++) {
-        *ptrL = *ptrL*s1*R_[i];
-        ptrL++;
+        *ptr1 = *ptr1*s1*R_[i];
+        ptr1++;
       }
     }
   }
