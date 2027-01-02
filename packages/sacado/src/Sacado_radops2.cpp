@@ -523,7 +523,7 @@ operator/(double L, const ADvari &R) {
 	double recip = 1. / R.Val;
 	double q = L * recip;
 	double d1 = -q*recip;
-	return *(new ADvar1g(q, d1, -q*d1, &R));
+	return *(new ADvar1g(q, d1, -2.*recip*d1, &R));
 	}
 
  ADvar&
